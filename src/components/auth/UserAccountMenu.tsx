@@ -54,9 +54,10 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({ isLight }) => 
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const currentUrl = searchParams.toString()
-    ? `${pathname}?${searchParams.toString()}`
-    : pathname || "/";
+  const cleanParams = new URLSearchParams(searchParams.toString());
+  cleanParams.delete("auth_welcome");
+  const cleanQuery = cleanParams.toString();
+  const currentUrl = cleanQuery ? `${pathname}?${cleanQuery}` : pathname || "/";
   const loginHref = `/login?next=${encodeURIComponent(currentUrl)}`;
 
   useEffect(() => {

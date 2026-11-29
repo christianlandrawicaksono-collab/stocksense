@@ -10,6 +10,12 @@ export function isGithubOAuthConfigured(): boolean {
   );
 }
 
+export function isGoogleOAuthConfigured(): boolean {
+  return Boolean(
+    process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim()
+  );
+}
+
 export function isAuthConfigured(): boolean {
   return Boolean(
     isDatabaseConfigured() &&
@@ -65,14 +71,30 @@ function createAuthInstance() {
         verification,
       },
     }),
-    socialProviders: isGithubOAuthConfigured()
-      ? {
-          github: {
-            clientId: process.env.GITHUB_CLIENT_ID!.trim(),
-            clientSecret: process.env.GITHUB_CLIENT_SECRET!.trim(),
-          },
-        }
-      : {},
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google", "github"],
+      },
+    },
+    socialProviders: {
+      ...(isGithubOAuthConfigured()
+        ? {
+            github: {
+              clientId: process.env.GITHUB_CLIENT_ID!.trim(),
+              clientSecret: process.env.GITHUB_CLIENT_SECRET!.trim(),
+            },
+          }
+        : {}),
+      ...(isGoogleOAuthConfigured()
+        ? {
+            google: {
+              clientId: process.env.GOOGLE_CLIENT_ID!.trim(),
+              clientSecret: process.env.GOOGLE_CLIENT_SECRET!.trim(),
+            },
+          }
+        : {}),
+    },
     session: {
       expiresIn: 60 * 60 * 24 * 7, // 7 hari
       updateAge: 60 * 60 * 24, // Perbarui session setiap 24 jam
