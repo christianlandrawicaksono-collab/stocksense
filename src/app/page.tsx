@@ -36,6 +36,7 @@ import {
 } from "@/components/news/NewsWorldScrollytelling";
 import { GeminiAiModal } from "@/components/ai/GeminiAiModal";
 import { GuestSyncBanner } from "@/components/auth/GuestSyncBanner";
+import { PostLoginTransitionOverlay } from "@/components/auth/PostLoginTransitionOverlay";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { ArrowUp, Search } from "lucide-react";
 import { useMarketData } from "@/hooks/useMarketData";
@@ -675,6 +676,9 @@ function HomeContent() {
 
       {/* 3b. Banner sinkronisasi data Guest -> Cloud (tampil halus saat user baru login & ada data lokal) */}
       <GuestSyncBanner isLight={isLight} />
+
+      {/* 3c. Transisi sinematik pasca-OAuth (Berita: Editorial Dawn Curtain / Terminal: Telemetry Sweep) */}
+      <PostLoginTransitionOverlay targetMode={currentMode} />
 
       {/* 4. Area Konten Utama */}
       <main
