@@ -16,6 +16,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Hide outer browser viewport scrollbar while keeping full wheel/trackpad/keyboard scrolling */
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 /* Custom scrollbars for dense terminal tables */
 .terminal-scroll::-webkit-scrollbar {
   width: 5px;
