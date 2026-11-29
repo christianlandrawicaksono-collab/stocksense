@@ -225,7 +225,10 @@ describe("news-server RSS helpers", () => {
       `;
     });
 
-    const combined = await getLiveMarketNewsWithWatchlistServer(["ACES"]);
+    const combined = await getLiveMarketNewsWithWatchlistServer(
+      ["ACES"],
+      Date.parse("2026-11-27T12:00:00.000Z")
+    );
     const titles = combined.map((i) => i.title);
     expect(titles).toContain("Aspirasi Hidup Indonesia (ACES) Perluas Gerai Baru");
     expect(titles).toContain("IHSG Menguat Tipis Jelang Penutupan");
