@@ -35,6 +35,8 @@ import {
   type NewsChapterJumpRequest,
 } from "@/components/news/NewsWorldScrollytelling";
 import { GeminiAiModal } from "@/components/ai/GeminiAiModal";
+import { GuestSyncBanner } from "@/components/auth/GuestSyncBanner";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { ArrowUp, Search } from "lucide-react";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useGlobalMarkets } from "@/hooks/useGlobalMarkets";
@@ -55,19 +57,7 @@ import { formatPersen, formatRupiah } from "@/lib/format";
 import { STOCKS_DATA } from "@/data/stocksData";
 import {
   MAX_CUSTOM_WATCHLIST,
-  addTickerToWatchlist,
-  getWatchlistNotesServerSnapshot,
-  getWatchlistServerSnapshot,
-  parseWatchlistJson,
-  parseWatchlistNotesJson,
-  readWatchlistNotesStorageSnapshot,
-  readWatchlistStorageSnapshot,
-  saveWatchlistEntryMetaStorage,
-  subscribeWatchlistNotesStorage,
-  subscribeWatchlistStorage,
   summarizeWatchlistBuySignals,
-  toggleTickerInWatchlist,
-  writeCustomWatchlistStorage,
   type WatchlistEntryMeta,
 } from "@/lib/watchlist";
 import type { AiArticleContext, AiMarketContext } from "@/app/api/ai/analyze/route";
@@ -129,25 +119,17 @@ function HomeContent() {
     []
   );
 
-  const watchlistJson = useSyncExternalStore(
-    subscribeWatchlistStorage,
-    readWatchlistStorageSnapshot,
-    getWatchlistServerSnapshot
-  );
-  const watchlistNotesJson = useSyncExternalStore(
-    subscribeWatchlistNotesStorage,
-    readWatchlistNotesStorageSnapshot,
-    getWatchlistNotesServerSnapshot
-  );
+  const {
+    customWatchlist,
+    watchlistNotes,
+    addToWatchlist,
+    toggleWatchlist,
+    saveWatchlistMeta,
+  } = useUserCloudData();
   const isHydrated = useSyncExternalStore(
     emptySubscribe,
     () => true,
     () => false
-  );
-  const customWatchlist = useMemo(() => parseWatchlistJson(watchlistJson), [watchlistJson]);
-  const watchlistNotes = useMemo(
-    () => parseWatchlistNotesJson(watchlistNotesJson),
-    [watchlistNotesJson]
   );
   const isWatchlistFull = customWatchlist.length >= MAX_CUSTOM_WATCHLIST;
 
@@ -179,27 +161,15 @@ function HomeContent() {
   const liveNews = useLiveNews(provider, customWatchlist, isHydrated);
 
   const handleAddToWatchlist = (ticker: string) => {
-    const updated = addTickerToWatchlist(customWatchlist, ticker);
-    if (updated !== customWatchlist) {
-      writeCustomWatchlistStorage(updated);
-    }
+    addToWatchlist(ticker);
   };
 
   const handleToggleWatchlist = (ticker: string) => {
-    const updated = toggleTickerInWatchlist(customWatchlist, ticker);
-    if (updated !== customWatchlist) {
-      writeCustomWatchlistStorage(updated);
-    }
+    toggleWatchlist(ticker);
   };
 
   const handleSaveWatchlistMeta = (ticker: string, meta: WatchlistEntryMeta | null) => {
-    saveWatchlistEntryMetaStorage(ticker, meta);
-    if (meta && (meta.targetBuyPrice || meta.note) && !customWatchlist.includes(ticker)) {
-      const updated = addTickerToWatchlist(customWatchlist, ticker);
-      if (updated !== customWatchlist) {
-        writeCustomWatchlistStorage(updated);
-      }
-    }
+    saveWatchlistMeta(ticker, meta);
   };
 
   const activeAiContext: AiMarketContext = useMemo(() => {
@@ -702,6 +672,9 @@ function HomeContent() {
         onSelectBuySignalTicker={handleSelectTicker}
         surfaceTheme={isLight ? "light" : "dark"}
       />
+
+      {/* 3b. Banner sinkronisasi data Guest -> Cloud (tampil halus saat user baru login & ada data lokal) */}
+      <GuestSyncBanner isLight={isLight} />
 
       {/* 4. Area Konten Utama */}
       <main

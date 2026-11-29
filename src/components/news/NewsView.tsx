@@ -7,7 +7,6 @@ import React, {
   useEffect,
   useDeferredValue,
   useRef,
-  useSyncExternalStore,
 } from "react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import {
@@ -35,15 +34,8 @@ import {
   type NewsPublisherGroup,
   type NewsTimeRange,
 } from "@/lib/news-brief";
-import {
-  getNewsBookmarksServerSnapshot,
-  parseNewsBookmarksJson,
-  readNewsBookmarksStorageSnapshot,
-  resolveBookmarkedNewsPool,
-  subscribeNewsBookmarksStorage,
-  toggleNewsBookmark,
-  writeNewsBookmarksStorage,
-} from "@/lib/news-bookmarks";
+import { resolveBookmarkedNewsPool } from "@/lib/news-bookmarks";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { MarketTicker } from "@/components/layout/MarketTicker";
 import {
   Search,
@@ -1200,12 +1192,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const briefSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const bookmarksJson = useSyncExternalStore(
-    subscribeNewsBookmarksStorage,
-    readNewsBookmarksStorageSnapshot,
-    getNewsBookmarksServerSnapshot
-  );
-  const bookmarkedItems = useMemo(() => parseNewsBookmarksJson(bookmarksJson), [bookmarksJson]);
+  const { bookmarkedItems, toggleBookmark } = useUserCloudData();
   const bookmarkedIds = useMemo(
     () => new Set(bookmarkedItems.map((item) => item.id)),
     [bookmarkedItems]
@@ -1213,10 +1200,9 @@ export const NewsView: React.FC<NewsViewProps> = ({
 
   const handleToggleBookmark = useCallback(
     (story: LiveMarketNewsItem) => {
-      const updated = toggleNewsBookmark(bookmarkedItems, story);
-      writeNewsBookmarksStorage(updated);
+      toggleBookmark(story);
     },
-    [bookmarkedItems]
+    [toggleBookmark]
   );
 
   useEffect(() => {

@@ -1,0 +1,156 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  buildRateLimitKey,
+  checkMemoryRateLimit,
+  extractClientIp,
+  resetMemoryRateLimitsForTest,
+} from "../rate-limit";
+import {
+  aiAnalyzeRequestSchema,
+  bookmarkToggleSchema,
+  guestSyncPayloadSchema,
+  isSafeHttpUrl,
+  paperTradeActionSchema,
+  watchlistPutSchema,
+} from "../user-schemas";
+
+describe("User payload validation & security schemas", () => {
+  it("normalizes valid IDX tickers and rejects invalid watchlist tickers", () => {
+    const ok = watchlistPutSchema.safeParse({
+      tickers: ["bbca", "BMRI", "bbca"],
+      notes: {
+        BBCA: { targetBuyPrice: 8500, note: "Akumulasi bertahap" },
+      },
+    });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data.tickers).toEqual(["BBCA", "BMRI"]);
+      expect(ok.data.notes.BBCA?.targetBuyPrice).toBe(8500);
+    }
+
+    const bad = watchlistPutSchema.safeParse({
+      tickers: ["BBCA; DROP TABLE user;"],
+    });
+    expect(bad.success).toBe(false);
+  });
+
+  it("enforces positive integer lots and valid side for paper trading orders", () => {
+    const valid = paperTradeActionSchema.safeParse({
+      side: "BUY",
+      ticker: "tlkm",
+      lots: 10,
+      price: 2950,
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(valid.data.ticker).toBe("TLKM");
+    }
+
+    expect(
+      paperTradeActionSchema.safeParse({
+        side: "BUY",
+        ticker: "BBCA",
+        lots: -5,
+        price: 9000,
+      }).success
+    ).toBe(false);
+
+    expect(
+      paperTradeActionSchema.safeParse({
+        side: "SHORT",
+        ticker: "BBCA",
+        lots: 5,
+        price: 9000,
+      }).success
+    ).toBe(false);
+  });
+
+  it("blocks dangerous non-HTTP(S) URLs in news bookmarks (XSS protection)", () => {
+    expect(isSafeHttpUrl("https://www.cnbcindonesia.com/market/berita")).toBe(true);
+    expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeHttpUrl("data:text/html,<script>alert(1)</script>")).toBe(false);
+
+    const xssPayload = bookmarkToggleSchema.safeParse({
+      item: {
+        id: "rss-xss-1",
+        title: "Test XSS",
+        link: "javascript:alert(document.cookie)",
+        publisher: "Evil",
+      },
+    });
+    expect(xssPayload.success).toBe(false);
+
+    const safePayload = bookmarkToggleSchema.safeParse({
+      item: {
+        id: "rss-safe-1",
+        title: "IHSG Menguat di Sesi Pagi",
+        link: "https://market.bisnis.com/read/123",
+        publisher: "Bisnis.com",
+        tickers: ["bbca", "bmri"],
+      },
+    });
+    expect(safePayload.success).toBe(true);
+    if (safePayload.success) {
+      expect(safePayload.data.item.tickers).toEqual(["BBCA", "BMRI"]);
+    }
+  });
+
+  it("validates guest-to-cloud sync payload bounds and rejects over-limit arrays", () => {
+    const validSync = guestSyncPayloadSchema.safeParse({
+      watchlist: ["BBCA", "BBRI"],
+      bookmarks: [],
+    });
+    expect(validSync.success).toBe(true);
+
+    const tooManyTickers = Array.from({ length: 20 }, (_, i) => `AAA${String.fromCharCode(65 + i)}`);
+    expect(guestSyncPayloadSchema.safeParse({ watchlist: tooManyTickers }).success).toBe(false);
+  });
+
+  it("validates AI analyze prompt length bounds", () => {
+    expect(aiAnalyzeRequestSchema.safeParse({ prompt: "   " }).success).toBe(false);
+    expect(aiAnalyzeRequestSchema.safeParse({ prompt: "a".repeat(2001) }).success).toBe(false);
+    expect(
+      aiAnalyzeRequestSchema.safeParse({ prompt: "Analisis valuasi BBCA saat ini" }).success
+    ).toBe(true);
+  });
+});
+
+describe("Rate limiter hashing & sliding window", () => {
+  beforeEach(() => {
+    resetMemoryRateLimitsForTest();
+  });
+
+  it("hashes client IP so raw IP never appears in storage key", () => {
+    const rawIp = "203.0.113.42";
+    const key = buildRateLimitKey("ai-analyze", `ip:${rawIp}`);
+    expect(key.startsWith("ai-analyze:")).toBe(true);
+    expect(key.includes(rawIp)).toBe(false);
+  });
+
+  it("extracts first client IP from x-forwarded-for", () => {
+    const headers = new Headers({
+      "x-forwarded-for": "198.51.100.7, 10.0.0.1",
+    });
+    expect(extractClientIp(headers)).toBe("198.51.100.7");
+  });
+
+  it("enforces limit within window and resets after window expires", () => {
+    const key = buildRateLimitKey("ai-analyze", "user:u1");
+    const t0 = 1_700_000_000_000;
+
+    const r1 = checkMemoryRateLimit(key, 2, 60, t0);
+    const r2 = checkMemoryRateLimit(key, 2, 60, t0 + 1000);
+    const r3 = checkMemoryRateLimit(key, 2, 60, t0 + 2000);
+    expect(r1.allowed).toBe(true);
+    expect(r1.remaining).toBe(1);
+    expect(r2.allowed).toBe(true);
+    expect(r2.remaining).toBe(0);
+    expect(r3.allowed).toBe(false);
+    expect(r3.retryAfterSeconds).toBeGreaterThan(0);
+
+    // Setelah window 60 detik berlalu, counter harus reset
+    const r4 = checkMemoryRateLimit(key, 2, 60, t0 + 61_000);
+    expect(r4.allowed).toBe(true);
+    expect(r4.remaining).toBe(1);
+  });
+});

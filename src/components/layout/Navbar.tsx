@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import { Terminal as TerminalIcon, Newspaper, Bot, Target, ChevronDown } from "lucide-react";
+import { UserAccountMenu } from "@/components/auth/UserAccountMenu";
 import { formatPersen, formatRupiah } from "@/lib/format";
 import type { WatchlistTargetSummary } from "@/lib/watchlist";
 
@@ -322,6 +323,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
               </button>
             </div>
+
+            {/* Menu Akun / Login GitHub (Neon Cloud Sync) */}
+            <Suspense fallback={null}>
+              <UserAccountMenu isLight={isLight} />
+            </Suspense>
           </div>
         </div>
       </div>

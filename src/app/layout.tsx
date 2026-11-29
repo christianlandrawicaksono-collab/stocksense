@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Sans, IBM_Plex_Mono, Literata } from "next/font/google";
+import { UserDataProvider } from "@/components/auth/UserDataProvider";
 import "./globals.css";
 
 const plexSans = IBM_Plex_Sans({
@@ -44,7 +45,7 @@ export default function RootLayout({
       className={`${plexSans.variable} ${plexMono.variable} ${literata.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col font-sans selection:bg-[#1E7B85]/20">
-        {children}
+        <UserDataProvider>{children}</UserDataProvider>
       </body>
     </html>
   );
