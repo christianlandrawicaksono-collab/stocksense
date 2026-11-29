@@ -1060,7 +1060,7 @@ function HomeContent() {
             <span>
               Built by{" "}
               <a
-                href="https://github.com/christianlandrawicaksono-collab/stocksense"
+                href="https://github.com/christianlandrawicaksono-collab"
                 target="_blank"
                 rel="noopener noreferrer"
                 className={`font-medium underline underline-offset-4 transition-colors ${
