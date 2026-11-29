@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse, connection } from "next/server";
+import { getServerSession } from "@/lib/auth-server";
 import { formatPersen } from "@/lib/format";
 import { generateWithGeminiFallback } from "@/lib/gemini-client";
 import { buildLiveMarketBrief, buildMarketBriefPrompt } from "@/lib/news-brief";
 import { getLiveMarketNewsServer } from "@/lib/news-server";
+import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 import { fetchGeminiMarketBriefCached } from "@/lib/yahoo-cache";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 
@@ -10,6 +12,29 @@ export async function POST(request: NextRequest) {
   await connection();
 
   try {
+    const auth = await getServerSession();
+    const rate = await checkRateLimit({
+      namespace: "news-brief",
+      identifier: auth ? `user:${auth.user.id}` : `ip:${extractClientIp(request.headers)}`,
+      limit: auth ? 40 : 20,
+      windowSeconds: 600,
+    });
+
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: `Batas permintaan ringkasan AI sementara tercapai. Coba lagi dalam ${rate.retryAfterSeconds} detik.`,
+        },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": String(rate.retryAfterSeconds),
+          },
+        }
+      );
+    }
+
     const body = (await request.json().catch(() => ({}))) as {
       items?: LiveMarketNewsItem[];
       macroTickers?: MarketTickerItem[];

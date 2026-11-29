@@ -4,7 +4,7 @@ import { searchIdxStocksServer } from "@/lib/market-server";
 export async function GET(request: NextRequest) {
   await connection();
   const { searchParams } = new URL(request.url);
-  const query = (searchParams.get("q") || "").trim();
+  const query = (searchParams.get("q") || "").trim().slice(0, 80);
   const providerEnv = process.env.MARKET_DATA_PROVIDER || "illustrative";
 
   if (!query) {

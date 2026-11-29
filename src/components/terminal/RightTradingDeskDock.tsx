@@ -1,28 +1,22 @@
 "use client";
 
-import React, { useMemo, useState, useSyncExternalStore } from "react";
+import React, { useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowDownRight,
   ArrowUpRight,
   Briefcase,
+  Cloud,
   RotateCcw,
   ShieldAlert,
   TrendingUp,
 } from "lucide-react";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { formatDesimal, formatNumber, formatPersen, formatRupiah } from "@/lib/format";
 import {
   IDX_BUY_FEE_RATE,
   IDX_SELL_FEE_RATE,
-  createDefaultPaperPortfolio,
   evaluatePaperPortfolio,
-  executePaperBuy,
-  executePaperSell,
-  getPaperPortfolioServerSnapshot,
-  parsePaperPortfolioJson,
-  readPaperPortfolioStorageSnapshot,
-  subscribePaperPortfolioStorage,
-  writePaperPortfolioStorage,
 } from "@/lib/paper-trading";
 import {
   IDX_LOT_SIZE,
@@ -136,13 +130,14 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     [capitalStr, riskPercent, activeEntryStr, activeSlStr, activeTpStr]
   );
 
-  // --- 2. IDX Paper Trading Virtual Portfolio State (useSyncExternalStore) ---
-  const paperJson = useSyncExternalStore(
-    subscribePaperPortfolioStorage,
-    readPaperPortfolioStorageSnapshot,
-    getPaperPortfolioServerSnapshot
-  );
-  const paperState = useMemo(() => parsePaperPortfolioJson(paperJson), [paperJson]);
+  // --- 2. IDX Paper Trading Virtual Portfolio State (Hybrid Cloud / Guest) ---
+  const {
+    isAuthenticated,
+    paperPortfolio: paperState,
+    isPaperBusy,
+    executePaperOrder,
+    resetPaperPortfolio,
+  } = useUserCloudData();
 
   const livePriceMap = useMemo(() => {
     const map: Record<string, number> = {};
@@ -182,8 +177,9 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     }, 3200);
   };
 
-  const handlePaperBuy = () => {
-    const res = executePaperBuy(paperState, {
+  const handlePaperBuy = async () => {
+    const res = await executePaperOrder({
+      side: "BUY",
       ticker,
       price: currentPrice,
       lots: paperLots,
@@ -192,30 +188,31 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
       showToast("err", res.error || "Gagal eksekusi beli.");
       return;
     }
-    writePaperPortfolioStorage(res.state);
     showToast("ok", `Beli ${paperLots} lot ${ticker} @ ${formatRupiah(currentPrice)}`);
   };
 
-  const handlePaperSell = () => {
+  const handlePaperSell = async () => {
     const lotsToSell = Math.min(paperLots, activeHolding?.lots ?? 0);
-    const res = executePaperSell(paperState, {
+    const qty = lotsToSell > 0 ? lotsToSell : paperLots;
+    const res = await executePaperOrder({
+      side: "SELL",
       ticker,
       price: currentPrice,
-      lots: lotsToSell > 0 ? lotsToSell : paperLots,
+      lots: qty,
     });
     if (!res.ok) {
       showToast("err", res.error || "Gagal eksekusi jual.");
       return;
     }
-    writePaperPortfolioStorage(res.state);
-    showToast(
-      "ok",
-      `Jual ${lotsToSell > 0 ? lotsToSell : paperLots} lot ${ticker} @ ${formatRupiah(currentPrice)}`
-    );
+    showToast("ok", `Jual ${qty} lot ${ticker} @ ${formatRupiah(currentPrice)}`);
   };
 
-  const handleResetPaper = () => {
-    writePaperPortfolioStorage(createDefaultPaperPortfolio());
+  const handleResetPaper = async () => {
+    const res = await resetPaperPortfolio();
+    if (!res.ok) {
+      showToast("err", res.error || "Gagal mereset portofolio.");
+      return;
+    }
     showToast("ok", "Saldo virtual di-reset ke Rp 100.000.000");
   };
 
@@ -410,13 +407,23 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
             <span className="font-semibold text-slate-100 flex items-center gap-1.5">
               <Briefcase className="w-3.5 h-3.5 text-[#22C55E]" aria-hidden="true" />
               <span>Paper Trading BEI</span>
+              {isAuthenticated && (
+                <span
+                  title="Tersinkron ke Neon PostgreSQL"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#1E7B85]/20 border border-[#2DD4BF]/30 text-[#2DD4BF] font-mono text-[9px]"
+                >
+                  <Cloud className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Cloud</span>
+                </span>
+              )}
             </span>
             <button
               type="button"
-              onClick={handleResetPaper}
+              disabled={isPaperBusy}
+              onClick={() => void handleResetPaper()}
               title="Reset saldo virtual ke Rp 100 Jt"
               aria-label="Reset saldo virtual"
-              className="p-1 rounded bg-[#080A0F] hover:bg-[#161C29] border border-white/[0.07] text-slate-400 hover:text-slate-100 transition"
+              className="p-1 rounded bg-[#080A0F] hover:bg-[#161C29] border border-white/[0.07] text-slate-400 hover:text-slate-100 transition disabled:opacity-40"
             >
               <RotateCcw className="w-3 h-3" />
             </button>
@@ -487,20 +494,20 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
                 <button
                   type="button"
                   data-cursor-hint={`Beli ${ticker}`}
-                  onClick={handlePaperBuy}
-                  disabled={currentPrice <= 0 || paperLots <= 0}
+                  onClick={() => void handlePaperBuy()}
+                  disabled={isPaperBusy || currentPrice <= 0 || paperLots <= 0}
                   className="w-full py-1.5 px-2 rounded-md bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-bold text-[11px] transition flex items-center justify-center gap-1 disabled:opacity-40"
                 >
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Beli</span>
+                  <span>{isPaperBusy ? "Proses..." : "Beli"}</span>
                 </button>
               </MagneticHover>
               <MagneticHover strength={3}>
                 <button
                   type="button"
                   data-cursor-hint={`Jual ${ticker}`}
-                  onClick={handlePaperSell}
-                  disabled={!activeHolding || activeHolding.lots <= 0}
+                  onClick={() => void handlePaperSell()}
+                  disabled={isPaperBusy || !activeHolding || activeHolding.lots <= 0}
                   className="w-full py-1.5 px-2 rounded-md bg-[#EF4444]/18 hover:bg-[#EF4444] border border-[#EF4444]/45 text-[#FCA5A5] hover:text-white font-bold text-[11px] transition flex items-center justify-center gap-1 disabled:opacity-35"
                 >
                   <ArrowDownRight className="w-3.5 h-3.5" aria-hidden="true" />

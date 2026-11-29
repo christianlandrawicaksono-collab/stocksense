@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse, connection } from "next/server";
+import { getServerSession } from "@/lib/auth-server";
 import { generateWithGeminiFallback } from "@/lib/gemini-client";
+import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
+import { aiAnalyzeRequestSchema } from "@/lib/user-schemas";
 import {
   buildBuiltinSynthesis,
   buildContextSummary,
@@ -48,45 +51,54 @@ export async function POST(request: NextRequest) {
   await connection();
 
   try {
-    const body = (await request.json()) as {
-      prompt?: string;
-      messages?: AiTurnInput[];
-      customApiKey?: string;
+    const auth = await getServerSession();
+    const rate = await checkRateLimit({
+      namespace: "ai-analyze",
+      identifier: auth ? `user:${auth.user.id}` : `ip:${extractClientIp(request.headers)}`,
+      limit: auth ? 30 : 12,
+      windowSeconds: 600,
+    });
+
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: auth
+            ? `Batas permintaan AI sementara tercapai (${rate.limit}/10 menit). Coba lagi dalam ${rate.retryAfterSeconds} detik.`
+            : `Batas permintaan AI tamu tercapai (${rate.limit}/10 menit). Masuk dengan GitHub untuk kuota lebih tinggi atau coba lagi dalam ${rate.retryAfterSeconds} detik.`,
+        },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": String(rate.retryAfterSeconds),
+            "X-RateLimit-Limit": String(rate.limit),
+            "X-RateLimit-Remaining": "0",
+          },
+        }
+      );
+    }
+
+    const rawBody = await request.json();
+    const parsed = aiAnalyzeRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Payload pertanyaan analisis tidak valid." },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const body = rawBody as {
       context?: AiMarketContext;
     };
+    const prompt = parsed.data.prompt;
+    const sanitizedHistory: AiTurnInput[] = (parsed.data.messages ?? [])
+      .slice(-8)
+      .map((m) => ({
+        role: m.role,
+        content: m.content.slice(0, 2000),
+      }));
 
-    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-    if (!prompt) {
-      return NextResponse.json(
-        { error: "Pertanyaan analisis tidak boleh kosong." },
-        { status: 400 }
-      );
-    }
-
-    if (prompt.length > 2000) {
-      return NextResponse.json(
-        { error: "Pertanyaan terlalu panjang (maksimum 2.000 karakter)." },
-        { status: 400 }
-      );
-    }
-
-    const sanitizedHistory: AiTurnInput[] = Array.isArray(body.messages)
-      ? body.messages
-          .filter(
-            (m): m is AiTurnInput =>
-              Boolean(m) &&
-              (m.role === "user" || m.role === "assistant") &&
-              typeof m.content === "string" &&
-              m.content.trim().length > 0
-          )
-          .slice(-8)
-          .map((m) => ({
-            role: m.role,
-            content: m.content.trim().slice(0, 2000),
-          }))
-      : [];
-
-    const customApiKey = typeof body.customApiKey === "string" ? body.customApiKey.trim() : "";
+    const customApiKey = parsed.data.customApiKey || "";
     const serverApiKey = process.env.GEMINI_API_KEY?.trim() || "";
     const activeApiKey = customApiKey || serverApiKey;
 

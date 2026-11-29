@@ -1,0 +1,100 @@
+import { NextRequest, NextResponse, connection } from "next/server";
+import { getServerSession } from "@/lib/auth-server";
+import {
+  executeUserPaperTrade,
+  getUserPaperPortfolio,
+  resetUserPaperPortfolio,
+} from "@/lib/user-data-server";
+import { paperTradeActionSchema } from "@/lib/user-schemas";
+
+const NO_STORE_HEADERS = { "Cache-Control": "no-store, no-cache, must-revalidate" };
+
+export async function GET() {
+  await connection();
+  const auth = await getServerSession();
+  if (!auth) {
+    return NextResponse.json(
+      { error: "Silakan masuk terlebih dahulu untuk mengakses portofolio virtual." },
+      { status: 401, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  try {
+    const state = await getUserPaperPortfolio(auth.user.id);
+    return NextResponse.json({ state }, { headers: NO_STORE_HEADERS });
+  } catch (error: unknown) {
+    console.error("[API /api/user/paper-trading GET]", error);
+    return NextResponse.json(
+      { error: "Gagal memuat portofolio Paper Trading dari database." },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  await connection();
+  const auth = await getServerSession();
+  if (!auth) {
+    return NextResponse.json(
+      { error: "Silakan masuk terlebih dahulu untuk mengeksekusi transaksi." },
+      { status: 401, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Format payload JSON tidak valid." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const parsed = paperTradeActionSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Parameter order tidak valid." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  try {
+    const outcome = await executeUserPaperTrade(auth.user.id, parsed.data);
+    if (!outcome.ok) {
+      return NextResponse.json(
+        { ok: false, error: outcome.error || "Order ditolak.", state: outcome.state },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+    return NextResponse.json(outcome, { headers: NO_STORE_HEADERS });
+  } catch (error: unknown) {
+    console.error("[API /api/user/paper-trading POST]", error);
+    return NextResponse.json(
+      { error: "Gagal menyimpan transaksi Paper Trading." },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
+}
+
+export async function DELETE() {
+  await connection();
+  const auth = await getServerSession();
+  if (!auth) {
+    return NextResponse.json(
+      { error: "Silakan masuk terlebih dahulu untuk mereset portofolio." },
+      { status: 401, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  try {
+    const state = await resetUserPaperPortfolio(auth.user.id);
+    return NextResponse.json({ ok: true, state }, { headers: NO_STORE_HEADERS });
+  } catch (error: unknown) {
+    console.error("[API /api/user/paper-trading DELETE]", error);
+    return NextResponse.json(
+      { error: "Gagal mereset portofolio Paper Trading." },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
+  }
+}
