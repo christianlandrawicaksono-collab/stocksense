@@ -161,6 +161,7 @@ Pastikan Anda telah memasang [Node.js](https://nodejs.org/) **v22+** (atau v20+)
 
 ---
 
-## 📄 Lisensi
+## 👤 Pembuat & Lisensi
 
-Proyek ini dilisensikan di bawah [MIT License](LICENSE).
+* **Dibuat oleh:** **Christian Landra W** ([@christianlandrawicaksono-collab](https://github.com/christianlandrawicaksono-collab))
+* **Lisensi:** [MIT License](LICENSE) — Hak Cipta © 2026 Christian Landra W

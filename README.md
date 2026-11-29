@@ -161,6 +161,7 @@ Make sure you have [Node.js](https://nodejs.org/) **v22+** (or v20+) installed.
 
 ---
 
-## 📄 License
+## 👤 Author & License
 
-This project is licensed under the [MIT License](LICENSE).
+* **Created by:** **Christian Landra W** ([@christianlandrawicaksono-collab](https://github.com/christianlandrawicaksono-collab))
+* **License:** [MIT License](LICENSE) — Copyright © 2026 Christian Landra W

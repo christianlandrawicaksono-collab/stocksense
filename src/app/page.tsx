@@ -1050,12 +1050,28 @@ function HomeContent() {
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1">
             <span className={`font-mono font-semibold ${isLight ? "text-[#1A1C1E]" : "text-slate-200"}`}>
               StocksSense
             </span>
             <span>|</span>
             <span>Riset pasar modal dan simulasi emiten saham</span>
+            <span className="hidden sm:inline">&bull;</span>
+            <span>
+              Built by{" "}
+              <a
+                href="https://github.com/christianlandrawicaksono-collab/stocksense"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`font-medium underline underline-offset-4 transition-colors ${
+                  isLight
+                    ? "text-[#1D1F23] decoration-[#C9C3B7] hover:text-[#0D7680] hover:decoration-[#0D7680]"
+                    : "text-slate-200 decoration-white/20 hover:text-[#2DD4BF] hover:decoration-[#2DD4BF]"
+                }`}
+              >
+                Christian Landra W
+              </a>
+            </span>
           </div>
 
           <div className="text-center sm:text-right">
