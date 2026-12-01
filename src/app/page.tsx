@@ -8,36 +8,120 @@ import React, {
   useSyncExternalStore,
   Suspense,
 } from "react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Navbar, AppMode } from "@/components/layout/Navbar";
 import { MarketTicker } from "@/components/layout/MarketTicker";
-import { TerminalWatchlist } from "@/components/terminal/TerminalWatchlist";
-import { TerminalMainPane, type CustomStockAiMetrics } from "@/components/terminal/TerminalMainPane";
-import { QuickResearchRail } from "@/components/terminal/QuickResearchRail";
-import { LeftIntelligenceDock } from "@/components/terminal/LeftIntelligenceDock";
-import { RightTradingDeskDock } from "@/components/terminal/RightTradingDeskDock";
-import { UnifiedGlobalCommandDeck } from "@/components/terminal/UnifiedGlobalCommandDeck";
-import { TerminalTopBar, type TerminalWorkspacePreset } from "@/components/terminal/TerminalTopBar";
-import { TerminalBottomDock } from "@/components/terminal/TerminalBottomDock";
-import { TerminalCommandSearch } from "@/components/terminal/TerminalCommandSearch";
+import type { CustomStockAiMetrics } from "@/components/terminal/TerminalMainPane";
+import type { TerminalWorkspacePreset } from "@/components/terminal/TerminalTopBar";
 import {
   EASE_TERMINAL,
   TerminalAmbientBackdrop,
   TerminalCursorField,
 } from "@/components/terminal/terminalMotion";
 import type { MarketHistoryPoint } from "@/lib/market-data";
-import { NewsView } from "@/components/news/NewsView";
-import { EditorialCursorField } from "@/components/news/EditorialCursorField";
-import {
-  EditorialPaperCurtain,
-  NewsWorldScrollytelling,
-  type NewsChapterJumpRequest,
-} from "@/components/news/NewsWorldScrollytelling";
-import { GeminiAiModal } from "@/components/ai/GeminiAiModal";
+import type { NewsChapterJumpRequest } from "@/components/news/NewsWorldScrollytelling";
 import { GuestSyncBanner } from "@/components/auth/GuestSyncBanner";
 import { PostLoginTransitionOverlay } from "@/components/auth/PostLoginTransitionOverlay";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
+
+// Dynamic Code Splitting: pisahkan bundle Mode Terminal, Mode Berita, dan AI Drawer
+// agar pengunjung awal hanya mengunduh JavaScript untuk mode yang sedang dibuka.
+const TerminalTopBar = dynamic(
+  () => import("@/components/terminal/TerminalTopBar").then((m) => m.TerminalTopBar),
+  { ssr: false }
+);
+const TerminalWatchlist = dynamic(
+  () => import("@/components/terminal/TerminalWatchlist").then((m) => m.TerminalWatchlist),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-full rounded-lg bg-[#0F131C]/85 border border-white/[0.06] animate-pulse" />
+    ),
+  }
+);
+const TerminalMainPane = dynamic(
+  () => import("@/components/terminal/TerminalMainPane").then((m) => m.TerminalMainPane),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full min-h-[520px] rounded-lg bg-[#0F131C]/85 border border-white/[0.06] flex items-center justify-center text-xs font-mono text-slate-400">
+        Memuat Workstation Riset BEI...
+      </div>
+    ),
+  }
+);
+const QuickResearchRail = dynamic(
+  () => import("@/components/terminal/QuickResearchRail").then((m) => m.QuickResearchRail),
+  { ssr: false }
+);
+const LeftIntelligenceDock = dynamic(
+  () => import("@/components/terminal/LeftIntelligenceDock").then((m) => m.LeftIntelligenceDock),
+  { ssr: false }
+);
+const RightTradingDeskDock = dynamic(
+  () => import("@/components/terminal/RightTradingDeskDock").then((m) => m.RightTradingDeskDock),
+  { ssr: false }
+);
+const UnifiedGlobalCommandDeck = dynamic(
+  () =>
+    import("@/components/terminal/UnifiedGlobalCommandDeck").then(
+      (m) => m.UnifiedGlobalCommandDeck
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full min-h-[380px] rounded-xl bg-[#0F131C]/85 border border-white/[0.06] flex items-center justify-center text-xs font-mono text-slate-400">
+        Memuat Radar Global 3D...
+      </div>
+    ),
+  }
+);
+const TerminalBottomDock = dynamic(
+  () => import("@/components/terminal/TerminalBottomDock").then((m) => m.TerminalBottomDock),
+  { ssr: false }
+);
+const TerminalCommandSearch = dynamic(
+  () => import("@/components/terminal/TerminalCommandSearch").then((m) => m.TerminalCommandSearch),
+  { ssr: false }
+);
+
+const EditorialCursorField = dynamic(
+  () => import("@/components/news/EditorialCursorField").then((m) => m.EditorialCursorField),
+  { ssr: false }
+);
+const NewsWorldScrollytelling = dynamic(
+  () =>
+    import("@/components/news/NewsWorldScrollytelling").then((m) => m.NewsWorldScrollytelling),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full min-h-[72vh] flex items-center justify-center bg-[#FBFBFA] text-[#5A6068] text-xs font-mono">
+        Menyiapkan 3D Global Market Pulse...
+      </div>
+    ),
+  }
+);
+const EditorialPaperCurtain = dynamic(
+  () => import("@/components/news/NewsWorldScrollytelling").then((m) => m.EditorialPaperCurtain),
+  { ssr: false }
+);
+const NewsView = dynamic(
+  () => import("@/components/news/NewsView").then((m) => m.NewsView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="max-w-7xl mx-auto px-4 py-12 text-center text-xs font-mono text-[#5A6068]">
+        Memuat Broadsheet Berita BEI...
+      </div>
+    ),
+  }
+);
+const GeminiAiModal = dynamic(
+  () => import("@/components/ai/GeminiAiModal").then((m) => m.GeminiAiModal),
+  { ssr: false }
+);
 import { ArrowUp, Search } from "lucide-react";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useGlobalMarkets } from "@/hooks/useGlobalMarkets";
@@ -953,17 +1037,19 @@ function HomeContent() {
             />
 
             {/* Global Command-Palette Stock Search (⌘K / S) */}
-            <TerminalCommandSearch
-              isOpen={isCommandSearchOpen}
-              onClose={() => setIsCommandSearchOpen(false)}
-              selectedTicker={selectedTicker}
-              onSelectTicker={handleSelectTicker}
-              quotes={quotes}
-              provider={provider}
-              customWatchlist={customWatchlist}
-              isWatchlistFull={isWatchlistFull}
-              onToggleWatchlist={handleToggleWatchlist}
-            />
+            {isCommandSearchOpen && (
+              <TerminalCommandSearch
+                isOpen={isCommandSearchOpen}
+                onClose={() => setIsCommandSearchOpen(false)}
+                selectedTicker={selectedTicker}
+                onSelectTicker={handleSelectTicker}
+                quotes={quotes}
+                provider={provider}
+                customWatchlist={customWatchlist}
+                isWatchlistFull={isWatchlistFull}
+                onToggleWatchlist={handleToggleWatchlist}
+              />
+            )}
           </MotionConfig>
         ) : (
           /* TAMPILAN BERITA: FULL-BLEED FT EDITORIAL 3D GLOBE + INTERACTIVE INK TRAIL CURSOR */

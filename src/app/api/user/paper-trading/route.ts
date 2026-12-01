@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
+import { resolveAuthoritativePaperPrice } from "@/lib/paper-trading-server";
 import {
   executeUserPaperTrade,
   getUserPaperPortfolio,
@@ -60,14 +61,33 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const outcome = await executeUserPaperTrade(auth.user.id, parsed.data);
+    // Anti-cheat: selalu gunakan harga pasar otoritatif dari server (bukan harga mentah dari client)
+    const verifiedPrice = await resolveAuthoritativePaperPrice(parsed.data.ticker);
+    if (!verifiedPrice.ok) {
+      return NextResponse.json(
+        { ok: false, error: verifiedPrice.error },
+        { status: 503, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const outcome = await executeUserPaperTrade(auth.user.id, {
+      ...parsed.data,
+      price: verifiedPrice.price,
+    });
     if (!outcome.ok) {
       return NextResponse.json(
         { ok: false, error: outcome.error || "Order ditolak.", state: outcome.state },
         { status: 400, headers: NO_STORE_HEADERS }
       );
     }
-    return NextResponse.json(outcome, { headers: NO_STORE_HEADERS });
+    return NextResponse.json(
+      {
+        ...outcome,
+        executionPrice: verifiedPrice.price,
+        priceSource: verifiedPrice.source,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error: unknown) {
     console.error("[API /api/user/paper-trading POST]", error);
     return NextResponse.json(

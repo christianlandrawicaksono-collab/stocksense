@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { resolveAuthoritativePaperPrice } from "../paper-trading-server";
 import {
   buildRateLimitKey,
   checkMemoryRateLimit,
@@ -152,5 +153,49 @@ describe("Rate limiter hashing & sliding window", () => {
     const r4 = checkMemoryRateLimit(key, 2, 60, t0 + 61_000);
     expect(r4.allowed).toBe(true);
     expect(r4.remaining).toBe(1);
+  });
+});
+
+describe("Paper Trading server-side authoritative price verification (anti-cheat)", () => {
+  it("uses live server Yahoo quote when provider=yahoo is healthy", async () => {
+    const result = await resolveAuthoritativePaperPrice("BBCA", "yahoo", {
+      fetchLivePrice: async () => 9425,
+      fetchReferencePrice: () => 8900,
+    });
+    expect(result).toEqual({
+      ok: true,
+      price: 9425,
+      source: "yahoo-live",
+    });
+  });
+
+  it("falls back to curated server reference price in illustrative mode or when Yahoo fails", async () => {
+    const illus = await resolveAuthoritativePaperPrice("BBCA", "illustrative", {
+      fetchLivePrice: async () => 99999,
+      fetchReferencePrice: () => 8900,
+    });
+    expect(illus).toEqual({
+      ok: true,
+      price: 8900,
+      source: "illustrative-reference",
+    });
+
+    const yahooDown = await resolveAuthoritativePaperPrice("BBCA", "yahoo", {
+      fetchLivePrice: async () => null,
+      fetchReferencePrice: () => 8900,
+    });
+    expect(yahooDown).toEqual({
+      ok: true,
+      price: 8900,
+      source: "illustrative-reference",
+    });
+  });
+
+  it("rejects execution when neither live quote nor reference price exists on server", async () => {
+    const missing = await resolveAuthoritativePaperPrice("ZZZZ", "yahoo", {
+      fetchLivePrice: async () => null,
+      fetchReferencePrice: () => null,
+    });
+    expect(missing.ok).toBe(false);
   });
 });
