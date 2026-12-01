@@ -145,6 +145,5 @@ export const aiAnalyzeRequestSchema = z.object({
   context: z.unknown().optional(),
 });
 
-export type WatchlistPutInput = z.infer<typeof watchlistPutSchema>;
 export type PaperTradeActionInput = z.infer<typeof paperTradeActionSchema>;
 export type GuestSyncPayloadInput = z.infer<typeof guestSyncPayloadSchema>;

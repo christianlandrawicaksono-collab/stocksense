@@ -28,8 +28,6 @@ export const SUPPORTED_TICKERS = [
   "TLKM",
 ] as const;
 
-export type SupportedTicker = (typeof SUPPORTED_TICKERS)[number];
-
 export function isValidIdxTickerFormat(ticker: string): boolean {
   return /^[A-Z]{4}$/.test(ticker);
 }
