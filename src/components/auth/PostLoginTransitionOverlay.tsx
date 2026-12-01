@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { CheckCircle2, Cloud, Newspaper, Terminal as TerminalIcon } from "lucide-react";
 import type { AppMode } from "@/components/layout/Navbar";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
+import { StocksSenseLogo } from "@/components/brand/StocksSenseLogo";
 import { AUTH_WELCOME_PARAM, AUTH_WELCOME_SESSION_KEY } from "@/lib/auth-ui";
 
 interface PostLoginTransitionOverlayProps {
@@ -166,7 +167,7 @@ export const PostLoginTransitionOverlay: React.FC<PostLoginTransitionOverlayProp
                       referrerPolicy="no-referrer"
                     />
                   ) : (
-                    <TerminalIcon className="w-6 h-6 text-[#2DD4BF]" />
+                    <StocksSenseLogo theme="dark" size={36} />
                   )}
                 </div>
                 <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#080A0F] border border-[#22C55E]/60 flex items-center justify-center">
