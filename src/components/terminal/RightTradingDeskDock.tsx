@@ -1,15 +1,17 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowDownRight,
   ArrowUpRight,
   Briefcase,
+  Clock,
   Cloud,
   RotateCcw,
   ShieldAlert,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { formatDesimal, formatNumber, formatPersen, formatRupiah } from "@/lib/format";
@@ -19,12 +21,24 @@ import {
   evaluatePaperPortfolio,
 } from "@/lib/paper-trading";
 import {
+  findTriggeredPendingOrders,
+  getPendingOrdersServerSnapshot,
+  parsePendingOrdersJson,
+  readPendingOrdersSnapshot,
+  savePendingOrders,
+  subscribePendingOrders,
+  validateAndBuildPendingOrder,
+  type PendingOrderKind,
+} from "@/lib/paper-orders";
+import { computePaperPortfolioAnalytics } from "@/lib/portfolio-analytics";
+import {
   IDX_LOT_SIZE,
   computeRiskRewardPlan,
   snapToIdxTick,
 } from "@/lib/trading-tools";
 import type { MarketQuote } from "@/lib/market-data";
 import { STOCKS_DATA } from "@/data/stocksData";
+import { PortfolioAnalyticsPanel } from "./PortfolioAnalyticsPanel";
 import {
   AnimatedNumber,
   EASE_TERMINAL,
@@ -154,12 +168,45 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     [paperState, livePriceMap]
   );
 
+  const sectorByTicker = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const [t, q] of Object.entries(quotes)) {
+      if (q?.sector) map[t] = q.sector;
+    }
+    return map;
+  }, [quotes]);
+
+  const portfolioAnalytics = useMemo(
+    () => computePaperPortfolioAnalytics(paperState, evaluatedPortfolio, sectorByTicker),
+    [paperState, evaluatedPortfolio, sectorByTicker]
+  );
+
+  // --- 3. Pending Limit / TP / SL Orders (IDX Tick Snapped) ---
+  const pendingOrdersJson = useSyncExternalStore(
+    subscribePendingOrders,
+    readPendingOrdersSnapshot,
+    getPendingOrdersServerSnapshot
+  );
+  const pendingOrders = useMemo(
+    () => parsePendingOrdersJson(pendingOrdersJson),
+    [pendingOrdersJson]
+  );
+
   const [paperLotsStr, setPaperLotsStr] = useState("5");
-  const [paperTab, setPaperTab] = useState<"positions" | "history">("positions");
+  const [orderMode, setOrderMode] = useState<"market" | "conditional">("market");
+  const [pendingKind, setPendingKind] = useState<PendingOrderKind>("LIMIT_BUY");
+  const [customTriggerState, setCustomTriggerState] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
+  const [paperTab, setPaperTab] = useState<"positions" | "orders" | "analytics" | "history">(
+    "positions"
+  );
   const [paperFeedback, setPaperFeedback] = useState<{
     kind: "ok" | "err";
     text: string;
   } | null>(null);
+  const processingOrderIdsRef = useRef<Set<string>>(new Set());
 
   const activeHolding = paperState.positions[ticker];
   const paperLots = Math.max(0, parseNumericInput(paperLotsStr));
@@ -170,12 +217,69 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
         )
       : 0;
 
-  const showToast = (kind: "ok" | "err", text: string) => {
+  const defaultTriggerPrice = useMemo(() => {
+    if (currentPrice <= 0) return 0;
+    if (pendingKind === "LIMIT_BUY") return snapToIdxTick(currentPrice * 0.97, "floor");
+    if (pendingKind === "TAKE_PROFIT") return defaultTp > currentPrice ? defaultTp : snapToIdxTick(currentPrice * 1.08, "ceil");
+    return defaultSl > 0 && defaultSl < currentPrice ? defaultSl : snapToIdxTick(currentPrice * 0.94, "floor");
+  }, [currentPrice, pendingKind, defaultTp, defaultSl]);
+
+  const triggerKey = `${ticker}:${pendingKind}`;
+  const activeTriggerStr =
+    customTriggerState && customTriggerState.key === triggerKey
+      ? customTriggerState.value
+      : defaultTriggerPrice > 0
+      ? formatNumber(defaultTriggerPrice)
+      : "";
+
+  const showToast = useCallback((kind: "ok" | "err", text: string) => {
     setPaperFeedback({ kind, text });
     window.setTimeout(() => {
       setPaperFeedback((cur) => (cur?.text === text ? null : cur));
-    }, 3200);
-  };
+    }, 3400);
+  }, []);
+
+  // Auto-trigger pending Limit/TP/SL orders whenever live prices cross triggerPrice
+  useEffect(() => {
+    if (isPaperBusy || pendingOrders.length === 0) return;
+    const triggered = findTriggeredPendingOrders(pendingOrders, livePriceMap).filter(
+      (o) => !processingOrderIdsRef.current.has(o.id)
+    );
+    if (triggered.length === 0) return;
+
+    const first = triggered[0];
+    processingOrderIdsRef.current.add(first.id);
+    const livePx = livePriceMap[first.ticker] || first.triggerPrice;
+
+    void executePaperOrder({
+      side: first.side,
+      ticker: first.ticker,
+      price: livePx,
+      lots: first.lots,
+    }).then((res) => {
+      // Remove order whether filled or invalidated so it never loops endlessly
+      const remaining = parsePendingOrdersJson(readPendingOrdersSnapshot()).filter(
+        (o) => o.id !== first.id
+      );
+      savePendingOrders(remaining);
+      processingOrderIdsRef.current.delete(first.id);
+
+      if (res.ok) {
+        const label =
+          first.kind === "LIMIT_BUY"
+            ? "Limit Beli"
+            : first.kind === "TAKE_PROFIT"
+            ? "Take Profit"
+            : "Stop Loss";
+        showToast(
+          "ok",
+          `${label} ${first.ticker} terpicu (${first.lots} lot @ ${formatRupiah(livePx)})`
+        );
+      } else {
+        showToast("err", `Order ${first.ticker} dibatalkan: ${res.error || "syarat tidak terpenuhi"}`);
+      }
+    });
+  }, [pendingOrders, livePriceMap, isPaperBusy, executePaperOrder, showToast]);
 
   const handlePaperBuy = async () => {
     const res = await executePaperOrder({
@@ -207,13 +311,51 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     showToast("ok", `Jual ${qty} lot ${ticker} @ ${formatRupiah(currentPrice)}`);
   };
 
+  const handlePlacePendingOrder = () => {
+    const rawTrigger = parseNumericInput(activeTriggerStr);
+    const result = validateAndBuildPendingOrder({
+      ticker,
+      kind: pendingKind,
+      rawTriggerPrice: rawTrigger,
+      lots: paperLots,
+      currentPrice,
+      availableCashRp: paperState.cashRp,
+      heldLots: activeHolding?.lots ?? 0,
+      existingCount: pendingOrders.length,
+    });
+    if (!result.ok || !result.order) {
+      showToast("err", result.error || "Order pending tidak valid.");
+      return;
+    }
+    savePendingOrders([result.order, ...pendingOrders]);
+    setPaperTab("orders");
+    const kindLabel =
+      pendingKind === "LIMIT_BUY"
+        ? "Limit Beli"
+        : pendingKind === "TAKE_PROFIT"
+        ? "Take Profit"
+        : "Stop Loss";
+    showToast(
+      "ok",
+      `${kindLabel} ${ticker} ${result.order.lots} lot @ ${formatRupiah(
+        result.order.triggerPrice
+      )}${result.wasTickSnapped ? " (fraksi BEI)" : ""}`
+    );
+  };
+
+  const handleCancelPendingOrder = (id: string) => {
+    savePendingOrders(pendingOrders.filter((o) => o.id !== id));
+    showToast("ok", "Order pending dibatalkan.");
+  };
+
   const handleResetPaper = async () => {
     const res = await resetPaperPortfolio();
     if (!res.ok) {
       showToast("err", res.error || "Gagal mereset portofolio.");
       return;
     }
-    showToast("ok", "Saldo virtual di-reset ke Rp 100.000.000");
+    savePendingOrders([]);
+    showToast("ok", "Saldo virtual & pending order di-reset ke Rp 100.000.000");
   };
 
   const qualityBadgeClass =
@@ -457,8 +599,33 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
             </div>
           </div>
 
-          {/* Kontrol Eksekusi Beli / Jual Virtual */}
+          {/* Kontrol Eksekusi Market vs Limit / TP / SL */}
           <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-0.5 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[10px]">
+              <button
+                type="button"
+                onClick={() => setOrderMode("market")}
+                className={`py-1 rounded transition ${
+                  orderMode === "market"
+                    ? "bg-[#161C29] text-[#2DD4BF] font-semibold border border-[#1E7B85]/40"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+              >
+                Market Instan
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrderMode("conditional")}
+                className={`py-1 rounded transition ${
+                  orderMode === "conditional"
+                    ? "bg-[#161C29] text-[#2DD4BF] font-semibold border border-[#1E7B85]/40"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+              >
+                Limit / TP / SL
+              </button>
+            </div>
+
             <div className="flex items-center justify-between gap-1.5">
               <label htmlFor="paper-lots-input" className="text-[10px] text-slate-400">
                 Order {ticker} (Lot)
@@ -482,39 +649,105 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-[9.5px] text-slate-500 font-mono tnum">
-              <span>Est. {formatRupiah(estBuyOrderRp)}</span>
-              <span>
-                Fee {(IDX_BUY_FEE_RATE * 100).toFixed(2)}%/{(IDX_SELL_FEE_RATE * 100).toFixed(2)}%
-              </span>
-            </div>
+            {orderMode === "market" ? (
+              <>
+                <div className="flex items-center justify-between text-[9.5px] text-slate-500 font-mono tnum">
+                  <span>Est. {formatRupiah(estBuyOrderRp)}</span>
+                  <span>
+                    Fee {(IDX_BUY_FEE_RATE * 100).toFixed(2)}%/{(IDX_SELL_FEE_RATE * 100).toFixed(2)}%
+                  </span>
+                </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
-              <MagneticHover strength={3}>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <MagneticHover strength={3}>
+                    <button
+                      type="button"
+                      data-cursor-hint={`Beli ${ticker}`}
+                      onClick={() => void handlePaperBuy()}
+                      disabled={isPaperBusy || currentPrice <= 0 || paperLots <= 0}
+                      className="w-full py-1.5 px-2 rounded-md bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-bold text-[11px] transition flex items-center justify-center gap-1 disabled:opacity-40"
+                    >
+                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{isPaperBusy ? "Proses..." : "Beli"}</span>
+                    </button>
+                  </MagneticHover>
+                  <MagneticHover strength={3}>
+                    <button
+                      type="button"
+                      data-cursor-hint={`Jual ${ticker}`}
+                      onClick={() => void handlePaperSell()}
+                      disabled={isPaperBusy || !activeHolding || activeHolding.lots <= 0}
+                      className="w-full py-1.5 px-2 rounded-md bg-[#EF4444]/18 hover:bg-[#EF4444] border border-[#EF4444]/45 text-[#FCA5A5] hover:text-white font-bold text-[11px] transition flex items-center justify-center gap-1 disabled:opacity-35"
+                    >
+                      <ArrowDownRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Jual ({activeHolding?.lots ?? 0})</span>
+                    </button>
+                  </MagneticHover>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-1.5 p-2 rounded-md bg-[#0B0E15] border border-white/[0.06]">
+                <div className="grid grid-cols-3 gap-1 text-[9.5px] font-medium">
+                  {(
+                    [
+                      { id: "LIMIT_BUY" as const, label: "Limit Beli", activeCls: "bg-[#22C55E]/20 border-[#22C55E]/45 text-[#22C55E]" },
+                      { id: "TAKE_PROFIT" as const, label: "Take Profit", activeCls: "bg-[#1E7B85]/25 border-[#2DD4BF]/45 text-[#2DD4BF]" },
+                      { id: "STOP_LOSS" as const, label: "Stop Loss", activeCls: "bg-[#EF4444]/20 border-[#EF4444]/45 text-[#FCA5A5]" },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setPendingKind(item.id)}
+                      className={`py-1 rounded border transition ${
+                        pendingKind === item.id
+                          ? `${item.activeCls} font-semibold`
+                          : "bg-[#080A0F] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between gap-1.5">
+                  <label htmlFor="paper-trigger-price" className="text-[10px] text-slate-400">
+                    Harga Pemicu (BEI)
+                  </label>
+                  <input
+                    id="paper-trigger-price"
+                    name="paperTriggerPrice"
+                    type="text"
+                    value={activeTriggerStr}
+                    onChange={(e) => {
+                      const d = e.target.value.replace(/[^0-9]/g, "");
+                      setCustomTriggerState({
+                        key: triggerKey,
+                        value: d ? formatNumber(parseInt(d, 10)) : "",
+                      });
+                    }}
+                    className="w-24 px-2 py-1 rounded bg-[#080A0F] border border-white/[0.08] text-right font-mono text-[11px] text-white tnum focus:outline-none focus:border-[#2DD4BF]"
+                  />
+                </div>
+
                 <button
                   type="button"
-                  data-cursor-hint={`Beli ${ticker}`}
-                  onClick={() => void handlePaperBuy()}
+                  onClick={handlePlacePendingOrder}
                   disabled={isPaperBusy || currentPrice <= 0 || paperLots <= 0}
-                  className="w-full py-1.5 px-2 rounded-md bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-bold text-[11px] transition flex items-center justify-center gap-1 disabled:opacity-40"
+                  className="w-full py-1.5 px-2 rounded-md bg-[#1E7B85] hover:bg-[#238e99] text-white font-semibold text-[11px] transition flex items-center justify-center gap-1 disabled:opacity-40"
                 >
-                  <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isPaperBusy ? "Proses..." : "Beli"}</span>
+                  <Clock className="w-3 h-3" aria-hidden="true" />
+                  <span>
+                    Pasang{" "}
+                    {pendingKind === "LIMIT_BUY"
+                      ? "Limit Beli"
+                      : pendingKind === "TAKE_PROFIT"
+                      ? "Take Profit"
+                      : "Stop Loss"}
+                  </span>
                 </button>
-              </MagneticHover>
-              <MagneticHover strength={3}>
-                <button
-                  type="button"
-                  data-cursor-hint={`Jual ${ticker}`}
-                  onClick={() => void handlePaperSell()}
-                  disabled={isPaperBusy || !activeHolding || activeHolding.lots <= 0}
-                  className="w-full py-1.5 px-2 rounded-md bg-[#EF4444]/18 hover:bg-[#EF4444] border border-[#EF4444]/45 text-[#FCA5A5] hover:text-white font-bold text-[11px] transition flex items-center justify-center gap-1 disabled:opacity-35"
-                >
-                  <ArrowDownRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Jual ({activeHolding?.lots ?? 0})</span>
-                </button>
-              </MagneticHover>
-            </div>
+              </div>
+            )}
 
             <AnimatePresence>
               {paperFeedback && (
@@ -535,13 +768,15 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
             </AnimatePresence>
           </div>
 
-          {/* Sub-tab Posisi Aktif vs Riwayat */}
+          {/* Sub-tab Posisi / Order Pending / Analitik Pro / Riwayat */}
           <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
-            <div className="grid grid-cols-2 gap-0.5 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[10px]">
+            <div className="grid grid-cols-4 gap-0.5 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[9.5px]">
               {(
                 [
                   { id: "positions" as const, label: `Posisi (${evaluatedPortfolio.positions.length})` },
-                  { id: "history" as const, label: `Riwayat (${paperState.history.length})` },
+                  { id: "orders" as const, label: `Order (${pendingOrders.length})` },
+                  { id: "analytics" as const, label: "Analitik" },
+                  { id: "history" as const, label: `Log (${paperState.history.length})` },
                 ] as const
               ).map((tab) => {
                 const isSel = paperTab === tab.id;
@@ -550,7 +785,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setPaperTab(tab.id)}
-                    className={`relative z-10 py-1 rounded transition-colors ${
+                    className={`relative z-10 py-1 px-0.5 rounded transition-colors truncate ${
                       isSel ? "text-white font-semibold" : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
@@ -568,7 +803,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
               })}
             </div>
 
-            <div className="divide-y divide-white/[0.05] max-h-[155px] overflow-y-auto terminal-scroll rounded-md bg-[#0B0E15] border border-white/[0.06]">
+            <div className="divide-y divide-white/[0.05] max-h-[340px] overflow-y-auto terminal-scroll rounded-md bg-[#0B0E15] border border-white/[0.06]">
               {paperTab === "positions" ? (
                 evaluatedPortfolio.positions.length === 0 ? (
                   <div className="p-3 text-center text-[10.5px] text-slate-500">
@@ -603,12 +838,76 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
                     </button>
                   ))
                 )
+              ) : paperTab === "orders" ? (
+                pendingOrders.length === 0 ? (
+                  <div className="p-3 text-center text-[10.5px] text-slate-500">
+                    Belum ada Limit / TP / SL aktif. Pilih tab{" "}
+                    <strong className="text-slate-300">Limit / TP / SL</strong> di atas.
+                  </div>
+                ) : (
+                  pendingOrders.map((ord) => {
+                    const livePx = livePriceMap[ord.ticker] || 0;
+                    const diffPct =
+                      livePx > 0 ? ((ord.triggerPrice - livePx) / livePx) * 100 : 0;
+                    const badgeCls =
+                      ord.kind === "LIMIT_BUY"
+                        ? "bg-[#22C55E]/15 text-[#22C55E]"
+                        : ord.kind === "TAKE_PROFIT"
+                        ? "bg-[#1E7B85]/25 text-[#2DD4BF]"
+                        : "bg-[#EF4444]/15 text-[#FCA5A5]";
+                    const badgeLabel =
+                      ord.kind === "LIMIT_BUY"
+                        ? "LMT"
+                        : ord.kind === "TAKE_PROFIT"
+                        ? "TP"
+                        : "SL";
+                    return (
+                      <div
+                        key={ord.id}
+                        className="px-2.5 py-1.5 flex items-center justify-between gap-2 font-mono tnum text-[10px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectTicker(ord.ticker)}
+                          className="text-left min-w-0 hover:opacity-85"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className={`px-1 rounded text-[8.5px] font-bold ${badgeCls}`}>
+                              {badgeLabel}
+                            </span>
+                            <span className="font-bold text-slate-100">{ord.ticker}</span>
+                            <span className="text-slate-500">{ord.lots}L</span>
+                          </div>
+                          <span className="text-[9px] text-slate-400 block mt-0.5">
+                            Pemicu {formatRupiah(ord.triggerPrice)}
+                            {livePx > 0 ? ` (${formatPersen(diffPct, 1, true)})` : ""}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCancelPendingOrder(ord.id)}
+                          title="Batalkan order pending"
+                          aria-label={`Batalkan order ${ord.ticker}`}
+                          className="p-1 rounded bg-[#080A0F] hover:bg-[#EF4444]/20 border border-white/[0.07] text-slate-400 hover:text-[#FCA5A5] transition shrink-0"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })
+                )
+              ) : paperTab === "analytics" ? (
+                <PortfolioAnalyticsPanel
+                  analytics={portfolioAnalytics}
+                  initialCashRp={paperState.initialCashRp}
+                  onSelectTicker={onSelectTicker}
+                />
               ) : paperState.history.length === 0 ? (
                 <div className="p-3 text-center text-[10.5px] text-slate-500">
                   Belum ada riwayat transaksi simulasi.
                 </div>
               ) : (
-                paperState.history.slice(0, 6).map((tr) => (
+                paperState.history.slice(0, 8).map((tr) => (
                   <div
                     key={tr.id}
                     className="px-2.5 py-1.5 flex items-center justify-between gap-2 font-mono tnum text-[10px]"

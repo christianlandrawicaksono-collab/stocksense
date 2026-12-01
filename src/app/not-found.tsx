@@ -1,4 +1,3 @@
-import React from "react";
 import Link from "next/link";
 import { Newspaper, Terminal as TerminalIcon } from "lucide-react";
 import { StocksSenseLogo } from "@/components/brand/StocksSenseLogo";

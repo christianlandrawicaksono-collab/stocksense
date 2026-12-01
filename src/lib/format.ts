@@ -62,47 +62,6 @@ export function formatRupiah(value: number, withPrefix: boolean = true): string 
 }
 
 /**
- * Format tanggal YYYY-MM ke nama bulan dan tahun singkat (misal: "2021-03" -> "Mar 2021")
- */
-export function formatTanggalBulanTahun(dateStr: string): string {
-  if (!dateStr) return "";
-  const match = dateStr.match(/^(\d{4})-(\d{2})$/);
-  if (match) {
-    const year = parseInt(match[1], 10);
-    const month = parseInt(match[2], 10);
-    const months = [
-      "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
-      "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
-    ];
-    const monthName = months[month - 1] || "";
-    return `${monthName} ${year}`;
-  }
-  return dateStr;
-}
-
-/**
- * Format tanggal string (YYYY-MM atau ISO) ke format tanggal Indonesia panjang
- */
-export function formatTanggal(dateStr: string, options?: Intl.DateTimeFormatOptions): string {
-  if (!dateStr) return "";
-  
-  if (/^\d{4}-\d{2}$/.test(dateStr)) {
-    return formatTanggalBulanTahun(dateStr);
-  }
-
-  const dateObj = new Date(dateStr);
-  if (isNaN(dateObj.getTime())) return dateStr;
-
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "Asia/Jakarta",
-    ...options,
-  }).format(dateObj);
-}
-
-/**
  * Parsing teks angka berpemisah ribuan kembali ke integer
  */
 export function parseFormattedNumber(str: string): number {
