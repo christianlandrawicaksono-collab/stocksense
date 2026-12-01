@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans, IBM_Plex_Mono, Literata } from "next/font/google";
 import { UserDataProvider } from "@/components/auth/UserDataProvider";
 import "./globals.css";
@@ -25,12 +25,83 @@ const literata = Literata({
   display: "swap",
 });
 
+function resolveSiteUrl(): URL {
+  const raw =
+    process.env.BETTER_AUTH_URL?.trim() ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
+      : "https://stocksense-lilac-gamma.vercel.app");
+  try {
+    return new URL(raw);
+  } catch {
+    return new URL("https://stocksense-lilac-gamma.vercel.app");
+  }
+}
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FBFBFA" },
+    { media: "(prefers-color-scheme: dark)", color: "#080A0F" },
+  ],
+};
+
 export const metadata: Metadata = {
-  title: "StocksSense — Riset Transmisi Makro & Analisis Saham IDX",
-  description: "Terminal intelijen pasar saham Indonesia (IHSG), analisis valuasi P/E band, simulator DCA kuartalan, dan transmisi skenario makroekonomi.",
+  metadataBase: resolveSiteUrl(),
+  title: {
+    default: "StocksSense — Riset Transmisi Makro & Analisis Saham IDX",
+    template: "%s | StocksSense",
+  },
+  description:
+    "Terminal intelijen pasar saham Indonesia (BEI/IHSG), 3D Global Market Pulse, analisis valuasi P/E band, simulator DCA & Paper Trading BEI, serta analis AI Gemini.",
+  applicationName: "StocksSense",
+  keywords: [
+    "StocksSense",
+    "IHSG",
+    "BEI",
+    "IDX",
+    "saham Indonesia",
+    "analisis saham",
+    "valuasi P/E band",
+    "paper trading BEI",
+    "makroekonomi global",
+  ],
+  authors: [
+    {
+      name: "Christian Landra W",
+      url: "https://github.com/christianlandrawicaksono-collab",
+    },
+  ],
   robots: {
-    index: false,
-    follow: false,
+    index: true,
+    follow: true,
+  },
+  openGraph: {
+    type: "website",
+    locale: "id_ID",
+    siteName: "StocksSense",
+    title: "StocksSense — Riset Transmisi Makro & Analisis Saham IDX",
+    description:
+      "Platform riset saham Indonesia (BEI/IHSG) dengan 3D Global News Scrollytelling, Terminal Valuasi & Paper Trading, serta Asisten AI Gemini.",
+    images: [
+      {
+        url: "/brand/og-stocksense.png",
+        width: 1200,
+        height: 630,
+        alt: "StocksSense — Indonesian Stock & Global Macro Intelligence",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "StocksSense — Riset Transmisi Makro & Analisis Saham IDX",
+    description:
+      "Terminal intelijen saham BEI (IHSG), 3D Global Market Pulse, valuasi P/E Band, Paper Trading & analis AI Gemini.",
+    images: ["/brand/og-stocksense.png"],
+  },
+  appleWebApp: {
+    capable: true,
+    title: "StocksSense",
+    statusBarStyle: "black-translucent",
   },
 };
 
