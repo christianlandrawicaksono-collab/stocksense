@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, Suspense } from "react";
 import { Terminal as TerminalIcon, Newspaper, Bot, Target, ChevronDown } from "lucide-react";
 import { UserAccountMenu } from "@/components/auth/UserAccountMenu";
+import { StocksSenseLogo } from "@/components/brand/StocksSenseLogo";
 import { formatPersen, formatRupiah } from "@/lib/format";
 import type { WatchlistTargetSummary } from "@/lib/watchlist";
 
@@ -66,19 +67,16 @@ export const Navbar: React.FC<NavbarProps> = ({
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-2 h-14">
-          {/* Logo 'StocksSense' satu kali saja */}
+          {/* Logo 'StocksSense' (The Diamond Seal #11) */}
           <div className="flex items-center space-x-2 sm:space-x-2.5 min-w-0">
-            <div
-              className={`flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 rounded shrink-0 ${isLight
-                  ? "bg-[#1E7B85]/10 border border-[#1E7B85]/30 text-[#1E7B85]"
-                  : "bg-[#1E7B85]/20 border border-[#1E7B85]/40 text-[#1E7B85]"
-                }`}
-            >
-              <TerminalIcon className="w-3.5 h-3.5" />
-            </div>
+            <StocksSenseLogo
+              theme={isLight ? "light" : "dark"}
+              size={30}
+              className="w-7 h-7 sm:w-[30px] sm:h-[30px] shrink-0"
+            />
             <div className="flex items-baseline space-x-2 min-w-0">
               <span
-                className={`font-mono font-bold text-sm sm:text-base tracking-tight shrink-0 ${isLight ? "text-[#1A1C1E]" : "text-white"
+                className={`font-serif font-semibold text-base sm:text-[17px] tracking-[0.01em] shrink-0 ${isLight ? "text-[#1A1C1E]" : "text-[#F5F2EB]"
                   }`}
               >
                 StocksSense
