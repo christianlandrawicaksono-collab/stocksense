@@ -54,10 +54,12 @@ import {
   evaluateStockHealthPillars,
   type StockHealthPillar,
 } from "@/lib/stock-health";
+import { evaluateQuantScorecard } from "@/lib/quant-scoring";
 import { LightweightPriceChart } from "./LightweightPriceChart";
 import { StockCompareTab } from "./StockCompareTab";
 import { StockAllocationTab } from "./StockAllocationTab";
 import { StockHealthRibbon } from "./StockHealthRibbon";
+import { StockQuantScorecard } from "./StockQuantScorecard";
 import { ValuationGaugeArc } from "./ValuationGaugeArc";
 import {
   EASE_TERMINAL,
@@ -563,6 +565,42 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
     effectiveBands && targetMeanPrice > 0 && activePrice > 0
       ? ((targetMeanPrice - activePrice) / activePrice) * 100
       : 0;
+
+  const quantScorecard = useMemo(
+    () =>
+      evaluateQuantScorecard({
+        ticker: selectedTicker,
+        sector: stock.sector,
+        currentPrice: activePrice,
+        peRatio: activePe > 0 ? activePe : undefined,
+        pbvRatio: activePbv > 0 ? activePbv : undefined,
+        eps: activeEps > 0 ? activeEps : undefined,
+        bvps: activeBvps > 0 ? activeBvps : undefined,
+        roe: stock.roe,
+        der: stock.der,
+        dividendYield: activeDivYield >= 0 ? activeDivYield : undefined,
+        payoutRatio: stock.payoutRatio,
+        historicalPeMean: effectiveBands?.historicalPeMean,
+        historicalPbvMean: stock.historicalPbvMean > 0 ? stock.historicalPbvMean : undefined,
+        isLive: isLiveValuation,
+      }),
+    [
+      selectedTicker,
+      stock.sector,
+      stock.roe,
+      stock.der,
+      stock.payoutRatio,
+      stock.historicalPbvMean,
+      activePrice,
+      activePe,
+      activePbv,
+      activeEps,
+      activeBvps,
+      activeDivYield,
+      effectiveBands?.historicalPeMean,
+      isLiveValuation,
+    ]
+  );
 
   const activeEntryMeta = watchlistNotes[selectedTicker];
   const targetBuyEval = evaluateTargetBuyStatus(activePrice, activeEntryMeta?.targetBuyPrice);
@@ -1456,10 +1494,11 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             },
             {
               id: "fundamental" as const,
-              shortLabel: "Profil",
-              fullLabel: "Profil",
-              title: "Profil Fundamental",
+              shortLabel: "Quant",
+              fullLabel: "Profil & Quant",
+              title: "Profil Fundamental & Skor Kuantitatif",
               icon: <Info className="w-3.5 h-3.5" />,
+              pillText: quantScorecard.compositeScore !== null ? quantScorecard.grade : undefined,
             },
             {
               id: "news" as const,
@@ -1501,6 +1540,11 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                 {tab.badge && tab.badge > 0 ? (
                   <span className="px-1.5 py-0.2 rounded-full bg-[#1E7B85]/25 text-[#2DD4BF] font-mono text-[10px] tnum">
                     {tab.badge}
+                  </span>
+                ) : null}
+                {"pillText" in tab && tab.pillText ? (
+                  <span className="px-1.5 py-0.2 rounded bg-[#22C55E]/15 border border-[#22C55E]/30 text-[#22C55E] font-mono text-[9.5px] font-bold">
+                    {tab.pillText}
                   </span>
                 ) : null}
                 {isSelected && (
@@ -2104,6 +2148,12 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                 </span>
               </div>
             </div>
+
+            {/* Institutional Multi-Factor Quant Scorecard */}
+            <StockQuantScorecard
+              scorecard={quantScorecard}
+              isLiveData={isLiveValuation}
+            />
 
             {/* Strengths & Risks (khusus emiten kurasi) */}
             {(stock.strengths.length > 0 || stock.risks.length > 0) && (

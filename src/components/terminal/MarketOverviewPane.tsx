@@ -37,14 +37,18 @@ import type { WatchlistEntryMeta } from "@/lib/watchlist";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import {
   Activity,
+  Compass,
   ExternalLink,
   Flame,
   Globe,
+  LayoutGrid,
   Newspaper,
   Target,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import { MacroSensitivityMatrix } from "./MacroSensitivityMatrix";
+import { SectorTreemapCanvas } from "./SectorTreemapCanvas";
 
 interface MarketOverviewPaneProps {
   provider: MarketProvider;
@@ -116,8 +120,11 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
 }) => {
   const [chartRange, setChartRange] = useState<"3Bl" | "6Bl" | "1Th">("3Bl");
   const [selectedSector, setSelectedSector] = useState<string>("ALL");
+  const [heatmapViewMode, setHeatmapViewMode] = useState<"treemap" | "grid">("treemap");
   const [moverMode, setMoverMode] = useState<MoverFilterMode>("gainers");
-  const [compactSubTab, setCompactSubTab] = useState<"heatmap" | "movers" | "benchmark">("heatmap");
+  const [compactSubTab, setCompactSubTab] = useState<
+    "heatmap" | "macro" | "movers" | "benchmark"
+  >("heatmap");
   const [benchmarkHistState, setBenchmarkHistState] = useState<{
     key: string;
     data: Record<string, MarketHistoryPoint[]>;
@@ -303,20 +310,21 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
         </div>
 
         {/* Sub-tab Compact BEI Overview */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="inline-flex bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[10.5px]">
             {(
               [
-                { id: "heatmap", label: "Heatmap BEI" },
+                { id: "heatmap", label: "Treemap BEI" },
+                { id: "macro", label: "Makro→Sektor" },
                 { id: "movers", label: "Penggerak" },
-                { id: "benchmark", label: "Kurva Global" },
+                { id: "benchmark", label: "Kurva" },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setCompactSubTab(tab.id)}
-                className={`px-2.5 py-1 rounded transition ${
+                className={`px-2 py-1 rounded transition ${
                   compactSubTab === tab.id
                     ? "bg-[#161C29] text-[#2DD4BF] font-semibold border border-[#1E7B85]/50"
                     : "text-slate-400 hover:text-slate-200 border border-transparent"
@@ -327,74 +335,126 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
             ))}
           </div>
 
-          {compactSubTab === "heatmap" && sectorNames.length > 1 && (
-            <select
-              id="compact-overview-sector"
-              name="compactOverviewSector"
-              aria-label="Filter sektor heat map"
-              value={effectiveSector}
-              onChange={(e) => setSelectedSector(e.target.value)}
-              className="max-w-[130px] px-2 py-1 rounded bg-[#080A0F] border border-white/[0.08] text-[10.5px] text-slate-200 focus:outline-none focus:border-[#2DD4BF] truncate"
-            >
-              <option value="ALL">Semua Sektor</option>
-              {sectorNames.map((sec) => (
-                <option key={sec} value={sec}>
-                  {sec}
-                </option>
-              ))}
-            </select>
+          {compactSubTab === "heatmap" && (
+            <div className="flex items-center gap-1">
+              <div className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setHeatmapViewMode("treemap")}
+                  className={`px-1.5 py-0.5 rounded transition ${
+                    heatmapViewMode === "treemap"
+                      ? "bg-[#1E7B85] text-white font-semibold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                  title="Tampilan Squarified Treemap Canvas 2D"
+                >
+                  Map
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHeatmapViewMode("grid")}
+                  className={`px-1.5 py-0.5 rounded transition ${
+                    heatmapViewMode === "grid"
+                      ? "bg-[#1E7B85] text-white font-semibold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                  title="Tampilan Grid Sektor"
+                >
+                  Grid
+                </button>
+              </div>
+              {sectorNames.length > 1 && (
+                <select
+                  id="compact-overview-sector"
+                  name="compactOverviewSector"
+                  aria-label="Filter sektor heat map"
+                  value={effectiveSector}
+                  onChange={(e) => setSelectedSector(e.target.value)}
+                  className="max-w-[110px] px-1.5 py-1 rounded bg-[#080A0F] border border-white/[0.08] text-[10px] text-slate-200 focus:outline-none focus:border-[#2DD4BF] truncate"
+                >
+                  <option value="ALL">Semua Sektor</option>
+                  {sectorNames.map((sec) => (
+                    <option key={sec} value={sec}>
+                      {sec}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           )}
         </div>
 
         {/* Konten Sub-Tab Compact */}
         {compactSubTab === "heatmap" && (
-          <div className="flex-1 overflow-y-auto terminal-scroll pr-0.5 space-y-2.5 max-h-[305px]">
-            {displayedSectors.map((group) => (
-              <div key={group.sector} className="space-y-1">
-                <div className="flex items-center justify-between text-[10.5px]">
-                  <span className="font-medium text-slate-300 truncate">{group.sector}</span>
-                  <span
-                    className={`font-mono tnum ${
-                      group.avgChangePercent >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
-                    }`}
-                  >
-                    {formatPersen(group.avgChangePercent, 1, true)}
-                  </span>
+          heatmapViewMode === "treemap" ? (
+            <div className="flex-1 min-h-0">
+              <SectorTreemapCanvas
+                compact
+                height={252}
+                sectorGroups={displayedSectors}
+                onSelectStock={onSelectStock}
+              />
+            </div>
+          ) : (
+            <div className="flex-1 overflow-y-auto terminal-scroll pr-0.5 space-y-2.5 max-h-[305px]">
+              {displayedSectors.map((group) => (
+                <div key={group.sector} className="space-y-1">
+                  <div className="flex items-center justify-between text-[10.5px]">
+                    <span className="font-medium text-slate-300 truncate">{group.sector}</span>
+                    <span
+                      className={`font-mono tnum ${
+                        group.avgChangePercent >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
+                      }`}
+                    >
+                      {formatPersen(group.avgChangePercent, 1, true)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {group.tiles.map((tile) => {
+                      const style = getHeatmapTileStyle(tile.changePercent);
+                      return (
+                        <button
+                          key={tile.ticker}
+                          type="button"
+                          onClick={() => onSelectStock(tile.ticker)}
+                          className={`px-2 py-1.5 rounded-md border text-left transition ${style.bg} ${style.border}`}
+                          title={`Buka ${tile.ticker} (${tile.name}) di Workstation Riset`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono font-bold text-white text-[11px]">
+                              {tile.ticker}
+                            </span>
+                            {tile.targetStatus === "hit" && (
+                              <span
+                                className="w-1.5 h-1.5 rounded-full bg-[#22C55E]"
+                                title="Masuk Area Beli"
+                              />
+                            )}
+                          </div>
+                          <div className={`font-mono font-semibold text-[11px] tnum ${style.text}`}>
+                            {formatPersen(tile.changePercent, 1, true)}
+                          </div>
+                          <div className="text-[9.5px] text-slate-300/80 font-mono tnum">
+                            {formatRupiah(tile.price)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {group.tiles.map((tile) => {
-                    const style = getHeatmapTileStyle(tile.changePercent);
-                    return (
-                      <button
-                        key={tile.ticker}
-                        type="button"
-                        onClick={() => onSelectStock(tile.ticker)}
-                        className={`px-2 py-1.5 rounded-md border text-left transition ${style.bg} ${style.border}`}
-                        title={`Buka ${tile.ticker} (${tile.name}) di Workstation Riset`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-mono font-bold text-white text-[11px]">
-                            {tile.ticker}
-                          </span>
-                          {tile.targetStatus === "hit" && (
-                            <span
-                              className="w-1.5 h-1.5 rounded-full bg-[#22C55E]"
-                              title="Masuk Area Beli"
-                            />
-                          )}
-                        </div>
-                        <div className={`font-mono font-semibold text-[11px] tnum ${style.text}`}>
-                          {formatPersen(tile.changePercent, 1, true)}
-                        </div>
-                        <div className="text-[9.5px] text-slate-300/80 font-mono tnum">
-                          {formatRupiah(tile.price)}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
+          )
+        )}
+
+        {compactSubTab === "macro" && (
+          <div className="flex-1 overflow-y-auto terminal-scroll pr-0.5 max-h-[305px]">
+            <MacroSensitivityMatrix
+              compact
+              macroTickers={macroTickers}
+              provider={provider}
+              onSelectStock={onSelectStock}
+            />
           </div>
         )}
 
@@ -686,84 +746,119 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
 
       {/* Baris Bawah: 3 Panel Sejajar (Heat Map Sektor | Berita Teratas | Top Movers) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* 1. Heat Map Sektor (Kurasi + Watchlist) */}
+        {/* 1. Heat Map Sektor (Squarified Treemap Canvas 2D + Grid Toggle) */}
         <div className="lg:col-span-5 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg flex flex-col">
-          <div className="px-3.5 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex items-center justify-between gap-2">
+          <div className="px-3.5 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-slate-200 flex items-center space-x-1.5">
               <Flame className="w-3.5 h-3.5 text-[#F59E0B]" />
-              <span>Heat Map Kurasi &amp; Watchlist</span>
+              <span>Treemap Sektor &amp; Watchlist BEI</span>
             </span>
-            {sectorNames.length > 1 && (
-              <select
-                id="overview-sector-filter"
-                name="overviewSectorFilter"
-                aria-label="Filter sektor heat map"
-                value={effectiveSector}
-                onChange={(e) => setSelectedSector(e.target.value)}
-                className="max-w-[140px] px-2 py-1 rounded bg-[#080B10] border border-[#20293A] text-[11px] text-slate-200 focus:outline-none focus:border-[#1E7B85] truncate"
-              >
-                <option value="ALL">Semua Sektor</option>
-                {sectorNames.map((sec) => (
-                  <option key={sec} value={sec}>
-                    {sec}
-                  </option>
-                ))}
-              </select>
-            )}
+            <div className="flex items-center gap-1.5">
+              <div className="inline-flex bg-[#080B10] p-0.5 rounded border border-[#20293A] text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={() => setHeatmapViewMode("treemap")}
+                  className={`px-2 py-0.5 rounded transition ${
+                    heatmapViewMode === "treemap"
+                      ? "bg-[#1E7B85] text-white font-semibold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Treemap
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHeatmapViewMode("grid")}
+                  className={`px-2 py-0.5 rounded transition inline-flex items-center gap-1 ${
+                    heatmapViewMode === "grid"
+                      ? "bg-[#1E7B85] text-white font-semibold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <LayoutGrid className="w-3 h-3" aria-hidden="true" />
+                  <span>Grid</span>
+                </button>
+              </div>
+              {sectorNames.length > 1 && (
+                <select
+                  id="overview-sector-filter"
+                  name="overviewSectorFilter"
+                  aria-label="Filter sektor heat map"
+                  value={effectiveSector}
+                  onChange={(e) => setSelectedSector(e.target.value)}
+                  className="max-w-[130px] px-2 py-1 rounded bg-[#080B10] border border-[#20293A] text-[11px] text-slate-200 focus:outline-none focus:border-[#1E7B85] truncate"
+                >
+                  <option value="ALL">Semua Sektor</option>
+                  {sectorNames.map((sec) => (
+                    <option key={sec} value={sec}>
+                      {sec}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
 
-          <div className="p-3 space-y-3 flex-1 overflow-y-auto terminal-scroll max-h-[420px]">
+          <div className="p-3 flex-1">
             {displayedSectors.length === 0 ? (
               <div className="p-6 text-center text-slate-400">
                 Belum ada data emiten yang dimuat.
               </div>
+            ) : heatmapViewMode === "treemap" ? (
+              <SectorTreemapCanvas
+                height={360}
+                sectorGroups={displayedSectors}
+                onSelectStock={onSelectStock}
+              />
             ) : (
-              displayedSectors.map((group) => (
-                <div key={group.sector} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-medium text-slate-300 truncate">{group.sector}</span>
-                    <span
-                      className={`font-mono tnum ${
-                        group.avgChangePercent >= 0 ? "text-[#2EB886]" : "text-[#DC525F]"
-                      }`}
-                    >
-                      {formatPersen(group.avgChangePercent, 1, true)}
-                    </span>
+              <div className="space-y-3 overflow-y-auto terminal-scroll max-h-[395px]">
+                {displayedSectors.map((group) => (
+                  <div key={group.sector} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-slate-300 truncate">{group.sector}</span>
+                      <span
+                        className={`font-mono tnum ${
+                          group.avgChangePercent >= 0 ? "text-[#2EB886]" : "text-[#DC525F]"
+                        }`}
+                      >
+                        {formatPersen(group.avgChangePercent, 1, true)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      {group.tiles.map((tile) => {
+                        const style = getHeatmapTileStyle(tile.changePercent);
+                        return (
+                          <button
+                            key={tile.ticker}
+                            type="button"
+                            onClick={() => onSelectStock(tile.ticker)}
+                            className={`p-2 rounded-lg border text-left transition ${style.bg} ${style.border}`}
+                            title={`Buka ${tile.ticker} (${tile.name}) di Riset Saham`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-mono font-bold text-white text-xs">
+                                {tile.ticker}
+                              </span>
+                              {tile.targetStatus === "hit" && (
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full bg-[#2EB886]"
+                                  title="Masuk Area Beli"
+                                />
+                              )}
+                            </div>
+                            <div className={`font-mono font-semibold text-xs tnum mt-0.5 ${style.text}`}>
+                              {formatPersen(tile.changePercent, 1, true)}
+                            </div>
+                            <div className="text-[10px] text-slate-300/80 font-mono tnum">
+                              {formatRupiah(tile.price)}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {group.tiles.map((tile) => {
-                      const style = getHeatmapTileStyle(tile.changePercent);
-                      return (
-                        <button
-                          key={tile.ticker}
-                          type="button"
-                          onClick={() => onSelectStock(tile.ticker)}
-                          className={`p-2 rounded-lg border text-left transition ${style.bg} ${style.border}`}
-                          title={`Buka ${tile.ticker} (${tile.name}) di Riset Saham`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-mono font-bold text-white text-xs">
-                              {tile.ticker}
-                            </span>
-                            {tile.targetStatus === "hit" && (
-                              <span
-                                className="w-1.5 h-1.5 rounded-full bg-[#2EB886]"
-                                title="Masuk Area Beli"
-                              />
-                            )}
-                          </div>
-                          <div className={`font-mono font-semibold text-xs tnum mt-0.5 ${style.text}`}>
-                            {formatPersen(tile.changePercent, 1, true)}
-                          </div>
-                          <div className="text-[10px] text-slate-300/80 font-mono tnum">
-                            {formatRupiah(tile.price)}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         </div>
@@ -938,6 +1033,26 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
               ))
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Baris Kuantitatif: Matriks Transmisi Makro Global -> Sektor BEI */}
+      <div className="bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg">
+        <div className="px-4 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xs sm:text-sm font-semibold text-slate-100 flex items-center space-x-2">
+            <Compass className="w-4 h-4 text-[#2DD4BF]" />
+            <span>Matriks Transmisi Makro &rarr; Sektor BEI</span>
+          </h2>
+          <span className="text-[10.5px] text-slate-400">
+            Klik atau arahkan kursor ke sel matriks untuk membaca mekanisme dampak makro
+          </span>
+        </div>
+        <div className="p-3.5">
+          <MacroSensitivityMatrix
+            macroTickers={macroTickers}
+            provider={provider}
+            onSelectStock={onSelectStock}
+          />
         </div>
       </div>
     </div>
