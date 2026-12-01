@@ -1,4 +1,8 @@
-# 📈 StocksSense — Indonesian Stock & Global Macro Intelligence Terminal
+<p align="left">
+  <img src="src/app/icon.svg" width="48" height="48" alt="Logo Diamond Seal StocksSense" />
+</p>
+
+# StocksSense — Terminal Riset Saham Indonesia & Makro Global
 
 > 🌐 [English](README.md) | **Bahasa Indonesia**
 
@@ -7,7 +11,9 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38B2AC?style=for-the-badge&logo=tailwind-css)](https://tailwindcss.com/)
 [![Three.js](https://img.shields.io/badge/Three.js-3D_Globe-000000?style=for-the-badge&logo=threedotjs)](https://threejs.org/)
-[![Vitest](https://img.shields.io/badge/Vitest-100_Tests-6E9F18?style=for-the-badge&logo=vitest)](https://vitest.dev/)
+[![Neon](https://img.shields.io/badge/Neon-PostgreSQL-00E599?style=for-the-badge&logo=postgresql&logoColor=black)](https://neon.tech/)
+[![Better Auth](https://img.shields.io/badge/Better_Auth-OAuth_2.0-111827?style=for-the-badge)](https://www.better-auth.com/)
+[![Vitest](https://img.shields.io/badge/Vitest-112_Tests-6E9F18?style=for-the-badge&logo=vitest)](https://vitest.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
 **StocksSense** adalah platform riset saham Indonesia (BEI/IHSG) dan intelijen makro global berbasis web yang memadukan **pengalaman 3D Global News Scrollytelling full-bleed bergaya Financial Times**, **berita pasar modal BEI real-time**, **peta bola dunia 3D interaktif**, **analitik teknikal-fundamental berdensitas tinggi**, serta **asisten riset Gemini AI** dalam satu aplikasi **Dual-Mode** yang terisolasi bersih:
@@ -62,7 +68,12 @@
 
 ### 4. 🤖 Asisten Konsultasi Gemini AI
 * Side panel konsultasi kontekstual (`POST /api/ai/analyze`) yang otomatis membaca saham aktif, metrik valuasi, Watchlist, berita global & domestik, alokasi portofolio, hingga dampak transmisi kawasan 3D Globe ke IHSG.
-* Mendukung kunci API server (`GEMINI_API_KEY`) maupun kunci pribadi (BYOK) di browser.
+* Mendukung kunci API server (`GEMINI_API_KEY`) maupun kunci pribadi (BYOK) di browser, dilindungi serverless sliding-window rate limiter.
+
+### 5. 🔐 Login Orbital Observatory, Cloud Sync & Security Hardening
+* **Halaman `/login` Orbital Observatory:** Latar **Bumi 3D Siang–Malam UTC Real-Time** (`LoginEarthBackdrop`) yang dapat diputar bebas (*drag-to-inspect*), **Orbital Cursor Field** (spotlight grid koordinat, jejak cahaya teal Canvas 2D, sonar pulse), Live Global Market Clock (`BEI`, `TSE`, `LSE`, `NYSE`), serta **Transisi Pasca-Login adaptif** (*Editorial Dawn Curtain* ke Berita & *Telemetry Lock-In Sweep* ke Terminal).
+* **Hybrid Guest ↔ Cloud Sync (Neon PostgreSQL + Drizzle ORM + Better Auth):** Mendukung **GitHub & Google OAuth 2.0** dengan *account linking* otomatis untuk email terverifikasi yang sama, session cookie `HttpOnly`, impor data lokal 1-klik, dan isolasi penuh tanpa kebocoran data saat keluar akun.
+* **Keamanan Berlapis:** Verifikasi sesi & kepemilikan server-side di `/api/user/*`, validasi payload Zod v4, kalkulasi ulang fee Paper Trading BEI di server, rate limiter berbasis hash SHA-256 pada endpoint AI, serta HTTP Security Headers (`CSP`, `HSTS`, `X-Frame-Options: DENY`, `nosniff`).
 
 ---
 
@@ -70,10 +81,11 @@
 
 * **Framework:** [Next.js 16](https://nextjs.org/) (App Router, Cache Components `"use cache"`, Webpack production build)
 * **Runtime & Language:** [React 19](https://react.dev/), [TypeScript 5](https://www.typescriptlang.org/)
-* **Styling & Motion:** [Tailwind CSS v4](https://tailwindcss.com/), [Framer Motion](https://www.framer.com/motion/), [Lucide Icons](https://lucide.dev/)
+* **Styling & Motion:** [Tailwind CSS v4](https://tailwindcss.com/), [Framer Motion](https://www.framer.com/motion/), [Lucide Icons](https://lucide.dev/), logo vektor *Diamond Seal* kustom
 * **Visualisasi 3D & Grafik:** [Three.js](https://threejs.org/) (`world-atlas` + `topojson-client` + tekstur NASA lokal), [TradingView Lightweight Charts v5](https://tradingview.github.io/lightweight-charts/)
+* **Database, Auth & Validasi:** [Neon Serverless PostgreSQL](https://neon.tech/), [Drizzle ORM](https://orm.drizzle.team/), [Better Auth](https://www.better-auth.com/) (GitHub & Google OAuth), [Zod v4](https://zod.dev/)
 * **Data Pasar & Berita:** [yahoo-finance2](https://github.com/gadicc/node-yahoo-finance2) + Agregasi RSS Global & BEI + Google Gemini API
-* **Pengujian:** [Vitest](https://vitest.dev/) (**100** unit tests pada **23** file uji)
+* **Pengujian:** [Vitest](https://vitest.dev/) (**112** unit tests pada **25** file uji)
 * **Tipografi & Lokalisasi:** *Literata*, *IBM Plex Sans*, *IBM Plex Mono* (`tabular-nums`), format angka standar Indonesia (`id-ID`) melalui [src/lib/format.ts](src/lib/format.ts).
 
 ```text
@@ -132,23 +144,33 @@ Pastikan Anda telah memasang [Node.js](https://nodejs.org/) **v22+** (atau v20+)
    ```env
    # Gunakan "yahoo" untuk data pasar live & RSS berita, atau "illustrative" untuk mode data ilustrasi lokal
    MARKET_DATA_PROVIDER=yahoo
+   NEXT_PUBLIC_MARKET_DATA_PROVIDER=yahoo
 
    # Opsional: kunci Google Gemini API untuk fitur AI Analis & AI Market Brief
    GEMINI_API_KEY=your_gemini_api_key_here
    GEMINI_MODEL=gemini-3-flash-preview
+
+   # Opsional: Neon PostgreSQL + Better Auth (GitHub & Google OAuth) untuk Cloud Sync
+   DATABASE_URL=postgresql://...
+   BETTER_AUTH_SECRET=random_secret_32_byte_base64
+   BETTER_AUTH_URL=http://localhost:3000
+   GITHUB_CLIENT_ID=...
+   GITHUB_CLIENT_SECRET=...
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
    ```
-   > Tanpa `.env.local`, aplikasi tetap berjalan mulus dalam mode `illustrative` menggunakan dataset acuan bawaan, dan pengguna tetap bisa memasukkan kunci Gemini pribadi langsung dari panel AI.
+   > Tanpa `.env.local`, aplikasi tetap berjalan mulus dalam mode `illustrative` + **Guest Mode** (`localStorage`), dan pengguna tetap bisa memasukkan kunci Gemini pribadi langsung dari panel AI.
 
 3. **Jalankan development server:**
    ```bash
    npm run dev
    ```
-   Buka `http://localhost:3000` (Mode Berita 3D Editorial FT) atau `http://localhost:3000/?mode=terminal` (Unified Terminal 3D).
+   Buka `http://localhost:3000` (Mode Berita 3D Editorial FT), `http://localhost:3000/?mode=terminal` (Unified Terminal 3D), atau `http://localhost:3000/login` (Orbital Observatory Auth).
 
 4. **Verifikasi Test, Lint, dan Production Build:**
    ```bash
    npm test
-   npx eslint src
+   npm run lint
    npm run build
    ```
 

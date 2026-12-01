@@ -17,9 +17,9 @@ import {
   Lock,
   ShieldCheck,
   Star,
-  Terminal as TerminalIcon,
 } from "lucide-react";
 import { LoginCursorField } from "@/components/auth/LoginCursorField";
+import { StocksSenseLogo } from "@/components/brand/StocksSenseLogo";
 import { EASE_TERMINAL, MagneticHover } from "@/components/terminal/terminalMotion";
 import { signIn, useSession } from "@/lib/auth-client";
 import {
@@ -221,10 +221,12 @@ function LoginPageContent() {
             data-cursor-interactive="true"
             className="pointer-events-auto inline-flex items-center gap-2.5 group"
           >
-            <span className="flex items-center justify-center w-7 h-7 rounded-md bg-[#1E7B85]/22 border border-[#2DD4BF]/40 text-[#2DD4BF] group-hover:bg-[#1E7B85]/35 transition">
-              <TerminalIcon className="w-3.5 h-3.5" aria-hidden="true" />
-            </span>
-            <span className="font-mono font-bold text-sm sm:text-base tracking-tight text-white">
+            <StocksSenseLogo
+              theme="dark"
+              size={32}
+              className="w-8 h-8 shrink-0 transition-transform duration-200 group-hover:scale-105"
+            />
+            <span className="font-serif font-semibold text-base sm:text-lg tracking-[0.01em] text-[#F5F2EB]">
               StocksSense
             </span>
           </Link>
