@@ -8,6 +8,7 @@ import {
   Briefcase,
   Clock,
   Cloud,
+  Compass,
   RotateCcw,
   ShieldAlert,
   TrendingUp,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { formatDesimal, formatNumber, formatPersen, formatRupiah } from "@/lib/format";
+import type { TimeMachineTradeSetup } from "@/lib/time-machine";
 import {
   IDX_BUY_FEE_RATE,
   IDX_SELL_FEE_RATE,
@@ -54,6 +56,8 @@ interface RightTradingDeskDockProps {
   fairValuePrice?: number;
   quotes: Record<string, MarketQuote>;
   onSelectTicker: (ticker: string) => void;
+  syncedTradeSetup?: TimeMachineTradeSetup | null;
+  onOpenTimeMachine?: (setup: TimeMachineTradeSetup) => void;
 }
 
 const RISK_PCT_PRESETS = [0.5, 1, 2, 3] as const;
@@ -74,6 +78,8 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
   fairValuePrice,
   quotes,
   onSelectTicker,
+  syncedTradeSetup = null,
+  onOpenTimeMachine,
 }) => {
   const shouldReduceMotion = useReducedMotion();
 
@@ -81,11 +87,17 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
   const [capitalStr, setCapitalStr] = useState("50.000.000");
   const [riskPercent, setRiskPercent] = useState<number>(2);
   const [customPlan, setCustomPlan] = useState<{
-    ticker: string;
+    scopeKey: string;
     entryStr: string;
     slStr: string;
     tpStr: string;
   } | null>(null);
+
+  const matchingSyncedSetup =
+    syncedTradeSetup && syncedTradeSetup.ticker === ticker ? syncedTradeSetup : null;
+  const planScopeKey = matchingSyncedSetup
+    ? `${ticker}:${matchingSyncedSetup.syncId}`
+    : `${ticker}:default`;
 
   const defaultEntry = useMemo(
     () => (currentPrice > 0 ? snapToIdxTick(currentPrice) : 0),
@@ -102,30 +114,34 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     return defaultEntry > 0 ? snapToIdxTick(defaultEntry * 1.14, "ceil") : 0;
   }, [defaultEntry, fairValuePrice]);
 
+  const baseEntryPrice = matchingSyncedSetup?.entryPrice ?? defaultEntry;
+  const baseSlPrice = matchingSyncedSetup?.stopLossPrice ?? defaultSl;
+  const baseTpPrice = matchingSyncedSetup?.takeProfitPrice ?? defaultTp;
+
   const activeEntryStr =
-    customPlan && customPlan.ticker === ticker
+    customPlan && customPlan.scopeKey === planScopeKey
       ? customPlan.entryStr
-      : defaultEntry > 0
-      ? formatNumber(defaultEntry)
+      : baseEntryPrice > 0
+      ? formatNumber(baseEntryPrice)
       : "";
   const activeSlStr =
-    customPlan && customPlan.ticker === ticker
+    customPlan && customPlan.scopeKey === planScopeKey
       ? customPlan.slStr
-      : defaultSl > 0
-      ? formatNumber(defaultSl)
+      : baseSlPrice > 0
+      ? formatNumber(baseSlPrice)
       : "";
   const activeTpStr =
-    customPlan && customPlan.ticker === ticker
+    customPlan && customPlan.scopeKey === planScopeKey
       ? customPlan.tpStr
-      : defaultTp > 0
-      ? formatNumber(defaultTp)
+      : baseTpPrice > 0
+      ? formatNumber(baseTpPrice)
       : "";
 
   const updatePlanField = (field: "entryStr" | "slStr" | "tpStr", rawVal: string) => {
     const clean = rawVal.replace(/[^0-9]/g, "");
     const formatted = clean ? formatNumber(parseInt(clean, 10)) : "";
     setCustomPlan({
-      ticker,
+      scopeKey: planScopeKey,
       entryStr: field === "entryStr" ? formatted : activeEntryStr,
       slStr: field === "slStr" ? formatted : activeSlStr,
       tpStr: field === "tpStr" ? formatted : activeTpStr,
@@ -219,12 +235,17 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
 
   const defaultTriggerPrice = useMemo(() => {
     if (currentPrice <= 0) return 0;
+    if (matchingSyncedSetup) {
+      if (pendingKind === "TAKE_PROFIT") return matchingSyncedSetup.takeProfitPrice;
+      if (pendingKind === "STOP_LOSS") return matchingSyncedSetup.stopLossPrice;
+      if (matchingSyncedSetup.entryPrice < currentPrice) return matchingSyncedSetup.entryPrice;
+    }
     if (pendingKind === "LIMIT_BUY") return snapToIdxTick(currentPrice * 0.97, "floor");
-    if (pendingKind === "TAKE_PROFIT") return defaultTp > currentPrice ? defaultTp : snapToIdxTick(currentPrice * 1.08, "ceil");
-    return defaultSl > 0 && defaultSl < currentPrice ? defaultSl : snapToIdxTick(currentPrice * 0.94, "floor");
-  }, [currentPrice, pendingKind, defaultTp, defaultSl]);
+    if (pendingKind === "TAKE_PROFIT") return baseTpPrice > currentPrice ? baseTpPrice : snapToIdxTick(currentPrice * 1.08, "ceil");
+    return baseSlPrice > 0 && baseSlPrice < currentPrice ? baseSlPrice : snapToIdxTick(currentPrice * 0.94, "floor");
+  }, [currentPrice, pendingKind, baseTpPrice, baseSlPrice, matchingSyncedSetup]);
 
-  const triggerKey = `${ticker}:${pendingKind}`;
+  const triggerKey = `${planScopeKey}:${pendingKind}`;
   const activeTriggerStr =
     customTriggerState && customTriggerState.key === triggerKey
       ? customTriggerState.value
@@ -526,19 +547,40 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
             </div>
           </div>
 
-          {rrPlan.isValid && rrPlan.recommendedLots > 0 && (
-            <MagneticHover strength={3}>
+          <div className="space-y-1.5">
+            {rrPlan.isValid && rrPlan.recommendedLots > 0 && (
+              <MagneticHover strength={3}>
+                <button
+                  type="button"
+                  data-cursor-hint="Kirim ke Paper"
+                  onClick={() => setPaperLotsStr(String(rrPlan.recommendedLots))}
+                  className="w-full py-1.5 px-2.5 rounded-md bg-[#161C29] hover:bg-[#1E7B85] border border-white/[0.08] hover:border-[#2DD4BF]/50 text-[11px] font-medium text-slate-200 hover:text-white transition flex items-center justify-center gap-1"
+                >
+                  <TrendingUp className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+                  <span>Pakai {rrPlan.recommendedLots} Lot di Paper Trade ↓</span>
+                </button>
+              </MagneticHover>
+            )}
+
+            {onOpenTimeMachine && rrPlan.isValid && (
               <button
                 type="button"
-                data-cursor-hint="Kirim ke Paper"
-                onClick={() => setPaperLotsStr(String(rrPlan.recommendedLots))}
-                className="w-full py-1.5 px-2.5 rounded-md bg-[#161C29] hover:bg-[#1E7B85] border border-white/[0.08] hover:border-[#2DD4BF]/50 text-[11px] font-medium text-slate-200 hover:text-white transition flex items-center justify-center gap-1"
+                onClick={() =>
+                  onOpenTimeMachine({
+                    syncId: Date.now(),
+                    ticker,
+                    entryPrice: parseNumericInput(activeEntryStr) || baseEntryPrice,
+                    stopLossPrice: parseNumericInput(activeSlStr) || baseSlPrice,
+                    takeProfitPrice: parseNumericInput(activeTpStr) || baseTpPrice,
+                  })
+                }
+                className="w-full py-1.5 px-2.5 rounded-md bg-[#0B1018] hover:bg-[#161C29] border border-[#2DD4BF]/25 hover:border-[#2DD4BF]/55 text-[10.5px] font-medium text-[#2DD4BF] transition flex items-center justify-center gap-1.5"
               >
-                <TrendingUp className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
-                <span>Pakai {rrPlan.recommendedLots} Lot di Paper Trade ↓</span>
+                <Compass className="w-3 h-3" aria-hidden="true" />
+                <span>Uji Setup di Time Machine 3D →</span>
               </button>
-            </MagneticHover>
-          )}
+            )}
+          </div>
         </div>
       </TerminalSpotlightCard>
 

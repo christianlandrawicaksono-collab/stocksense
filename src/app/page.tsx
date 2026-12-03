@@ -14,6 +14,7 @@ import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Navbar, AppMode } from "@/components/layout/Navbar";
 import { MarketTicker } from "@/components/layout/MarketTicker";
 import type { CustomStockAiMetrics } from "@/components/terminal/TerminalMainPane";
+import type { TimeMachineTradeSetup } from "@/lib/time-machine";
 import type { TerminalWorkspacePreset } from "@/components/terminal/TerminalTopBar";
 import {
   EASE_TERMINAL,
@@ -192,6 +193,14 @@ function HomeContent() {
   const [allocationAiSummary, setAllocationAiSummary] = useState<string | null>(null);
   const [originLiveNews, setOriginLiveNews] = useState<LiveMarketNewsItem | null>(null);
   const [customAiMetrics, setCustomAiMetrics] = useState<CustomStockAiMetrics | null>(null);
+  const [timeMachineToDeskSetup, setTimeMachineToDeskSetup] =
+    useState<TimeMachineTradeSetup | null>(null);
+  const [deskToTimeMachineSetup, setDeskToTimeMachineSetup] =
+    useState<TimeMachineTradeSetup | null>(null);
+  const [terminalTabJump, setTerminalTabJump] = useState<{
+    tab: "timemachine";
+    seq: number;
+  } | null>(null);
   const [activeHistoryState, setActiveHistoryState] = useState<{
     ticker: string;
     points: MarketHistoryPoint[];
@@ -965,6 +974,12 @@ function HomeContent() {
                       onToggleQuickRail={() => setIsQuickRailOpen((o) => !o)}
                       provider={provider}
                       marketStatus={marketStatus}
+                      syncedTradeSetup={deskToTimeMachineSetup}
+                      onApplySetupToRiskDesk={(setup) => {
+                        setTimeMachineToDeskSetup(setup);
+                        setIsQuickRailOpen(true);
+                      }}
+                      tabJumpSignal={terminalTabJump}
                     />
                   </div>
 
@@ -1003,6 +1018,14 @@ function HomeContent() {
                         fairValuePrice={quickRailStockMeta.targetMeanPrice}
                         quotes={quotes}
                         onSelectTicker={handleSelectTicker}
+                        syncedTradeSetup={timeMachineToDeskSetup}
+                        onOpenTimeMachine={(setup) => {
+                          setDeskToTimeMachineSetup(setup);
+                          setTerminalTabJump({ tab: "timemachine", seq: Date.now() });
+                          document
+                            .getElementById("terminal-tabs-deck")
+                            ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                        }}
                       />
                     </div>
                   )}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
 import { STOCKS_DATA, HISTORICAL_SERIES, IHSG_HISTORICAL } from "@/data/stocksData";
 import {
@@ -45,6 +46,7 @@ import {
   Copy,
   Check,
   ChevronDown,
+  Compass,
   PieChart,
   PanelRight,
 } from "lucide-react";
@@ -55,12 +57,28 @@ import {
   type StockHealthPillar,
 } from "@/lib/stock-health";
 import { evaluateQuantScorecard } from "@/lib/quant-scoring";
+import type { TimeMachineTradeSetup } from "@/lib/time-machine";
 import { LightweightPriceChart } from "./LightweightPriceChart";
 import { StockCompareTab } from "./StockCompareTab";
 import { StockAllocationTab } from "./StockAllocationTab";
 import { StockHealthRibbon } from "./StockHealthRibbon";
 import { StockQuantScorecard } from "./StockQuantScorecard";
 import { ValuationGaugeArc } from "./ValuationGaugeArc";
+
+const TimeMachine3DPane = dynamic(
+  () => import("./TimeMachine3DPane").then((m) => m.TimeMachine3DPane),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-4">
+        <div className="h-[465px] rounded-xl bg-[#080A0F] border border-white/[0.08] flex flex-col items-center justify-center gap-2 text-xs text-slate-400">
+          <div className="w-7 h-7 rounded-full border-2 border-[#2DD4BF]/30 border-t-[#2DD4BF] animate-spin" />
+          <span>Menyiapkan kanvas Time Machine 3D WebGL...</span>
+        </div>
+      </div>
+    ),
+  }
+);
 import {
   EASE_TERMINAL,
   PriceTickFlash,
@@ -120,9 +138,19 @@ interface TerminalMainPaneProps {
   onToggleQuickRail?: () => void;
   provider?: MarketProvider;
   marketStatus?: MarketStatus;
+  syncedTradeSetup?: TimeMachineTradeSetup | null;
+  onApplySetupToRiskDesk?: (setup: TimeMachineTradeSetup) => void;
+  tabJumpSignal?: { tab: TerminalTab; seq: number } | null;
 }
 
-type TerminalTab = "valuation" | "simulator" | "fundamental" | "news" | "compare" | "allocation";
+export type TerminalTab =
+  | "valuation"
+  | "simulator"
+  | "timemachine"
+  | "fundamental"
+  | "news"
+  | "compare"
+  | "allocation";
 
 function renderDarkSentimentBadge(sentiment: SentimentType) {
   switch (sentiment) {
@@ -173,8 +201,25 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   onToggleQuickRail,
   provider = "illustrative",
   marketStatus,
+  syncedTradeSetup = null,
+  onApplySetupToRiskDesk,
+  tabJumpSignal = null,
 }) => {
-  const [activeTab, setActiveTab] = useState<TerminalTab>("valuation");
+  const [manualTabState, setManualTabState] = useState<{
+    tab: TerminalTab;
+    forJumpSeq: number;
+  }>({ tab: "valuation", forJumpSeq: 0 });
+  const activeJumpSeq = tabJumpSignal?.seq ?? 0;
+  const activeTab: TerminalTab =
+    tabJumpSignal && manualTabState.forJumpSeq !== activeJumpSeq
+      ? tabJumpSignal.tab
+      : manualTabState.tab;
+  const setActiveTab = useCallback(
+    (tab: TerminalTab) => {
+      setManualTabState({ tab, forJumpSeq: activeJumpSeq });
+    },
+    [activeJumpSeq]
+  );
   const [isMarketStatsOpen, setIsMarketStatsOpen] = useState<boolean>(false);
   const tabsDeckRef = useRef<HTMLDivElement | null>(null);
   const chartPrefsJson = useSyncExternalStore(
@@ -992,7 +1037,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
       setActiveTab(action);
       tabsDeckRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     },
-    [selectedTicker, activeEntryMeta]
+    [selectedTicker, activeEntryMeta, setActiveTab]
   );
 
   return (
@@ -1472,7 +1517,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
       </TerminalSpotlightCard>
 
       {/* 2. BOTTOM SECTION: TABBED MULTI-PANEL (VALUATION, SIMULATOR, FUNDAMENTAL) */}
-      <div ref={tabsDeckRef} className="scroll-mt-16 flex-1 flex flex-col">
+      <div id="terminal-tabs-deck" ref={tabsDeckRef} className="scroll-mt-16 flex-1 flex flex-col">
       <TerminalSpotlightCard className="rounded-lg overflow-hidden flex-1 flex flex-col">
         <div className="relative z-10 flex-1 flex flex-col">
         {/* Navigation Tabs Header ala Rax Trade dengan sliding layoutId indicator */}
@@ -1491,6 +1536,14 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
               fullLabel: "Simulasi DCA",
               title: "Simulasi Strategi DCA",
               icon: <Calculator className="w-3.5 h-3.5" />,
+            },
+            {
+              id: "timemachine" as const,
+              shortLabel: "3D Odds",
+              fullLabel: "Time Machine 3D",
+              title: "Time Machine 3D Probability Terrain (Monte Carlo)",
+              icon: <Compass className="w-3.5 h-3.5" />,
+              pillText: "3D",
             },
             {
               id: "fundamental" as const,
@@ -2089,7 +2142,21 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
           </div>
         )}
 
-        {/* TAB 3: PROFIL FUNDAMENTAL */}
+        {/* TAB 3: TIME MACHINE 3D PROBABILITY TERRAIN */}
+        {activeTab === "timemachine" && (
+          <TimeMachine3DPane
+            ticker={selectedTicker}
+            sector={stock.sector}
+            currentPrice={activePrice}
+            fairValuePrice={targetMeanPrice > 0 ? targetMeanPrice : undefined}
+            historyPoints={historyPoints}
+            provider={provider}
+            syncedSetup={syncedTradeSetup}
+            onApplySetupToRiskDesk={onApplySetupToRiskDesk}
+          />
+        )}
+
+        {/* TAB 4: PROFIL FUNDAMENTAL */}
         {activeTab === "fundamental" && (
           <div className="p-4 md:p-5 space-y-4">
             {/* Notice data profil */}

@@ -76,7 +76,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             />
             <div className="flex items-baseline space-x-2 min-w-0">
               <span
-                className={`font-serif font-semibold text-base sm:text-[17px] tracking-[0.01em] shrink-0 ${isLight ? "text-[#1A1C1E]" : "text-[#F5F2EB]"
+                className={`hidden min-[460px]:inline-block font-serif font-semibold text-base sm:text-[17px] tracking-[0.01em] shrink-0 ${isLight ? "text-[#1A1C1E]" : "text-[#F5F2EB]"
                   }`}
               >
                 StocksSense
