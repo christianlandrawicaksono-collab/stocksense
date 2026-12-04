@@ -784,7 +784,10 @@ function HomeContent() {
         {currentMode === "terminal" ? (
           /* TAMPILAN UNIFIED WORKSTATION TERMINAL (3D GLOBE + IKHTISAR + RISET SAHAM) */
           <MotionConfig reducedMotion="user">
-            <TerminalAmbientBackdrop />
+            <TerminalAmbientBackdrop
+              isMarketOpen={marketStatus.isOpen}
+              activeChangePercent={quickRailStockMeta.changePercent}
+            />
             <TerminalCursorField />
             <div className="relative z-10 flex flex-col gap-2">
               {/* Top Sub-Bar: Toggle Radar Global 3D (G) + Command Search (⌘K / S) + Workspace Layout Presets */}
