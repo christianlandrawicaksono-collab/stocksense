@@ -126,8 +126,19 @@ export function extractReturnCalibration(
     };
   }
 
+  const hasIntradayBars = historyPoints.some((p) => typeof p.time === "number");
+  if (hasIntradayBars) {
+    return {
+      dataSourceKind: "sector_prior",
+      dailyLogReturns: [],
+      annualVol: sectorFallback.vol,
+      annualDrift: sectorFallback.drift,
+    };
+  }
+
   const valid = historyPoints.filter(
-    (p) => Number.isFinite(p.close) && p.close > 0 && typeof p.time === "string"
+    (p): p is MarketHistoryPoint & { time: string } =>
+      Number.isFinite(p.close) && p.close > 0 && typeof p.time === "string"
   );
   if (valid.length < 6) {
     return {
@@ -167,6 +178,14 @@ export function extractReturnCalibration(
   }
 
   const avgCalendarGap = daySpanCount > 0 ? daySpanSum / daySpanCount : 2;
+  if (avgCalendarGap < 0.25) {
+    return {
+      dataSourceKind: "sector_prior",
+      dailyLogReturns: [],
+      annualVol: sectorFallback.vol,
+      annualDrift: sectorFallback.drift,
+    };
+  }
   const mean = logReturns.reduce((s, r) => s + r, 0) / logReturns.length;
   const variance =
     logReturns.reduce((s, r) => s + (r - mean) * (r - mean), 0) /

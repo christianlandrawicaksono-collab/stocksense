@@ -240,6 +240,10 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   const [isHistoryFallback, setIsHistoryFallback] = useState<boolean>(provider === "illustrative");
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [retryTrigger, setRetryTrigger] = useState<number>(0);
+  const [dailyCalibration, setDailyCalibration] = useState<{
+    ticker: string;
+    points: MarketHistoryPoint[];
+  } | null>(null);
 
   const handleRetry = useCallback(() => {
     setIsHistoryLoading(true);
@@ -250,34 +254,47 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   useEffect(() => {
     let cancelled = false;
 
-    getHistory(selectedTicker, chartTf)
-      .then((res) => {
-        if (!cancelled) {
-          if (provider === "yahoo") {
-            // Jika mode Yahoo aktif: JANGAN PERNAH mencampur data ilustrasi di bawah harga live!
-            if (res.points.length === 0 || res.isFallback) {
-              setHistoryPoints([]);
-              setHistoryError("Riwayat harga tidak tersedia saat ini dari penyedia data.");
-              onActiveHistoryChange?.(selectedTicker, []);
-            } else {
-              setHistoryPoints(res.points);
-              setHistoryError(null);
-              onActiveHistoryChange?.(selectedTicker, res.points);
-            }
-          } else {
-            // Mode illustrative
-            const nextPoints =
-              res.points.length > 0
-                ? res.points
-                : getIllustrativeHistoryPoints(selectedTicker, chartTf);
-            setHistoryPoints(nextPoints);
-            setHistoryError(null);
-            onActiveHistoryChange?.(selectedTicker, nextPoints);
+    const applyHistoryResponse = (
+      res: { points: MarketHistoryPoint[]; isFallback: boolean },
+      silent: boolean
+    ) => {
+      if (cancelled) return;
+      if (provider === "yahoo") {
+        // Jika mode Yahoo aktif: JANGAN PERNAH mencampur data ilustrasi di bawah harga live!
+        if (res.points.length === 0 || res.isFallback) {
+          if (!silent) {
+            setHistoryPoints([]);
+            setHistoryError("Riwayat harga tidak tersedia saat ini dari penyedia data.");
+            onActiveHistoryChange?.(selectedTicker, []);
           }
-          setIsHistoryFallback(res.isFallback);
-          setIsHistoryLoading(false);
+        } else {
+          setHistoryPoints(res.points);
+          setHistoryError(null);
+          onActiveHistoryChange?.(selectedTicker, res.points);
+          if (chartTf !== "15m" && chartTf !== "5Th" && chartTf !== "Semua") {
+            setDailyCalibration({ ticker: selectedTicker, points: res.points });
+          }
         }
-      })
+      } else {
+        // Mode illustrative
+        const nextPoints =
+          res.points.length > 0
+            ? res.points
+            : getIllustrativeHistoryPoints(selectedTicker, chartTf);
+        setHistoryPoints(nextPoints);
+        setHistoryError(null);
+        onActiveHistoryChange?.(selectedTicker, nextPoints);
+      }
+      if (!silent || !res.isFallback) {
+        setIsHistoryFallback(res.isFallback);
+      }
+      if (!silent) {
+        setIsHistoryLoading(false);
+      }
+    };
+
+    getHistory(selectedTicker, chartTf)
+      .then((res) => applyHistoryResponse(res, false))
       .catch((err) => {
         if (!cancelled) {
           console.warn("[TerminalMainPane] getHistory failed:", err);
@@ -295,10 +312,33 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
         }
       });
 
+    // Polling latar senyap untuk grafik intraday (60d) & harian (180d) saat bursa BEI buka & tab aktif
+    const shouldBackgroundPoll = provider === "yahoo" && Boolean(marketStatus?.isOpen);
+    const pollMs = chartTf === "15m" ? 60_000 : 180_000;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const triggerSilentRefresh = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      getHistory(selectedTicker, chartTf)
+        .then((res) => applyHistoryResponse(res, true))
+        .catch(() => {
+          // Abaikan error polling latar agar grafik existing tetap utuh
+        });
+    };
+
+    if (shouldBackgroundPoll) {
+      intervalId = setInterval(triggerSilentRefresh, pollMs);
+      document.addEventListener("visibilitychange", triggerSilentRefresh);
+    }
+
     return () => {
       cancelled = true;
+      if (intervalId) clearInterval(intervalId);
+      if (shouldBackgroundPoll) {
+        document.removeEventListener("visibilitychange", triggerSilentRefresh);
+      }
     };
-  }, [selectedTicker, chartTf, provider, retryTrigger, onActiveHistoryChange]);
+  }, [selectedTicker, chartTf, provider, retryTrigger, marketStatus?.isOpen, onActiveHistoryChange]);
 
   const activeLiveOrigin = originLiveNews;
 
@@ -848,7 +888,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   // DCA Simulation Logic based on active source (Yahoo Finance weekly→quarterly or Illustrative 29-point quarterly)
   const yahooAvailableStartYears = useMemo(() => {
     if (!useYahooSimulator || simYahooData.stockPoints.length === 0) return [];
-    const firstYear = parseInt(simYahooData.stockPoints[0].time.slice(0, 4), 10) || 2020;
+    const firstYear = parseInt(String(simYahooData.stockPoints[0].time).slice(0, 4), 10) || 2020;
     const candidates = [2015, 2018, 2020, 2021, 2022, 2023, 2024, 2025];
     return candidates.filter((y) => y >= firstYear).map(String);
   }, [useYahooSimulator, simYahooData.stockPoints]);
@@ -1118,18 +1158,18 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
       )}
 
       {/* 1. TOP SECTION: ASSET CONTEXT RIBBON + 5-PILLAR HEALTH PODS + LIGHTWEIGHT CHART */}
-      <TerminalSpotlightCard className="rounded-lg overflow-hidden">
+      <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
         <div className="relative z-10">
           {/* Header Bar: Identitas, Harga Live (Tick Flash), Aksi Ringkas & 5-Pillar Health Ribbon */}
-          <div className="p-3 sm:p-3.5 border-b border-white/[0.07] bg-[#0B0E15] space-y-2.5">
+          <div className="p-2.5 sm:p-3 border-b border-[#1B2230] bg-[#0B0E15] space-y-2">
             {/* Baris 1: Identitas Emiten (Kiri) + Harga Terkini & Aksi Utama (Kanan) */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-mono text-xl font-bold text-white tnum tracking-tight">
                     {stock.ticker}
                   </span>
-                  <span className="px-2 py-0.5 rounded text-[11px] font-sans bg-[#1E7B85]/18 text-[#2DD4BF] border border-[#2DD4BF]/30">
+                  <span className="px-1.5 py-0.5 rounded-[2px] text-[10.5px] font-sans bg-[#131924] text-slate-300 border border-[#1B2230]">
                     {stock.sector}
                   </span>
                   <span className="text-xs text-slate-400 truncate max-w-[260px] hidden md:inline">
@@ -1192,17 +1232,17 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             />
 
             {/* Baris 3: Tombol Aksi Saham & Toggle Statistik Ringkas */}
-            <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+            <div className="pt-2 border-t border-[#1B2230] flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 {onToggleWatchlist && (
                   <button
                     type="button"
                     onClick={() => onToggleWatchlist(selectedTicker)}
                     disabled={!isInWatchlist && isWatchlistFull}
-                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[11px] font-sans border transition disabled:opacity-50 ${
+                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition disabled:opacity-50 ${
                       isInWatchlist
-                        ? "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25"
-                        : "bg-[#161C29] border-white/[0.08] text-slate-300 hover:text-amber-300 hover:border-amber-500/40"
+                        ? "bg-amber-500/12 border-amber-500/35 text-amber-300 hover:bg-amber-500/20"
+                        : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-amber-300 hover:border-amber-500/35"
                     }`}
                     title={
                       isInWatchlist
@@ -1220,14 +1260,14 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                   <button
                     type="button"
                     onClick={handleToggleTargetEditor}
-                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[11px] font-sans border transition ${
+                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
                       targetBuyEval.status === "hit"
-                        ? "bg-[#22C55E]/20 border-[#22C55E]/50 text-[#22C55E]"
+                        ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
                         : targetBuyEval.status === "near"
-                        ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                        ? "bg-amber-500/12 border-amber-500/35 text-amber-300"
                         : activeEntryMeta?.targetBuyPrice || activeEntryMeta?.note || isTargetEditorOpen
-                        ? "bg-[#1E7B85]/20 border-[#2DD4BF]/50 text-[#2DD4BF]"
-                        : "bg-[#161C29] border-white/[0.08] text-slate-300 hover:text-[#2DD4BF] hover:border-[#2DD4BF]/40"
+                        ? "bg-[#161E2B] border-[#2DD4BF]/40 text-[#2DD4BF]"
+                        : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-slate-100 hover:border-[#2A3446]"
                     }`}
                     title="Atur target harga beli & catatan pribadi untuk saham ini"
                   >
@@ -1247,10 +1287,10 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                   <button
                     type="button"
                     onClick={() => onAskAiStock(selectedTicker)}
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[11px] font-sans bg-[#1E7B85] hover:bg-[#196770] text-white font-medium border border-[#2DD4BF]/35 transition"
+                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans bg-[#131924] hover:bg-[#1A2232] text-slate-200 font-medium border border-[#253145] hover:border-[#2DD4BF]/45 transition"
                     title={`Analisis AI kontekstual untuk ${selectedTicker}`}
                   >
-                    <Sparkles className="w-3 h-3 text-[#5EEAD4]" />
+                    <Sparkles className="w-3 h-3 text-[#2DD4BF]" />
                     <span>Tanya AI</span>
                   </button>
                 )}
@@ -1258,10 +1298,10 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleCopyResearch()}
-                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[11px] font-sans border transition ${
+                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
                       copiedResearchTicker === stock.ticker
-                        ? "bg-[#22C55E]/20 border-[#22C55E]/50 text-[#22C55E]"
-                        : "bg-[#161C29] hover:bg-[#1D2434] border-white/[0.08] text-slate-300 hover:text-white"
+                        ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
+                        : "bg-[#111622] hover:bg-[#171E2C] border-[#1B2230] text-slate-300 hover:text-white"
                     }`}
                     title={`Salin ringkasan riset & valuasi ${selectedTicker} (Markdown)`}
                   >
@@ -1285,10 +1325,10 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                   type="button"
                   aria-expanded={isMarketStatsOpen}
                   onClick={() => setIsMarketStatsOpen((prev) => !prev)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border transition ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] border transition ${
                     isMarketStatsOpen
-                      ? "bg-[#161C29] border-[#2DD4BF]/50 text-[#2DD4BF]"
-                      : "bg-[#161C29] border-white/[0.08] text-slate-300 hover:text-white"
+                      ? "bg-[#161E2B] border-[#2A3446] text-[#2DD4BF]"
+                      : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-white"
                   }`}
                 >
                   <span>Statistik Pasar</span>
@@ -1306,10 +1346,10 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                   <button
                     type="button"
                     onClick={onToggleQuickRail}
-                    className={`hidden xl:inline-flex items-center space-x-1 px-2.5 py-1 rounded-full border transition ${
+                    className={`hidden xl:inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] border transition ${
                       isQuickRailOpen
-                        ? "bg-[#1E7B85]/20 border-[#2DD4BF]/45 text-[#2DD4BF]"
-                        : "bg-[#161C29] border-white/[0.08] text-slate-300 hover:text-white"
+                        ? "bg-[#161E2B] border-[#2A3446] text-[#2DD4BF]"
+                        : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-white"
                     }`}
                     title={isQuickRailOpen ? "Sembunyikan panel riset kanan (])" : "Tampilkan panel Target & Lot Cepat di kanan (])"}
                   >
@@ -1506,6 +1546,10 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
           isFallback={isHistoryFallback}
           isLoading={isHistoryLoading}
           currentPrice={quote?.price ?? stock.currentPrice}
+          quoteOpen={quote?.open}
+          quoteDayHigh={quote?.dayHigh}
+          quoteDayLow={quote?.dayLow}
+          marketState={quote?.marketState ?? (marketStatus?.isOpen ? "OPEN" : "CLOSED")}
           changePercent={quote?.changePercent ?? stock.change1D}
           lastUpdated={quote?.lastUpdated || marketStatus?.formattedTime}
           fairValuePrice={targetMeanPrice}
@@ -1518,10 +1562,10 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
 
       {/* 2. BOTTOM SECTION: TABBED MULTI-PANEL (VALUATION, SIMULATOR, FUNDAMENTAL) */}
       <div id="terminal-tabs-deck" ref={tabsDeckRef} className="scroll-mt-16 flex-1 flex flex-col">
-      <TerminalSpotlightCard className="rounded-lg overflow-hidden flex-1 flex flex-col">
+      <TerminalSpotlightCard className="rounded-[4px] overflow-hidden flex-1 flex flex-col">
         <div className="relative z-10 flex-1 flex flex-col">
         {/* Navigation Tabs Header ala Rax Trade dengan sliding layoutId indicator */}
-        <div className="flex items-center overflow-x-auto terminal-scroll border-b border-white/[0.07] bg-[#0B0E15] px-2">
+        <div className="flex items-center overflow-x-auto terminal-scroll border-b border-[#1B2230] bg-[#0B0E15] px-2">
           {[
             {
               id: "valuation" as const,
@@ -2149,7 +2193,15 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             sector={stock.sector}
             currentPrice={activePrice}
             fairValuePrice={targetMeanPrice > 0 ? targetMeanPrice : undefined}
-            historyPoints={historyPoints}
+            historyPoints={
+              chartTf === "15m"
+                ? dailyCalibration?.ticker === selectedTicker
+                  ? dailyCalibration.points
+                  : simYahooData.ticker === selectedTicker
+                  ? simYahooData.stockPoints
+                  : historyPoints
+                : historyPoints
+            }
             provider={provider}
             syncedSetup={syncedTradeSetup}
             onApplySetupToRiskDesk={onApplySetupToRiskDesk}

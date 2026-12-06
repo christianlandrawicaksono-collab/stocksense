@@ -262,7 +262,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
-            {onOpenAiModal && (
+            {onOpenAiModal && currentMode !== "terminal" && (
               <button
                 type="button"
                 onClick={onOpenAiModal}

@@ -15,7 +15,7 @@ import { getIdxMarketStatus, MarketStatus } from "./market-hours";
 import { MAX_NEWS_WATCHLIST_ENRICHMENT, sanitizeWatchlistTickers } from "./watchlist";
 
 export type MarketProvider = "illustrative" | "yahoo";
-export const HISTORY_RANGES = ["1Bl", "3Bl", "6Bl", "1Th", "3Th", "5Th", "Semua"] as const;
+export const HISTORY_RANGES = ["15m", "1Bl", "3Bl", "6Bl", "1Th", "3Th", "5Th", "Semua"] as const;
 export type HistoryRange = (typeof HISTORY_RANGES)[number];
 
 export function normalizeHistoryRange(
@@ -29,7 +29,7 @@ export function normalizeHistoryRange(
 }
 
 export function sliceIllustrativeSeries<T>(raw: T[], range: HistoryRange): T[] {
-  if (range === "1Bl" || range === "3Bl" || range === "6Bl") return raw.slice(-4);
+  if (range === "15m" || range === "1Bl" || range === "3Bl" || range === "6Bl") return raw.slice(-4);
   if (range === "1Th") return raw.slice(-5);
   if (range === "3Th") return raw.slice(-13);
   if (range === "5Th") return raw.slice(-21);
@@ -90,7 +90,7 @@ export function localizeYahooSector(rawSector?: string | null): string | undefin
 }
 
 export interface MarketHistoryPoint {
-  time: string; // Format "YYYY-MM-DD"
+  time: string | number; // Format "YYYY-MM-DD" (daily/weekly) atau UNIX timestamp detik (intraday 15m)
   open: number;
   high: number;
   low: number;

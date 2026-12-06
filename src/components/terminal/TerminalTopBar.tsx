@@ -67,27 +67,27 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
   marketStatus,
 }) => {
   return (
-    <div className="relative z-10 w-full bg-[#0F131C]/95 backdrop-blur-md border border-white/[0.07] rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-sans">
+    <div className="relative z-10 w-full bg-[#0C1017] border border-[#1B2230] rounded-[4px] px-2 py-1 flex flex-wrap items-center justify-between gap-1.5 text-xs font-sans">
       {/* Kiri: Toggle Radar Global 3D & Ikhtisar + Jump Cepat Riset + Status BEI */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="flex items-center gap-1.5">
         <button
           type="button"
           onClick={onToggleGlobalDeck}
           aria-pressed={isGlobalDeckOpen}
           title="Tampilkan / sembunyikan Radar Global 3D & Ikhtisar BEI (pintasan G)"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-medium transition whitespace-nowrap ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border text-[11px] font-medium transition whitespace-nowrap ${
             isGlobalDeckOpen
-              ? "bg-[#1E7B85] border-[#2DD4BF]/45 text-white font-semibold shadow-sm"
-              : "bg-[#080A0F] border-white/[0.08] text-slate-300 hover:text-white hover:border-[#1E7B85]/60"
+              ? "bg-[#161E2B] border-[#2DD4BF]/45 text-[#2DD4BF] font-semibold"
+              : "bg-[#080A0F] border-[#1B2230] text-slate-300 hover:text-white hover:border-[#2A3446]"
           }`}
         >
           <Globe className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Global 3D &amp; Ikhtisar</span>
           <kbd
-            className={`hidden sm:inline px-1 py-0.2 rounded font-mono text-[9.5px] ${
+            className={`hidden sm:inline px-1 py-0.2 rounded-[2px] font-mono text-[9.5px] ${
               isGlobalDeckOpen
-                ? "bg-black/25 text-[#CCFBF1]"
-                : "bg-[#161C29] text-slate-400 border border-white/[0.07]"
+                ? "bg-[#0B1018] text-[#2DD4BF] border border-[#2DD4BF]/30"
+                : "bg-[#131924] text-slate-400 border border-[#1B2230]"
             }`}
           >
             G
@@ -99,7 +99,7 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
             type="button"
             onClick={onJumpToResearch}
             title="Lompat langsung ke bagian Riset Saham BEI"
-            className="hidden sm:inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-[#080A0F] hover:bg-[#161C29] border border-white/[0.07] text-[11px] text-slate-300 hover:text-[#2DD4BF] transition whitespace-nowrap"
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[#080A0F] hover:bg-[#131924] border border-[#1B2230] text-[11px] text-slate-300 hover:text-[#2DD4BF] transition whitespace-nowrap"
           >
             <span>Riset {selectedTicker}</span>
             <ArrowDown className="w-3 h-3" aria-hidden="true" />
@@ -108,16 +108,16 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
 
         {/* Status Bursa Ringkas */}
         <div
-          className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-mono tnum ${
+          className={`hidden md:inline-flex items-center gap-1.5 px-2 py-1 rounded-[3px] border text-[11px] font-mono tnum ${
             marketStatus?.isOpen
               ? "bg-[#22C55E]/10 border-[#22C55E]/30 text-[#22C55E]"
-              : "bg-[#161C29]/80 border-white/[0.06] text-slate-400"
+              : "bg-[#0B0E15] border-[#1B2230] text-slate-400"
           }`}
         >
           <span
             aria-hidden="true"
             className={`w-1.5 h-1.5 rounded-full ${
-              marketStatus?.isOpen ? "bg-[#22C55E] animate-pulse" : "bg-slate-500"
+              marketStatus?.isOpen ? "bg-[#22C55E]" : "bg-slate-500"
             }`}
           />
           <span className="font-sans font-medium">
@@ -134,11 +134,11 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
         type="button"
         onClick={onOpenCommandSearch}
         aria-label="Buka pencarian cepat emiten BEI"
-        className="flex-1 min-w-[160px] max-w-md h-8 px-3 rounded-md bg-[#080A0F] hover:bg-[#0B0F17] border border-white/[0.08] hover:border-[#1E7B85]/70 flex items-center justify-between gap-2 text-slate-400 hover:text-slate-200 transition group"
+        className="flex-1 min-w-[160px] max-w-md h-7 px-2.5 rounded-[3px] bg-[#080A0F] hover:bg-[#0B0F17] border border-[#1B2230] hover:border-[#2A3446] flex items-center justify-between gap-2 text-slate-400 hover:text-slate-200 transition group"
       >
         <span className="inline-flex items-center gap-2 truncate">
           <Search
-            className="w-3.5 h-3.5 text-[#2DD4BF] shrink-0 group-hover:scale-105 transition-transform"
+            className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#2DD4BF] shrink-0 transition-colors"
             aria-hidden="true"
           />
           <span className="truncate text-[11px]">
@@ -147,11 +147,11 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
           </span>
         </span>
         <span className="hidden sm:inline-flex items-center gap-1 shrink-0 font-mono text-[10px]">
-          <kbd className="px-1.5 py-0.5 rounded bg-[#161C29] border border-white/[0.08] text-slate-300">
+          <kbd className="px-1.5 py-0.2 rounded-[2px] bg-[#131924] border border-[#1B2230] text-slate-300">
             S
           </kbd>
           <span className="text-slate-600">/</span>
-          <kbd className="px-1.5 py-0.5 rounded bg-[#161C29] border border-white/[0.08] text-slate-300">
+          <kbd className="px-1.5 py-0.2 rounded-[2px] bg-[#131924] border border-[#1B2230] text-slate-300">
             ⌘K
           </kbd>
         </span>
@@ -162,7 +162,7 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
         <div
           role="group"
           aria-label="Preset tata letak ruang kerja"
-          className="inline-flex items-center bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06]"
+          className="inline-flex items-center bg-[#080A0F] p-0.5 rounded-[3px] border border-[#1B2230]"
         >
           {PRESET_OPTIONS.map((preset) => {
             const isActive = workspacePreset === preset.id;
@@ -173,8 +173,8 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
                 title={preset.title}
                 aria-pressed={isActive}
                 onClick={() => onSelectWorkspacePreset(preset.id)}
-                className={`relative z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
-                  isActive ? "text-[#2DD4BF] font-semibold" : "text-slate-400 hover:text-slate-200"
+                className={`relative z-10 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[2px] text-[11px] font-medium transition-colors ${
+                  isActive ? "text-slate-100 font-semibold" : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 {isActive && (
@@ -182,7 +182,7 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
                     layoutId="terminal-preset-pill"
                     transition={SPRING_SNAP}
                     aria-hidden="true"
-                    className="absolute inset-0 rounded bg-[#161C29] border border-[#1E7B85]/50 -z-10"
+                    className="absolute inset-0 rounded-[2px] bg-[#1B2230] border border-[#2A3446] -z-10"
                   />
                 )}
                 {preset.icon}

@@ -39,7 +39,9 @@ export function aggregateHistoryToQuarterly(
 ): DcaSimulationInputPoint[] {
   if (!points || points.length === 0) return [];
 
-  const sorted = [...points].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  const sorted = [...points]
+    .filter((p): p is MarketHistoryPoint & { time: string } => typeof p.time === "string" && p.time.length > 0)
+    .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
   const quarterOrder: string[] = [];
   const quarterMap = new Map<string, DcaSimulationInputPoint>();
 

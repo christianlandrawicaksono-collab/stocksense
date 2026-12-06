@@ -1,5 +1,5 @@
 export interface RsiPoint {
-  time: string;
+  time: string | number;
   value: number;
 }
 
@@ -8,14 +8,18 @@ export interface RsiPoint {
  * Standard default period is 14 bars. Returns points aligned from index `period` onward.
  */
 export function computeRSI(
-  points: { time: string; close: number }[],
+  points: { time: string | number; close: number }[],
   period: number = 14
 ): RsiPoint[] {
   const safePeriod = Math.max(2, Math.floor(period));
   if (!points || points.length <= safePeriod) return [];
 
   const valid = points.filter(
-    (p) => typeof p.time === "string" && p.time.length > 0 && Number.isFinite(p.close) && p.close > 0
+    (p) =>
+      ((typeof p.time === "string" && p.time.length > 0) ||
+        (typeof p.time === "number" && Number.isFinite(p.time))) &&
+      Number.isFinite(p.close) &&
+      p.close > 0
   );
   if (valid.length <= safePeriod) return [];
 

@@ -4,7 +4,6 @@ import React, { useEffect, useRef } from "react";
 import {
   AnimatePresence,
   motion,
-  useMotionTemplate,
   useMotionValue,
   useReducedMotion,
   useSpring,
@@ -290,117 +289,16 @@ export const TerminalAmbientBackdrop: React.FC<TerminalAmbientBackdropProps> = (
  * 2) Precision orbital reticle ring (tetap mempertahankan kursor native OS agar klik trading presisi!)
  * 0 React re-render per pointer move (murni GPU MotionValue + spring).
  */
+/**
+ * Precision Cursor Field dinonaktifkan pada layout terminal pro institusional
+ * untuk menjaga kanvas chart & angka tetap bebas gangguan visual.
+ */
 export const TerminalCursorField: React.FC = () => {
-  const shouldReduceMotion = useReducedMotion();
-  const rawX = useMotionValue(-200);
-  const rawY = useMotionValue(-200);
-  const ringX = useSpring(rawX, { stiffness: 460, damping: 34, mass: 0.45 });
-  const ringY = useSpring(rawY, { stiffness: 460, damping: 34, mass: 0.45 });
-  const fieldOpacity = useMotionValue(0);
-  const smoothOpacity = useSpring(fieldOpacity, { stiffness: 220, damping: 28 });
-
-  const ringElRef = useRef<HTMLDivElement | null>(null);
-  const hintElRef = useRef<HTMLSpanElement | null>(null);
-
-  const ambientSpot = useMotionTemplate`radial-gradient(440px circle at ${ringX}px ${ringY}px, rgba(45, 212, 191, 0.068), transparent 72%)`;
-
-  useEffect(() => {
-    if (shouldReduceMotion || !isFinePointer()) return;
-
-    const handleMove = (e: PointerEvent) => {
-      rawX.set(e.clientX);
-      rawY.set(e.clientY);
-      fieldOpacity.set(1);
-
-      const target = e.target as HTMLElement | null;
-      const interactive = target?.closest(
-        'button, a, input, select, [role="button"], [data-cursor-hint]'
-      ) as HTMLElement | null;
-      const hint = interactive?.getAttribute("data-cursor-hint") || "";
-
-      if (ringElRef.current) {
-        if (interactive) {
-          ringElRef.current.dataset.state = "interactive";
-        } else {
-          ringElRef.current.dataset.state = "idle";
-        }
-      }
-
-      if (hintElRef.current) {
-        if (hint) {
-          hintElRef.current.textContent = hint;
-          hintElRef.current.style.opacity = "1";
-        } else {
-          hintElRef.current.style.opacity = "0";
-        }
-      }
-    };
-
-    const handleDown = () => {
-      if (ringElRef.current) ringElRef.current.dataset.pressed = "true";
-    };
-
-    const handleUp = () => {
-      if (ringElRef.current) ringElRef.current.dataset.pressed = "false";
-    };
-
-    const handleLeave = () => {
-      fieldOpacity.set(0);
-      if (hintElRef.current) hintElRef.current.style.opacity = "0";
-    };
-
-    window.addEventListener("pointermove", handleMove, { passive: true });
-    window.addEventListener("pointerdown", handleDown, { passive: true });
-    window.addEventListener("pointerup", handleUp, { passive: true });
-    document.addEventListener("mouseleave", handleLeave, { passive: true });
-
-    return () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerdown", handleDown);
-      window.removeEventListener("pointerup", handleUp);
-      document.removeEventListener("mouseleave", handleLeave);
-    };
-  }, [shouldReduceMotion, rawX, rawY, fieldOpacity]);
-
-  if (shouldReduceMotion) return null;
-
-  return (
-    <>
-      {/* Layer 1: Ambient background cursor glow */}
-      <motion.div
-        aria-hidden="true"
-        data-testid="terminal-cursor-glow"
-        style={{ background: ambientSpot, opacity: smoothOpacity }}
-        className="pointer-events-none fixed inset-0 z-[1] hidden lg:block"
-      />
-
-      {/* Layer 2: Precision Orbital Reticle Ring (non-blocking, kursor asli tetap utuh) */}
-      <motion.div
-        aria-hidden="true"
-        data-testid="terminal-cursor-reticle"
-        style={{ x: ringX, y: ringY, opacity: smoothOpacity }}
-        className="pointer-events-none fixed top-0 left-0 z-[60] hidden lg:block"
-      >
-        <div
-          ref={ringElRef}
-          data-state="idle"
-          data-pressed="false"
-          className="-translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border border-[#2DD4BF]/30 transition-[width,height,border-color,background-color,transform] duration-150 ease-out data-[state=interactive]:w-8 data-[state=interactive]:h-8 data-[state=interactive]:border-[#2DD4BF]/70 data-[state=interactive]:bg-[#2DD4BF]/[0.06] data-[pressed=true]:scale-75"
-        />
-        <span
-          ref={hintElRef}
-          style={{ opacity: 0 }}
-          className="absolute left-4 top-3 px-1.5 py-0.5 rounded bg-[#0B0E15]/92 border border-[#2DD4BF]/45 text-[9.5px] font-mono text-[#5EEAD4] whitespace-nowrap shadow-lg transition-opacity duration-150"
-        />
-      </motion.div>
-    </>
-  );
+  return null;
 };
 
 /**
- * Permukaan kartu Matte Obsidian v2 dengan:
- * 1) Pointer-tracking interior teal spotlight
- * 2) Glowing 1px Border-Beam mengikuti kursor di pinggir kartu (ala Raycast / Linear)
+ * Permukaan panel Matte Obsidian pro institusional dengan hairline border presisi (#1B2230).
  */
 interface TerminalSpotlightCardProps {
   children: React.ReactNode;
@@ -411,69 +309,13 @@ interface TerminalSpotlightCardProps {
 export const TerminalSpotlightCard: React.FC<TerminalSpotlightCardProps> = ({
   children,
   className = "",
-  spotlightSize = 300,
+  spotlightSize,
 }) => {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const shouldReduceMotion = useReducedMotion();
-  const mouseX = useMotionValue(-400);
-  const mouseY = useMotionValue(-400);
-  const glowOpacity = useMotionValue(0);
-  const smoothOpacity = useSpring(glowOpacity, { stiffness: 240, damping: 28 });
-
-  const spotlightBg = useMotionTemplate`radial-gradient(${spotlightSize}px circle at ${mouseX}px ${mouseY}px, rgba(45, 212, 191, 0.085), transparent 74%)`;
-  const borderBeamBg = useMotionTemplate`radial-gradient(220px circle at ${mouseX}px ${mouseY}px, rgba(45, 212, 191, 0.55), transparent 70%)`;
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (shouldReduceMotion || !isFinePointer() || !ref.current) return;
-    const rect = ref.current.getBoundingClientRect();
-    mouseX.set(e.clientX - rect.left);
-    mouseY.set(e.clientY - rect.top);
-    glowOpacity.set(1);
-  };
-
-  const handlePointerLeave = () => {
-    glowOpacity.set(0);
-  };
-
+  void spotlightSize;
   return (
     <div
-      ref={ref}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
-      className={`relative bg-[#0C1018]/84 backdrop-blur-md border border-white/[0.08] hover:border-[#1E7B85]/50 transition-colors duration-200 shadow-[0_8px_30px_rgba(0,0,0,0.35)] ${className}`}
+      className={`relative bg-[#0D1118] border border-[#1B2230] transition-colors duration-150 ${className}`}
     >
-      {/* 1px specular top glass hairline */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/[0.09] to-transparent z-[1]"
-      />
-      {!shouldReduceMotion && (
-        <>
-          {/* Interior cursor spotlight */}
-          <motion.div
-            aria-hidden="true"
-            style={{
-              background: spotlightBg,
-              opacity: smoothOpacity,
-            }}
-            className="pointer-events-none absolute inset-0 z-[1]"
-          />
-          {/* 1px Border-Beam following cursor along edges */}
-          <motion.div
-            aria-hidden="true"
-            style={{
-              background: borderBeamBg,
-              opacity: smoothOpacity,
-              padding: "1px",
-              WebkitMask:
-                "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
-              WebkitMaskComposite: "xor",
-              maskComposite: "exclude",
-            }}
-            className="pointer-events-none absolute -inset-px rounded-[inherit] z-[2]"
-          />
-        </>
-      )}
       {children}
     </div>
   );
