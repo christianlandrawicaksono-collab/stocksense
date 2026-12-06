@@ -25,7 +25,50 @@ import type { MarketHistoryPoint } from "@/lib/market-data";
 import type { NewsChapterJumpRequest } from "@/components/news/NewsWorldScrollytelling";
 import { GuestSyncBanner } from "@/components/auth/GuestSyncBanner";
 import { PostLoginTransitionOverlay } from "@/components/auth/PostLoginTransitionOverlay";
+import { SmartTransitionCurtain } from "@/components/layout/SmartTransitionCurtain";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
+import {
+  beginModeChunkLoading,
+  completeModeChunkLoading,
+  type LoadingGateTarget,
+} from "@/lib/loading-gate";
+
+function ChunkLoadingBeacon({
+  mode,
+  children,
+}: {
+  mode: LoadingGateTarget;
+  children: React.ReactNode;
+}) {
+  useEffect(() => {
+    beginModeChunkLoading(mode);
+  }, [mode]);
+  return <>{children}</>;
+}
+
+function withChunkReadySignal<P extends object>(
+  mode: LoadingGateTarget,
+  loader: () => Promise<React.ComponentType<P>>,
+  fallback: () => React.ReactNode
+) {
+  return dynamic(
+    async () => {
+      const Comp = await loader();
+      function MonitoredChunkComponent(props: P) {
+        useEffect(() => {
+          completeModeChunkLoading(mode);
+        }, []);
+        return <Comp {...props} />;
+      }
+      MonitoredChunkComponent.displayName = `ChunkReady(${mode})`;
+      return MonitoredChunkComponent;
+    },
+    {
+      ssr: false,
+      loading: () => <ChunkLoadingBeacon mode={mode}>{fallback()}</ChunkLoadingBeacon>,
+    }
+  );
+}
 
 // Dynamic Code Splitting: pisahkan bundle Mode Terminal, Mode Berita, dan AI Drawer
 // agar pengunjung awal hanya mengunduh JavaScript untuk mode yang sedang dibuka.
@@ -38,20 +81,18 @@ const TerminalWatchlist = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-full rounded-lg bg-[#0F131C]/85 border border-white/[0.06] animate-pulse" />
+      <div className="w-full h-full rounded-[4px] bg-[#0D1118] border border-[#1B2230] animate-pulse" />
     ),
   }
 );
-const TerminalMainPane = dynamic(
+const TerminalMainPane = withChunkReadySignal(
+  "terminal",
   () => import("@/components/terminal/TerminalMainPane").then((m) => m.TerminalMainPane),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="w-full min-h-[520px] rounded-lg bg-[#0F131C]/85 border border-white/[0.06] flex items-center justify-center text-xs font-mono text-slate-400">
-        Memuat Workstation Riset BEI...
-      </div>
-    ),
-  }
+  () => (
+    <div className="w-full min-h-[520px] rounded-[4px] bg-[#0D1118] border border-[#1B2230] flex items-center justify-center text-xs font-mono text-slate-400">
+      Memuat Workstation Riset BEI...
+    </div>
+  )
 );
 const QuickResearchRail = dynamic(
   () => import("@/components/terminal/QuickResearchRail").then((m) => m.QuickResearchRail),
@@ -92,17 +133,15 @@ const EditorialCursorField = dynamic(
   () => import("@/components/news/EditorialCursorField").then((m) => m.EditorialCursorField),
   { ssr: false }
 );
-const NewsWorldScrollytelling = dynamic(
+const NewsWorldScrollytelling = withChunkReadySignal(
+  "berita",
   () =>
     import("@/components/news/NewsWorldScrollytelling").then((m) => m.NewsWorldScrollytelling),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="w-full min-h-[72vh] flex items-center justify-center bg-[#FBFBFA] text-[#5A6068] text-xs font-mono">
-        Menyiapkan 3D Global Market Pulse...
-      </div>
-    ),
-  }
+  () => (
+    <div className="w-full min-h-[72vh] flex items-center justify-center bg-[#FBFBFA] text-[#5A6068] text-xs font-mono">
+      Menyiapkan 3D Global Market Pulse...
+    </div>
+  )
 );
 const EditorialPaperCurtain = dynamic(
   () => import("@/components/news/NewsWorldScrollytelling").then((m) => m.EditorialPaperCurtain),
@@ -447,6 +486,9 @@ function HomeContent() {
   };
 
   const handleModeChange = (mode: AppMode) => {
+    if (mode !== currentMode) {
+      beginModeChunkLoading(mode, "switch");
+    }
     if (mode === "terminal") {
       updateUrlParams({
         mode: "terminal",
@@ -559,6 +601,9 @@ function HomeContent() {
     _newsTitle: string,
     liveItem?: LiveMarketNewsItem
   ) => {
+    if (currentMode !== "terminal") {
+      beginModeChunkLoading("terminal", "switch");
+    }
     setOriginLiveNews(liveItem || null);
     updateUrlParams({
       mode: "terminal",
@@ -574,6 +619,9 @@ function HomeContent() {
 
   // Select stock with auto-scroll to chart on mobile layout
   const handleSelectTicker = (ticker: string) => {
+    if (currentMode !== "terminal") {
+      beginModeChunkLoading("terminal", "switch");
+    }
     updateUrlParams({
       mode: "terminal",
       saham: ticker,
@@ -587,6 +635,9 @@ function HomeContent() {
   };
 
   const handleBackToLiveNews = () => {
+    if (currentMode !== "berita") {
+      beginModeChunkLoading("berita", "switch");
+    }
     setOriginLiveNews(null);
     updateUrlParams({
       mode: "berita",
@@ -770,14 +821,15 @@ function HomeContent() {
       {/* 3b. Banner sinkronisasi data Guest -> Cloud (tampil halus saat user baru login & ada data lokal) */}
       <GuestSyncBanner isLight={isLight} />
 
-      {/* 3c. Transisi sinematik pasca-OAuth (Berita: Editorial Dawn Curtain / Terminal: Telemetry Sweep) */}
+      {/* 3c. Transisi sinematik pasca-OAuth & Smart Threshold Loading Curtain */}
       <PostLoginTransitionOverlay targetMode={currentMode} />
+      <SmartTransitionCurtain />
 
       {/* 4. Area Konten Utama */}
       <main
         className={`flex-1 w-full mx-auto ${
           currentMode === "terminal"
-            ? "max-w-[1520px] px-2.5 sm:px-4 py-2.5"
+            ? "max-w-[1680px] px-2 sm:px-3 py-2"
             : "w-full"
         }`}
       >

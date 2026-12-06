@@ -37,9 +37,9 @@ function isFinePointer(): boolean {
 }
 
 /**
- * Latar belakang ambient khusus mode Terminal (Opsi B + C):
- * 1) Canvas 2D Telemetry Dot-Matrix interaktif (bereaksi terhadap kursor & berdenyut halus, auto-pause saat hidden)
- * 2) Market-Pulse Adaptive Glow (nuansa horizon bergeser halus mengikuti status jam bursa BEI & gerak emiten aktif)
+ * Latar belakang ambient tenang khusus mode Terminal (Opsi 3A):
+ * 1) Dot-matrix & sparse crosshair statis (SVG pattern 0 FPS saat idle, zero cursor-chasing overhead)
+ * 2) Market-Pulse Adaptive Horizon Glow (transisi CSS pelan 1.2s mengikuti jam bursa BEI & arah emiten)
  * 3) Subtle anti-banding film grain overlay
  */
 interface TerminalAmbientBackdropProps {
@@ -51,15 +51,6 @@ export const TerminalAmbientBackdrop: React.FC<TerminalAmbientBackdropProps> = (
   isMarketOpen = true,
   activeChangePercent = 0,
 }) => {
-  const shouldReduceMotion = useReducedMotion() ?? false;
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pointerRef = useRef<{ x: number; y: number; active: boolean; lastMove: number }>({
-    x: -999,
-    y: -999,
-    active: false,
-    lastMove: 0,
-  });
-
   const pulseTone: "bullish" | "bearish" | "teal" =
     activeChangePercent >= 1.2
       ? "bullish"
@@ -67,173 +58,19 @@ export const TerminalAmbientBackdrop: React.FC<TerminalAmbientBackdropProps> = (
       ? "bearish"
       : "teal";
 
-  const pulseToneRef = useRef(pulseTone);
-  const marketOpenRef = useRef(isMarketOpen);
-
-  useEffect(() => {
-    pulseToneRef.current = pulseTone;
-  }, [pulseTone]);
-
-  useEffect(() => {
-    marketOpenRef.current = isMarketOpen;
-  }, [isMarketOpen]);
-
-  useEffect(() => {
-    if (shouldReduceMotion) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    let width = window.innerWidth;
-    let height = window.innerHeight;
-    const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-
-    const finePointer = isFinePointer();
-    const onMove = (e: PointerEvent) => {
-      if (!finePointer) return;
-      pointerRef.current.x = e.clientX;
-      pointerRef.current.y = e.clientY;
-      pointerRef.current.active = true;
-      pointerRef.current.lastMove = performance.now();
-    };
-    const onLeave = () => {
-      pointerRef.current.active = false;
-    };
-
-    window.addEventListener("resize", resize);
-    if (finePointer) {
-      window.addEventListener("pointermove", onMove, { passive: true });
-      document.addEventListener("mouseleave", onLeave, { passive: true });
-    }
-
-    let animId = 0;
-    let lastDraw = 0;
-    const spacing = 38;
-    const influenceRadius = 175;
-
-    const drawFrame = (now: number) => {
-      animId = requestAnimationFrame(drawFrame);
-      if (document.hidden) return;
-
-      // Run 60 FPS while pointer recently moved, throttle to ~28 FPS when idle to save battery
-      const recentlyMoved = pointerRef.current.active && now - pointerRef.current.lastMove < 1200;
-      const minInterval = recentlyMoved ? 16 : 36;
-      if (now - lastDraw < minInterval) return;
-      lastDraw = now;
-
-      ctx.clearRect(0, 0, width, height);
-
-      const tone = pulseToneRef.current;
-      const openFactor = marketOpenRef.current ? 1.0 : 0.72;
-      const accentRgb =
-        tone === "bullish"
-          ? "34, 197, 94"
-          : tone === "bearish"
-          ? "239, 68, 68"
-          : "45, 212, 191";
-
-      const px = pointerRef.current.x;
-      const py = pointerRef.current.y;
-      const ptrActive = pointerRef.current.active;
-      const waveTime = now * 0.00055;
-
-      const cols = Math.ceil(width / spacing) + 1;
-      const rows = Math.ceil(height / spacing) + 1;
-
-      for (let r = 0; r < rows; r += 1) {
-        const y = r * spacing + 18;
-        for (let c = 0; c < cols; c += 1) {
-          const x = c * spacing + 18;
-
-          // Subtle diagonal wave breathing
-          const wave = Math.sin(x * 0.0045 + y * 0.0035 - waveTime) * 0.5 + 0.5;
-          let alpha = (0.055 + wave * 0.045) * openFactor;
-          let radius = 1.05;
-          let isLit = false;
-
-          if (ptrActive) {
-            const dx = x - px;
-            const dy = y - py;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < influenceRadius * influenceRadius) {
-              const dist = Math.sqrt(distSq);
-              const strength = 1 - dist / influenceRadius;
-              const eased = strength * strength;
-              alpha = Math.min(0.65, alpha + eased * 0.48);
-              radius = 1.05 + eased * 1.15;
-              isLit = eased > 0.14;
-
-              // Micro telemetry link toward pointer on very close nodes
-              if (dist < 62) {
-                ctx.beginPath();
-                ctx.moveTo(x, y);
-                ctx.lineTo(px, py);
-                ctx.strokeStyle = `rgba(${accentRgb}, ${(eased * 0.16).toFixed(3)})`;
-                ctx.lineWidth = 0.8;
-                ctx.stroke();
-              }
-            }
-          }
-
-          ctx.fillStyle = isLit
-            ? `rgba(${accentRgb}, ${alpha.toFixed(3)})`
-            : `rgba(148, 163, 184, ${alpha.toFixed(3)})`;
-
-          ctx.beginPath();
-          ctx.arc(x, y, radius, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Sparse precision crosshair anchors every 4x4 grid intersection
-          if (r % 4 === 1 && c % 4 === 1) {
-            ctx.strokeStyle = isLit
-              ? `rgba(${accentRgb}, ${(alpha * 0.65).toFixed(3)})`
-              : `rgba(148, 163, 184, ${(alpha * 0.65).toFixed(3)})`;
-            ctx.lineWidth = 0.75;
-            ctx.beginPath();
-            ctx.moveTo(x - 3.5, y);
-            ctx.lineTo(x + 3.5, y);
-            ctx.moveTo(x, y - 3.5);
-            ctx.lineTo(x, y + 3.5);
-            ctx.stroke();
-          }
-        }
-      }
-    };
-
-    animId = requestAnimationFrame(drawFrame);
-
-    return () => {
-      cancelAnimationFrame(animId);
-      window.removeEventListener("resize", resize);
-      if (finePointer) {
-        window.removeEventListener("pointermove", onMove);
-        document.removeEventListener("mouseleave", onLeave);
-      }
-    };
-  }, [shouldReduceMotion]);
-
   const topGlowGradient =
     pulseTone === "bullish"
-      ? "radial-gradient(ellipse at center, rgba(34, 197, 94, 0.24) 0%, rgba(45, 212, 191, 0.16) 46%, transparent 74%)"
+      ? "radial-gradient(ellipse at center, rgba(34, 197, 94, 0.22) 0%, rgba(45, 212, 191, 0.14) 46%, transparent 74%)"
       : pulseTone === "bearish"
-      ? "radial-gradient(ellipse at center, rgba(239, 68, 68, 0.20) 0%, rgba(30, 123, 133, 0.14) 46%, transparent 74%)"
-      : "radial-gradient(ellipse at center, rgba(45, 212, 191, 0.26) 0%, rgba(30, 123, 133, 0.14) 45%, transparent 74%)";
+      ? "radial-gradient(ellipse at center, rgba(239, 68, 68, 0.18) 0%, rgba(30, 123, 133, 0.12) 46%, transparent 74%)"
+      : "radial-gradient(ellipse at center, rgba(45, 212, 191, 0.24) 0%, rgba(30, 123, 133, 0.13) 45%, transparent 74%)";
 
   const secondaryGlowGradient =
     pulseTone === "bullish"
-      ? "radial-gradient(circle at center, rgba(34, 197, 94, 0.16) 0%, transparent 68%)"
+      ? "radial-gradient(circle at center, rgba(34, 197, 94, 0.14) 0%, transparent 68%)"
       : pulseTone === "bearish"
-      ? "radial-gradient(circle at center, rgba(239, 68, 68, 0.14) 0%, transparent 68%)"
-      : "radial-gradient(circle at center, rgba(30, 123, 133, 0.18) 0%, transparent 68%)";
+      ? "radial-gradient(circle at center, rgba(239, 68, 68, 0.12) 0%, transparent 68%)"
+      : "radial-gradient(circle at center, rgba(30, 123, 133, 0.16) 0%, transparent 68%)";
 
   return (
     <div
@@ -243,37 +80,55 @@ export const TerminalAmbientBackdrop: React.FC<TerminalAmbientBackdropProps> = (
     >
       {/* Horizon Market-Pulse Adaptive Glow (Top) */}
       <div
-        className={`absolute -top-40 left-1/2 -translate-x-1/2 w-[1160px] h-[440px] rounded-full blur-3xl transition-all duration-1000 ease-out ${
-          isMarketOpen ? "opacity-[0.22]" : "opacity-[0.14]"
+        className={`absolute -top-44 left-1/2 -translate-x-1/2 w-[1120px] h-[420px] rounded-full blur-3xl transition-[opacity,background] duration-[1200ms] ease-out ${
+          isMarketOpen ? "opacity-[0.18]" : "opacity-[0.10]"
         }`}
         style={{ background: topGlowGradient }}
       />
 
       {/* Secondary Bottom-Right Depth Counter-Glow */}
       <div
-        className={`absolute -bottom-48 -right-32 w-[720px] h-[520px] rounded-full blur-3xl transition-all duration-1000 ease-out ${
-          isMarketOpen ? "opacity-[0.18]" : "opacity-[0.11]"
+        className={`absolute -bottom-48 -right-32 w-[680px] h-[480px] rounded-full blur-3xl transition-[opacity,background] duration-[1200ms] ease-out ${
+          isMarketOpen ? "opacity-[0.14]" : "opacity-[0.08]"
         }`}
         style={{ background: secondaryGlowGradient }}
       />
 
-      {/* Interactive Canvas 2D Telemetry Dot-Matrix */}
-      {!shouldReduceMotion ? (
-        <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
-      ) : (
-        <div
-          className="absolute inset-0 opacity-[0.035]"
-          style={{
-            backgroundImage:
-              "radial-gradient(rgba(148, 163, 184, 0.7) 1px, transparent 1px)",
-            backgroundSize: "38px 38px",
-          }}
-        />
-      )}
+      {/* Static Telemetry Dot-Matrix + Sparse Crosshair Anchors (0 FPS idle cost) */}
+      <svg
+        className="absolute inset-0 w-full h-full opacity-[0.06]"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <defs>
+          <pattern
+            id="terminal-static-dots"
+            width="38"
+            height="38"
+            patternUnits="userSpaceOnUse"
+          >
+            <circle cx="18" cy="18" r="1" fill="#94A3B8" />
+          </pattern>
+          <pattern
+            id="terminal-static-cross"
+            width="152"
+            height="152"
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d="M52.5 56 H59.5 M56 52.5 V59.5"
+              stroke="#2DD4BF"
+              strokeOpacity="0.45"
+              strokeWidth="0.8"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#terminal-static-dots)" />
+        <rect width="100%" height="100%" fill="url(#terminal-static-cross)" />
+      </svg>
 
       {/* Subtle Anti-Banding Film Grain */}
       <div
-        className="absolute inset-0 opacity-[0.022]"
+        className="absolute inset-0 opacity-[0.02]"
         style={{
           backgroundImage:
             "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 128 128' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
