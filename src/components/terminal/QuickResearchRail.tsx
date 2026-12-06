@@ -22,8 +22,6 @@ import {
   Calculator,
   ExternalLink,
   Newspaper,
-  Sparkles,
-  Star,
   Target,
   TrendingUp,
   X,
@@ -42,14 +40,10 @@ interface QuickResearchRailProps {
   fairValuePrice?: number;
   targetBuyPrice?: number;
   note?: string;
-  isInWatchlist: boolean;
-  isWatchlistFull: boolean;
   watchlistBuySummary?: WatchlistTargetSummary;
   liveNewsItems?: LiveMarketNewsItem[];
-  onToggleWatchlist?: (ticker: string) => void;
   onSaveWatchlistMeta?: (ticker: string, meta: WatchlistEntryMeta | null) => void;
   onSelectTicker?: (ticker: string) => void;
-  onAskAiStock?: (ticker: string) => void;
   onClose?: () => void;
 }
 
@@ -72,14 +66,10 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
   fairValuePrice,
   targetBuyPrice,
   note,
-  isInWatchlist,
-  isWatchlistFull,
   watchlistBuySummary,
   liveNewsItems = [],
-  onToggleWatchlist,
   onSaveWatchlistMeta,
   onSelectTicker,
-  onAskAiStock,
   onClose,
 }) => {
   const shouldReduceMotion = useReducedMotion();
@@ -171,11 +161,11 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
   };
 
   return (
-    <div className="space-y-1.5 font-sans text-xs">
+    <div className="space-y-1 font-sans text-xs">
       {/* Kartu Atas: Rax Trade Action Panel (Kalkulator Lot + Interactive Slider + Target Beli) */}
-      <TerminalSpotlightCard className="rounded-lg overflow-hidden">
+      <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
         <div className="relative z-10">
-          <div className="px-3 py-2 border-b border-white/[0.07] bg-[#0B0E15] flex items-center justify-between gap-2">
+          <div className="px-3 py-1.5 border-b border-[#1B2230] bg-[#0B0E15] flex items-center justify-between gap-2">
             <div className="flex items-center space-x-1.5 font-semibold text-slate-200">
               <Calculator className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
               <span className="text-[11px] uppercase tracking-wider font-mono text-slate-300">
@@ -188,7 +178,7 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
                 onClick={onClose}
                 aria-label="Sembunyikan panel kanan"
                 title="Sembunyikan panel kanan (])"
-                className="p-1 rounded text-slate-500 hover:text-white hover:bg-white/[0.06] transition"
+                className="p-1 rounded-[3px] text-slate-500 hover:text-white hover:bg-[#161E2B] transition"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -196,8 +186,8 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
           </div>
 
           {/* Switcher Hitung Lot vs Target Beli dengan layoutId */}
-          <div className="p-1.5 border-b border-white/[0.07] bg-[#0B0E15]">
-            <div className="grid grid-cols-2 gap-1 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06]">
+          <div className="p-1.5 border-b border-[#1B2230] bg-[#0B0E15]">
+            <div className="grid grid-cols-2 gap-0.5 bg-[#080A0F] p-0.5 rounded-[3px] border border-[#1B2230]">
               {[
                 { id: "lot" as const, label: `Hitung Lot (${ticker})` },
                 { id: "target" as const, label: "Target Beli" },
@@ -208,8 +198,8 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setTopTab(tab.id)}
-                    className={`relative z-10 py-1.5 rounded text-center text-[11px] font-medium transition-colors ${
-                      isActive ? "text-white font-semibold" : "text-slate-400 hover:text-slate-200"
+                    className={`relative z-10 py-1 rounded-[2px] text-center text-[11px] font-medium transition-colors ${
+                      isActive ? "text-slate-100 font-semibold" : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
                     {isActive && (
@@ -217,11 +207,7 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
                         layoutId="quick-rail-top-tab"
                         transition={SPRING_SNAP}
                         aria-hidden="true"
-                        className={`absolute inset-0 rounded -z-10 ${
-                          tab.id === "lot"
-                            ? "bg-[#1E7B85] border border-[#2DD4BF]/35"
-                            : "bg-[#161C29] border border-[#2DD4BF]/40"
-                        }`}
+                        className="absolute inset-0 rounded-[2px] -z-10 bg-[#161E2B] border border-[#2A3446]"
                       />
                     )}
                     <span>{tab.label}</span>
@@ -294,10 +280,10 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
                           key={p.label}
                           type="button"
                           onClick={() => setBudgetStr(formatNumber(p.value))}
-                          className={`py-1 rounded text-[10.5px] font-mono border transition ${
+                          className={`py-1 rounded-[3px] text-[10.5px] font-mono border transition ${
                             budgetRp === p.value
-                              ? "bg-[#1E7B85] border-[#2DD4BF]/50 text-white font-semibold"
-                              : "bg-[#080A0F] border-white/[0.07] text-slate-300 hover:text-white hover:border-white/[0.15]"
+                              ? "bg-[#161E2B] border-[#2A3446] text-[#2DD4BF] font-semibold"
+                              : "bg-[#080A0F] border-[#1B2230] text-slate-300 hover:text-white hover:border-[#2A3446]"
                           }`}
                         >
                           {p.label}
@@ -306,9 +292,9 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
                     </div>
                   </div>
 
-                  {/* Compact 4-KPI Summary Grid ala Rax Trade Footer */}
-                  <div className="grid grid-cols-2 gap-1.5 font-mono tnum">
-                    <div className="p-2 rounded-md bg-[#0B0E15] border border-white/[0.06]">
+                  {/* Compact 4-KPI Summary Grid */}
+                  <div className="grid grid-cols-2 gap-1 font-mono tnum">
+                    <div className="p-2 rounded-[3px] bg-[#0B0E15] border border-[#1B2230]">
                       <span className="block text-[9.5px] text-slate-500 font-sans">Dapat Dibeli</span>
                       <span className="text-sm font-bold text-[#2DD4BF] block mt-0.5">
                         {lots} lot
@@ -318,7 +304,7 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
                       </span>
                     </div>
 
-                    <div className="p-2 rounded-md bg-[#0B0E15] border border-white/[0.06]">
+                    <div className="p-2 rounded-[3px] bg-[#0B0E15] border border-[#1B2230]">
                       <span className="block text-[9.5px] text-slate-500 font-sans">Total Alokasi</span>
                       <span className="text-xs font-semibold text-slate-100 block mt-0.5 truncate">
                         {formatRupiah(allocatedRp)}
@@ -328,14 +314,14 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
                       </span>
                     </div>
 
-                    <div className="p-2 rounded-md bg-[#0B0E15] border border-white/[0.06]">
+                    <div className="p-2 rounded-[3px] bg-[#0B0E15] border border-[#1B2230]">
                       <span className="block text-[9.5px] text-slate-500 font-sans">Est. Dividen/Th</span>
                       <span className="text-xs font-semibold text-[#22C55E] block mt-0.5 truncate">
                         {estAnnualDiv > 0 ? formatRupiah(estAnnualDiv) : "-"}
                       </span>
                     </div>
 
-                    <div className="p-2 rounded-md bg-[#0B0E15] border border-white/[0.06]">
+                    <div className="p-2 rounded-[3px] bg-[#0B0E15] border border-[#1B2230]">
                       <span className="block text-[9.5px] text-slate-500 font-sans">Div. Yield</span>
                       <span className="text-xs font-semibold text-slate-200 block mt-0.5">
                         {dividendYield > 0 ? formatPersen(dividendYield, 1) : "-"}
@@ -345,7 +331,7 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
 
                   {/* Simulasi Potensi ke Harga Wajar / Target Beli */}
                   {targetSimulation && simReferencePrice && (
-                    <div className="px-2.5 py-2 rounded-md bg-[#0B0E15] border border-white/[0.07] space-y-1 font-mono tnum">
+                    <div className="px-2.5 py-2 rounded-[3px] bg-[#0B0E15] border border-[#1B2230] space-y-1 font-mono tnum">
                       <div className="flex items-center justify-between text-[10px] font-sans text-slate-400">
                         <span className="inline-flex items-center gap-1">
                           <TrendingUp className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
@@ -371,40 +357,6 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
                       </div>
                     </div>
                   )}
-
-                  <div className="space-y-1.5 pt-0.5">
-                    {onAskAiStock && (
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => onAskAiStock(ticker)}
-                        className="w-full py-2 px-3 rounded-full bg-[#1E7B85] hover:bg-[#196770] text-white font-semibold transition flex items-center justify-center space-x-1.5 shadow-sm"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-[#5EEAD4]" aria-hidden="true" />
-                        <span>Bedah {ticker} dengan AI</span>
-                      </motion.button>
-                    )}
-                    {onToggleWatchlist && (
-                      <button
-                        type="button"
-                        disabled={!isInWatchlist && isWatchlistFull}
-                        onClick={() => onToggleWatchlist(ticker)}
-                        className={`w-full py-1.5 px-3 rounded-full border text-[11px] font-medium transition flex items-center justify-center space-x-1.5 disabled:opacity-45 ${
-                          isInWatchlist
-                            ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
-                            : "bg-[#161C29] border-white/[0.08] text-slate-200 hover:text-white hover:border-[#2DD4BF]/40"
-                        }`}
-                      >
-                        <Star
-                          className={`w-3 h-3 ${isInWatchlist ? "fill-amber-400 text-amber-400" : ""}`}
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {isInWatchlist ? "Tersimpan di Watchlist" : "+ Simpan ke Watchlist"}
-                        </span>
-                      </button>
-                    )}
-                  </div>
                 </motion.div>
               ) : (
                 <motion.div
@@ -518,9 +470,9 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
       </TerminalSpotlightCard>
 
       {/* Kartu Bawah: Sinyal Watchlist & Berita Terkait */}
-      <TerminalSpotlightCard className="rounded-lg overflow-hidden">
+      <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
         <div className="relative z-10">
-          <div className="grid grid-cols-2 border-b border-white/[0.07] bg-[#0B0E15]">
+          <div className="grid grid-cols-2 border-b border-[#1B2230] bg-[#0B0E15]">
             {[
               {
                 id: "signals" as const,

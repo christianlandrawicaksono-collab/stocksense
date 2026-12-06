@@ -14,10 +14,12 @@ import {
   IChartApi,
   ISeriesApi,
   Time,
+  TickMarkType,
   SeriesMarker,
 } from "lightweight-charts";
 import { SPRING_SNAP } from "./terminalMotion";
 import { MarketHistoryPoint, HistoryRange, HISTORY_RANGES, MarketProvider } from "@/lib/market-data";
+import { computeLiveCandleBar } from "@/lib/live-candle";
 import {
   getChartPrefsServerSnapshot,
   parseChartPreferencesJson,
@@ -44,6 +46,10 @@ interface LightweightPriceChartProps {
   isFallback?: boolean;
   isLoading?: boolean;
   currentPrice?: number;
+  quoteOpen?: number;
+  quoteDayHigh?: number;
+  quoteDayLow?: number;
+  marketState?: "OPEN" | "CLOSED";
   changePercent?: number;
   lastUpdated?: string;
   fairValuePrice?: number;
@@ -80,6 +86,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   isFallback = false,
   isLoading = false,
   currentPrice,
+  quoteOpen,
+  quoteDayHigh,
+  quoteDayLow,
+  marketState,
   lastUpdated,
   fairValuePrice,
   targetBuyPrice,
@@ -88,6 +98,9 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const mainSeriesRef = useRef<ISeriesApi<"Line"> | ISeriesApi<"Candlestick"> | null>(null);
+  const mainSeriesModeRef = useRef<"candle" | "line">("line");
+  const pointByTimeRef = useRef<Map<string, MarketHistoryPoint>>(new Map());
 
   const chartPrefsJson = useSyncExternalStore(
     subscribeChartPrefsStorage,
@@ -102,7 +115,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   const isWeeklyTimeframe = timeframe === "5Th" || timeframe === "Semua";
   const [isExpanded, setIsExpanded] = useState(false);
   const [hoverData, setHoverData] = useState<{
-    time: string;
+    time: string | number;
     close: number;
     open?: number;
     high?: number;
@@ -120,12 +133,13 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   const sortedPoints = useMemo(() => {
     const list = [...points];
     list.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
-    // Hilangkan duplikasi tanggal jika ada
+    // Hilangkan duplikasi waktu/tanggal jika ada
     const unique: MarketHistoryPoint[] = [];
     const seen = new Set<string>();
     for (const p of list) {
-      if (!seen.has(p.time)) {
-        seen.add(p.time);
+      const key = String(p.time);
+      if (!seen.has(key)) {
+        seen.add(key);
         unique.push({ ...p });
       }
     }
@@ -139,16 +153,44 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   const pointByTime = useMemo(() => {
     const map = new Map<string, MarketHistoryPoint>();
     for (const p of sortedPoints) {
-      map.set(p.time, p);
+      map.set(String(p.time), p);
     }
     return map;
   }, [sortedPoints]);
+
+  const liveBarUpdate = useMemo(() => {
+    if (provider !== "yahoo" || isFallback || !currentPrice || currentPrice <= 0) {
+      return null;
+    }
+    return computeLiveCandleBar({
+      points: sortedPoints,
+      timeframe,
+      liveQuote: {
+        price: currentPrice,
+        open: quoteOpen,
+        dayHigh: quoteDayHigh,
+        dayLow: quoteDayLow,
+        marketState,
+        isFallback,
+      },
+    });
+  }, [
+    sortedPoints,
+    timeframe,
+    currentPrice,
+    quoteOpen,
+    quoteDayHigh,
+    quoteDayLow,
+    marketState,
+    provider,
+    isFallback,
+  ]);
 
   const rsiPoints = useMemo(() => computeRSI(sortedPoints, 14), [sortedPoints]);
   const rsiByTime = useMemo(() => {
     const map = new Map<string, number>();
     for (const p of rsiPoints) {
-      map.set(p.time, p.value);
+      map.set(String(p.time), p.value);
     }
     return map;
   }, [rsiPoints]);
@@ -185,6 +227,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     }
 
     const container = containerRef.current;
+    const isIntradaySeries =
+      timeframe === "15m" || sortedPoints.some((p) => typeof p.time === "number");
+    pointByTimeRef.current = new Map(pointByTime);
+
     const chart = createChart(container, {
       width: container.clientWidth || 600,
       height: container.clientHeight || 340,
@@ -196,21 +242,57 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       },
       localization: {
         priceFormatter: (price: number) => formatNumber(price),
+        timeFormatter: (time: Time) => {
+          if (typeof time === "number") {
+            return (
+              new Intl.DateTimeFormat("id-ID", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+                timeZone: "Asia/Jakarta",
+              }).format(new Date(time * 1000)) + " WIB"
+            );
+          }
+          return String(time);
+        },
       },
       grid: {
-        vertLines: { color: "rgba(255, 255, 255, 0.045)", style: 2 },
-        horzLines: { color: "rgba(255, 255, 255, 0.045)", style: 2 },
+        vertLines: { color: "rgba(255, 255, 255, 0.04)", style: 2 },
+        horzLines: { color: "rgba(255, 255, 255, 0.04)", style: 2 },
       },
       rightPriceScale: {
-        borderColor: "rgba(255, 255, 255, 0.08)",
+        borderColor: "#1B2230",
         scaleMargins: hasValidVolume && showVolume
           ? { top: 0.1, bottom: 0.24 }
           : { top: 0.12, bottom: 0.12 },
       },
       timeScale: {
-        borderColor: "#1E2736",
+        borderColor: "#1B2230",
         timeVisible: true,
         secondsVisible: false,
+        ...(isIntradaySeries
+          ? {
+              tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) => {
+                if (typeof time !== "number") return String(time);
+                const d = new Date(time * 1000);
+                if (tickMarkType <= TickMarkType.DayOfMonth) {
+                  return new Intl.DateTimeFormat("id-ID", {
+                    day: "numeric",
+                    month: "short",
+                    timeZone: "Asia/Jakarta",
+                  }).format(d);
+                }
+                return new Intl.DateTimeFormat("id-ID", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: false,
+                  timeZone: "Asia/Jakarta",
+                }).format(d);
+              },
+            }
+          : {}),
       },
       crosshair: {
         mode: CrosshairMode.Normal,
@@ -279,6 +361,9 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       lineSeries.setData(lineData);
       series = lineSeries;
     }
+
+    mainSeriesRef.current = series;
+    mainSeriesModeRef.current = chartType === "candle" && hasValidOHLC ? "candle" : "line";
 
     // Pasang Histogram Volume di bawah grafik harga bila tersedia volume nyata
     if (hasValidVolume && showVolume) {
@@ -424,8 +509,11 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       ) {
         setHoverData(null);
       } else {
-        const timeStr = typeof param.time === "string" ? param.time : "";
-        const matched = pointByTime.get(timeStr);
+        const timeKey =
+          typeof param.time === "string" || typeof param.time === "number"
+            ? String(param.time)
+            : "";
+        const matched = pointByTimeRef.current.get(timeKey);
         if (matched) {
           setHoverData({
             time: matched.time,
@@ -454,6 +542,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
 
     return () => {
       resizeObserver.disconnect();
+      mainSeriesRef.current = null;
       if (chartRef.current) {
         chartRef.current.remove();
         chartRef.current = null;
@@ -462,6 +551,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   }, [
     sortedPoints,
     pointByTime,
+    timeframe,
     chartType,
     hasValidOHLC,
     hasValidVolume,
@@ -477,11 +567,45 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     priceConsistency.isConsistent,
   ]);
 
+  // Sinkronkan tick harga quote terbaru ke candle/line berjalan tanpa membuat ulang instance chart
+  useEffect(() => {
+    if (!liveBarUpdate || !mainSeriesRef.current || !chartRef.current) return;
+    const bar = liveBarUpdate.point;
+    pointByTimeRef.current.set(String(bar.time), bar);
+    if (mainSeriesModeRef.current === "candle") {
+      (mainSeriesRef.current as ISeriesApi<"Candlestick">).update({
+        time: bar.time as Time,
+        open: bar.open ?? bar.close,
+        high: bar.high ?? bar.close,
+        low: bar.low ?? bar.close,
+        close: bar.close,
+      });
+    } else {
+      (mainSeriesRef.current as ISeriesApi<"Line">).update({
+        time: bar.time as Time,
+        value: bar.close,
+      });
+    }
+  }, [liveBarUpdate]);
+
   // Format tanggal Indonesia untuk tooltip
-  const formatTooltipDate = (isoDate: string) => {
+  const formatTooltipDate = (rawTime: string | number) => {
     try {
-      const d = new Date(isoDate);
-      if (isNaN(d.getTime())) return isoDate;
+      const d = typeof rawTime === "number" ? new Date(rawTime * 1000) : new Date(rawTime);
+      if (isNaN(d.getTime())) return String(rawTime);
+      if (typeof rawTime === "number") {
+        return (
+          new Intl.DateTimeFormat("id-ID", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+            timeZone: "Asia/Jakarta",
+          }).format(d) + " WIB"
+        );
+      }
       return new Intl.DateTimeFormat("id-ID", {
         day: "numeric",
         month: "short",
@@ -489,11 +613,11 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         timeZone: "Asia/Jakarta",
       }).format(d);
     } catch {
-      return isoDate;
+      return String(rawTime);
     }
   };
 
-  const latestPoint = sortedPoints.length > 0 ? sortedPoints[sortedPoints.length - 1] : null;
+  const latestPoint = liveBarUpdate?.point ?? (sortedPoints.length > 0 ? sortedPoints[sortedPoints.length - 1] : null);
   const activeBar = hoverData ?? (latestPoint
     ? {
         time: latestPoint.time,
@@ -515,7 +639,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         {/* Kiri: Tipe Grafik, Toggle Indikator & Penanda Dividen Info */}
         <div className="flex flex-wrap items-center gap-2">
           {hasValidOHLC && (
-            <div className="flex items-center bg-[#080A0F] p-0.5 rounded-md border border-white/[0.07]">
+            <div className="flex items-center bg-[#080A0F] p-0.5 rounded-[3px] border border-[#1B2230]">
               {[
                 { id: "line" as const, label: "Garis", icon: <TrendingUp className="w-3 h-3" /> },
                 { id: "candle" as const, label: "Lilin", icon: <BarChart2 className="w-3 h-3" /> },
@@ -526,8 +650,8 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => updateChartPreferencesStorage({ chartType: opt.id })}
-                    className={`relative z-10 flex items-center space-x-1 px-2 py-1 rounded text-[11px] transition-colors ${
-                      isActive ? "text-white font-semibold" : "text-slate-400 hover:text-slate-200"
+                    className={`relative z-10 flex items-center space-x-1 px-2 py-0.5 rounded-[2px] text-[11px] transition-colors ${
+                      isActive ? "text-slate-100 font-semibold" : "text-slate-400 hover:text-slate-200"
                     }`}
                     title={opt.id === "line" ? "Grafik Garis" : "Grafik Lilin (Candlestick OHLC)"}
                   >
@@ -536,7 +660,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                         layoutId="chart-type-pill"
                         transition={SPRING_SNAP}
                         aria-hidden="true"
-                        className="absolute inset-0 rounded bg-[#1E7B85] -z-10"
+                        className="absolute inset-0 rounded-[2px] bg-[#1B2230] border border-[#2A3446] -z-10"
                       />
                     )}
                     {opt.icon}
@@ -639,16 +763,29 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
 
         {/* Kanan: Timeframe selector & Tombol Perbesar Kanvas */}
         <div className="flex items-center gap-1.5">
-          <div className="flex flex-wrap items-center gap-0.5 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.07]">
+          <div className="flex flex-wrap items-center gap-0.5 bg-[#080A0F] p-0.5 rounded-[3px] border border-[#1B2230]">
             {HISTORY_RANGES.map((tf) => {
               const isActive = timeframe === tf;
+              const isDisabledIntraday = tf === "15m" && provider !== "yahoo";
               return (
                 <button
                   key={tf}
                   type="button"
+                  disabled={isDisabledIntraday}
                   onClick={() => onTimeframeChange(tf)}
-                  className={`relative z-10 px-2 py-1 rounded text-[11px] font-mono transition-colors ${
-                    isActive ? "text-white font-semibold" : "text-slate-400 hover:text-slate-200"
+                  title={
+                    isDisabledIntraday
+                      ? "Intraday 15m hanya tersedia pada mode data live Yahoo Finance"
+                      : tf === "15m"
+                      ? "Grafik intraday 15 menit (~5 sesi bursa terakhir)"
+                      : undefined
+                  }
+                  className={`relative z-10 px-2 py-0.5 rounded-[2px] text-[11px] font-mono transition-colors ${
+                    isDisabledIntraday
+                      ? "text-slate-600 cursor-not-allowed"
+                      : isActive
+                      ? "text-[#2DD4BF] font-semibold"
+                      : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   {isActive && (
@@ -656,7 +793,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                       layoutId="chart-timeframe-pill"
                       transition={SPRING_SNAP}
                       aria-hidden="true"
-                      className="absolute inset-0 rounded bg-[#1E7B85] -z-10 shadow-sm"
+                      className="absolute inset-0 rounded-[2px] bg-[#1B2230] border border-[#2A3446] -z-10"
                     />
                   )}
                   <span>{tf}</span>
@@ -668,10 +805,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
           <button
             type="button"
             onClick={() => setIsExpanded((prev) => !prev)}
-            className={`p-1.5 rounded-md border transition hidden sm:inline-flex items-center justify-center ${
+            className={`p-1.5 rounded-[3px] border transition hidden sm:inline-flex items-center justify-center ${
               isExpanded
-                ? "bg-[#1E7B85]/20 border-[#2DD4BF]/50 text-[#2DD4BF]"
-                : "bg-[#080A0F] border-white/[0.07] text-slate-400 hover:text-slate-200 hover:border-white/[0.15]"
+                ? "bg-[#1B2230] border-[#2A3446] text-[#2DD4BF]"
+                : "bg-[#080A0F] border-[#1B2230] text-slate-400 hover:text-slate-200 hover:border-[#2A3446]"
             }`}
             title={isExpanded ? "Kembalikan ukuran grafik" : "Perbesar tinggi grafik"}
             aria-label={isExpanded ? "Kembalikan ukuran grafik" : "Perbesar tinggi grafik"}
@@ -716,19 +853,19 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                 Vol: <span className="text-slate-200">{formatCompactVolume(activeBar.volume)}</span>
               </span>
             )}
-            {hasRsiPane && rsiByTime.has(activeBar.time) && (
+            {hasRsiPane && rsiByTime.has(String(activeBar.time)) && (
               <span className="text-[11px] text-slate-400">
                 RSI(14):{" "}
                 <span
                   className={`font-semibold ${
-                    (rsiByTime.get(activeBar.time) ?? 50) >= 70
+                    (rsiByTime.get(String(activeBar.time)) ?? 50) >= 70
                       ? "text-[#DC525F]"
-                      : (rsiByTime.get(activeBar.time) ?? 50) <= 30
+                      : (rsiByTime.get(String(activeBar.time)) ?? 50) <= 30
                       ? "text-[#2EB886]"
                       : "text-[#7DD3FC]"
                   }`}
                 >
-                  {formatDesimal(rsiByTime.get(activeBar.time) ?? 50, 1)}
+                  {formatDesimal(rsiByTime.get(String(activeBar.time)) ?? 50, 1)}
                 </span>
               </span>
             )}
@@ -819,8 +956,11 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       <div className="px-4 py-2 bg-[#0C1017] border-t border-[#1E2736] flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-slate-400 gap-1 font-sans">
         <div>
           {provider === "yahoo" && !isFallback && priceConsistency.isConsistent && points.length > 0 ? (
-            <span className="text-slate-300">
-              Sumber: <strong className="text-slate-200">Yahoo Finance (tidak resmi)</strong>. Tertunda sekitar 10 menit.
+            <span className="text-slate-400">
+              Sumber: <strong className="text-slate-200">Yahoo Finance (tidak resmi)</strong> · Tertunda ~10 menit ·{" "}
+              <span className="text-slate-300">
+                {timeframe === "15m" ? "Bar 15m + sinkron tick 60d" : "Sinkron tick 60d"}
+              </span>
             </span>
           ) : provider === "yahoo" && (isFallback || !priceConsistency.isConsistent || points.length === 0) ? (
             <span className="text-amber-400">

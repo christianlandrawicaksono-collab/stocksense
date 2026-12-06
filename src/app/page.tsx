@@ -840,37 +840,28 @@ function HomeContent() {
                 aria-label="Workstation Riset Saham BEI"
                 className={`relative z-20 scroll-mt-14 transition-all ${
                   isGlobalDeckOpen
-                    ? "-mt-1 pt-2.5 px-1.5 sm:px-2 pb-1 rounded-t-2xl bg-[#080A0F]/95 border-t border-[#2DD4BF]/25 shadow-[0_-22px_52px_rgba(0,0,0,0.75)]"
+                    ? "-mt-1 pt-2 px-1 sm:px-1.5 pb-1 rounded-t-[4px] bg-[#080A0F] border-t border-[#1B2230]"
                     : ""
                 }`}
               >
                 {isGlobalDeckOpen && (
-                  <div className="flex items-center justify-between gap-2 px-1 pb-2 text-[11px] font-sans">
-                    <div className="flex items-center gap-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#2DD4BF]" />
-                      <span className="font-semibold text-slate-200">
-                        Workstation Riset Saham BEI
-                      </span>
-                      <span className="hidden sm:inline text-slate-500">
-                        &bull; Watchlist, Grafik Interaktif, Valuasi P/E &amp; Kalkulator Lot
-                      </span>
-                    </div>
+                  <div className="flex items-center justify-end px-0.5 pb-1.5 text-[11px] font-sans">
                     <button
                       type="button"
                       onClick={scrollToGlobalDeck}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0F131C] hover:bg-[#161C29] border border-white/[0.08] text-slate-300 hover:text-[#2DD4BF] transition text-[10.5px]"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#0F131C] hover:bg-[#161E2B] border border-[#1B2230] text-slate-400 hover:text-[#2DD4BF] transition text-[10.5px]"
                     >
                       <ArrowUp className="w-3 h-3" aria-hidden="true" />
-                      <span>Ke Globe 3D</span>
+                      <span>Kembali ke Globe 3D</span>
                     </button>
                   </div>
                 )}
 
-                <div className="flex-1 min-w-0 w-full flex flex-col lg:flex-row gap-1.5 items-start">
+                <div className="flex-1 min-w-0 w-full flex flex-col lg:flex-row gap-1 items-start">
                   {/* Kolom Kiri: Watchlist + LeftIntelligenceDock (Snowflake, Teknikal, Pivot, ARA/ARB) */}
                   <div
                     id="terminal-watchlist-section"
-                    className={`w-full shrink-0 flex flex-col gap-1.5 ${
+                    className={`w-full shrink-0 flex flex-col gap-1 ${
                       isWatchlistCollapsed ? "lg:hidden" : "lg:w-[276px]"
                     }`}
                   >
@@ -988,7 +979,7 @@ function HomeContent() {
 
                   {/* Kolom Kanan: Quick Research Rail + RightTradingDeskDock (Risk/Reward & Paper Trading) */}
                   {isQuickRailOpen && !isAiModalOpen && (
-                    <div className="hidden xl:flex flex-col gap-1.5 w-[264px] shrink-0">
+                    <div className="hidden xl:flex flex-col gap-1 w-[264px] shrink-0">
                       <QuickResearchRail
                         ticker={selectedTicker}
                         companyName={quickRailStockMeta.companyName}
@@ -997,22 +988,10 @@ function HomeContent() {
                         fairValuePrice={quickRailStockMeta.targetMeanPrice}
                         targetBuyPrice={watchlistNotes[selectedTicker]?.targetBuyPrice}
                         note={watchlistNotes[selectedTicker]?.note}
-                        isInWatchlist={customWatchlist.includes(selectedTicker)}
-                        isWatchlistFull={isWatchlistFull}
                         watchlistBuySummary={watchlistBuySummary}
                         liveNewsItems={liveNews.items}
-                        onToggleWatchlist={handleToggleWatchlist}
                         onSaveWatchlistMeta={handleSaveWatchlistMeta}
                         onSelectTicker={handleSelectTicker}
-                        onAskAiStock={(t) => {
-                          setActiveLiveNewsForAi(null);
-                          setAllocationAiSummary(null);
-                          const p =
-                            quotes[t]?.price ?? STOCKS_DATA.find((s) => s.ticker === t)?.currentPrice ?? 0;
-                          runAiAnalysis(
-                            `Evaluasi valuasi, kekuatan, dan risiko saham ${t} pada harga ${formatRupiah(p)}.`
-                          );
-                        }}
                         onClose={() => setIsQuickRailOpen(false)}
                       />
                       <RightTradingDeskDock

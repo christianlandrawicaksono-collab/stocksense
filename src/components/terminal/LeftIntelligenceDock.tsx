@@ -224,9 +224,9 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
       : "text-amber-300";
 
   return (
-    <div className="flex flex-col gap-1.5 w-full text-xs font-sans">
+    <div className="flex flex-col gap-1 w-full text-xs font-sans">
       {/* KARTU 1: INTERACTIVE ANALYTICS HUB (SNOWFLAKE | TEKNIKAL | PIVOT 52W) */}
-      <TerminalSpotlightCard className="rounded-lg overflow-hidden">
+      <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
         <div className="relative z-10 p-3 space-y-2.5">
           {/* Tab Switcher */}
           <div className="grid grid-cols-3 gap-0.5 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[10.5px]">
@@ -683,7 +683,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
 
       {/* KARTU 2: IDX FRAKSI HARGA & RADAR ARA / ARB */}
       {araArb && (
-        <TerminalSpotlightCard className="rounded-lg overflow-hidden">
+        <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
           <div className="relative z-10 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-slate-100 flex items-center gap-1.5">

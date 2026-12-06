@@ -72,7 +72,7 @@ export function isSupportedBenchmarkTicker(ticker: string): boolean {
 }
 
 export interface ServerHistoryPoint {
-  time: string; // "YYYY-MM-DD"
+  time: string | number; // "YYYY-MM-DD" atau UNIX detik (15m)
   open: number;
   high: number;
   low: number;
@@ -569,9 +569,12 @@ export async function getHistoryServer(
 
   const today = new Date();
   let startDate = new Date();
-  let interval: "1d" | "1wk" = "1d";
+  let interval: "15m" | "1d" | "1wk" = "1d";
 
-  if (range === "1Bl") {
+  if (range === "15m") {
+    startDate.setDate(today.getDate() - 6);
+    interval = "15m";
+  } else if (range === "1Bl") {
     startDate.setMonth(today.getMonth() - 1);
   } else if (range === "3Bl") {
     startDate.setMonth(today.getMonth() - 3);
@@ -594,7 +597,7 @@ export async function getHistoryServer(
   try {
     const benchmarkSymbol = MACRO_HISTORY_YAHOO_SYMBOLS[ticker.toUpperCase()];
     const symbol = benchmarkSymbol || `${ticker}.JK`;
-    const includeDividends = !benchmarkSymbol;
+    const includeDividends = interval !== "15m" && !benchmarkSymbol;
     const chartResult = await fetchYahooChartCached(
       symbol,
       period1,
@@ -609,23 +612,34 @@ export async function getHistoryServer(
       const divDate = toWibDateString(new Date(div.date));
       if (interval === "1d") {
         dividendMap.set(divDate, div.amount);
-      } else {
+      } else if (interval === "1wk") {
         dividendList.push({ date: divDate, amount: div.amount });
       }
     }
 
     const points: ServerHistoryPoint[] = [];
+    const seenKeys = new Set<string>();
     for (const q of chartResult.quotes) {
       const closeVal = readNum(q, "close");
       if (closeVal === undefined || isNaN(closeVal)) continue;
 
       const rawDate = q.date;
       if (typeof rawDate !== "string" && !(rawDate instanceof Date)) continue;
-      const timeStr = toWibDateString(new Date(rawDate));
-      const divAmount = interval === "1d" ? dividendMap.get(timeStr) : undefined;
+      const parsedDate = new Date(rawDate);
+      if (isNaN(parsedDate.getTime())) continue;
+
+      const pointTime: string | number =
+        interval === "15m"
+          ? Math.floor(parsedDate.getTime() / 1000)
+          : toWibDateString(parsedDate);
+      const dedupKey = String(pointTime);
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+
+      const divAmount = interval === "1d" ? dividendMap.get(String(pointTime)) : undefined;
 
       points.push({
-        time: timeStr,
+        time: pointTime,
         open: readNum(q, "open") ?? closeVal,
         high: readNum(q, "high") ?? closeVal,
         low: readNum(q, "low") ?? closeVal,
@@ -635,6 +649,8 @@ export async function getHistoryServer(
       });
     }
 
+    points.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+
     if (points.length === 0) {
       throw new Error("Parsed points length is 0");
     }
@@ -643,7 +659,7 @@ export async function getHistoryServer(
       for (const div of dividendList) {
         let matchedBar: ServerHistoryPoint | null = null;
         for (let i = points.length - 1; i >= 0; i--) {
-          if (points[i].time <= div.date) {
+          if (typeof points[i].time === "string" && String(points[i].time) <= div.date) {
             matchedBar = points[i];
             break;
           }
@@ -658,22 +674,39 @@ export async function getHistoryServer(
     const metaMarketTime = chartResult.metaTime ? new Date(chartResult.metaTime) : null;
 
     if (latestPrice && points.length > 0 && metaMarketTime) {
-      const quoteDateWib = toWibDateString(metaMarketTime);
       const lastPoint = points[points.length - 1];
-
-      if (quoteDateWib > lastPoint.time) {
-        points.push({
-          time: quoteDateWib,
-          open: latestPrice,
-          high: latestPrice,
-          low: latestPrice,
-          close: latestPrice,
-          volume: 0,
-        });
-      } else if (quoteDateWib === lastPoint.time) {
-        lastPoint.close = latestPrice;
-        if (lastPoint.high < latestPrice) lastPoint.high = latestPrice;
-        if (lastPoint.low > latestPrice) lastPoint.low = latestPrice;
+      if (interval === "15m" && typeof lastPoint.time === "number") {
+        const metaBucket = Math.floor(Math.floor(metaMarketTime.getTime() / 1000) / 900) * 900;
+        if (metaBucket > lastPoint.time && metaBucket - lastPoint.time <= 8 * 3600) {
+          points.push({
+            time: metaBucket,
+            open: lastPoint.close,
+            high: Math.max(lastPoint.close, latestPrice),
+            low: Math.min(lastPoint.close, latestPrice),
+            close: latestPrice,
+            volume: 0,
+          });
+        } else if (metaBucket >= lastPoint.time) {
+          lastPoint.close = latestPrice;
+          if (lastPoint.high < latestPrice) lastPoint.high = latestPrice;
+          if (lastPoint.low > latestPrice) lastPoint.low = latestPrice;
+        }
+      } else if (typeof lastPoint.time === "string") {
+        const quoteDateWib = toWibDateString(metaMarketTime);
+        if (quoteDateWib > lastPoint.time) {
+          points.push({
+            time: quoteDateWib,
+            open: latestPrice,
+            high: latestPrice,
+            low: latestPrice,
+            close: latestPrice,
+            volume: 0,
+          });
+        } else if (quoteDateWib === lastPoint.time) {
+          lastPoint.close = latestPrice;
+          if (lastPoint.high < latestPrice) lastPoint.high = latestPrice;
+          if (lastPoint.low > latestPrice) lastPoint.low = latestPrice;
+        }
       }
     }
 

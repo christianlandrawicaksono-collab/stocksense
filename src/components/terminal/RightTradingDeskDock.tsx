@@ -394,9 +394,9 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
       : 0;
 
   return (
-    <div className="flex flex-col gap-1.5 w-full text-xs font-sans">
+    <div className="flex flex-col gap-1 w-full text-xs font-sans">
       {/* KARTU 1: PRO RISK / REWARD & POSITION SIZER */}
-      <TerminalSpotlightCard className="rounded-lg overflow-hidden">
+      <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
         <div className="relative z-10 p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-slate-100 flex items-center gap-1.5">
@@ -585,7 +585,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
       </TerminalSpotlightCard>
 
       {/* KARTU 2: IDX PAPER TRADING VIRTUAL PORTFOLIO */}
-      <TerminalSpotlightCard className="rounded-lg overflow-hidden">
+      <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
         <div className="relative z-10 p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-slate-100 flex items-center gap-1.5">

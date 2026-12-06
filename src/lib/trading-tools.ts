@@ -186,7 +186,7 @@ function computeSma(values: number[], period: number): number | null {
  */
 export function evaluateTechnicalSignals(input: {
   currentPrice: number;
-  historyPoints: { time: string; close: number; high?: number; low?: number }[];
+  historyPoints: { time: string | number; close: number; high?: number; low?: number }[];
   fiftyTwoWeekLow?: number;
   fiftyTwoWeekHigh?: number;
 }): TechnicalSignalSummary {

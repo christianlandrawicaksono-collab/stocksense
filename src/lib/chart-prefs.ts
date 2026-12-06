@@ -69,7 +69,12 @@ export function resolveEffectiveTimeframe(
   prefs: ChartPreferences,
   provider: MarketProvider
 ): HistoryRange {
-  if (prefs.timeframe) return prefs.timeframe;
+  if (prefs.timeframe) {
+    if (prefs.timeframe === "15m" && provider !== "yahoo") {
+      return "Semua";
+    }
+    return prefs.timeframe;
+  }
   return provider === "yahoo" ? "3Bl" : "Semua";
 }
 

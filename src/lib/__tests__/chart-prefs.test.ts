@@ -9,6 +9,7 @@ import { normalizeHistoryRange, sliceIllustrativeSeries } from "@/lib/market-dat
 
 describe("chart-prefs & history range helpers", () => {
   it("normalizes HistoryRange values safely with fallback", () => {
+    expect(normalizeHistoryRange("15m")).toBe("15m");
     expect(normalizeHistoryRange("1Bl")).toBe("1Bl");
     expect(normalizeHistoryRange("3Bl")).toBe("3Bl");
     expect(normalizeHistoryRange("6Bl")).toBe("6Bl");
@@ -64,5 +65,11 @@ describe("chart-prefs & history range helpers", () => {
     expect(
       resolveEffectiveTimeframe({ ...DEFAULT_CHART_PREFS, timeframe: "1Th" }, "yahoo")
     ).toBe("1Th");
+    expect(
+      resolveEffectiveTimeframe({ ...DEFAULT_CHART_PREFS, timeframe: "15m" }, "yahoo")
+    ).toBe("15m");
+    expect(
+      resolveEffectiveTimeframe({ ...DEFAULT_CHART_PREFS, timeframe: "15m" }, "illustrative")
+    ).toBe("Semua");
   });
 });

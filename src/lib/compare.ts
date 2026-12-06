@@ -97,10 +97,13 @@ export function normalizeComparisonHistories(
   for (const ticker of tickers) {
     const raw = seriesInput[ticker] || [];
     const sorted = [...raw]
-      .filter((p) => p.close > 0 && p.time)
+      .filter(
+        (p): p is MarketHistoryPoint & { time: string } =>
+          p.close > 0 && typeof p.time === "string" && p.time.length > 0
+      )
       .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
 
-    const deduped: MarketHistoryPoint[] = [];
+    const deduped: (MarketHistoryPoint & { time: string })[] = [];
     const seen = new Set<string>();
     for (const p of sorted) {
       if (!seen.has(p.time)) {
@@ -116,7 +119,7 @@ export function normalizeComparisonHistories(
   if (cleanedByTicker.size === 0) return [];
 
   // Determine common start date so multi-stock curves start from a fair comparable baseline
-  const firstDates = Array.from(cleanedByTicker.values()).map((pts) => pts[0].time);
+  const firstDates = Array.from(cleanedByTicker.values()).map((pts) => String(pts[0].time));
   const commonStartDate = firstDates.reduce((max, d) => (d > max ? d : max), firstDates[0]);
 
   const results: NormalizedComparisonSeries[] = [];
@@ -124,7 +127,7 @@ export function normalizeComparisonHistories(
     const pts = cleanedByTicker.get(ticker);
     if (!pts) continue;
 
-    let sliced = pts.filter((p) => p.time >= commonStartDate);
+    let sliced = pts.filter((p) => String(p.time) >= commonStartDate);
     if (sliced.length < 2) {
       sliced = pts;
     }
@@ -133,7 +136,7 @@ export function normalizeComparisonHistories(
     if (baseClose <= 0) continue;
 
     const normalizedPoints: NormalizedReturnPoint[] = sliced.map((p) => ({
-      time: p.time,
+      time: String(p.time),
       value: ((p.close - baseClose) / baseClose) * 100,
     }));
 

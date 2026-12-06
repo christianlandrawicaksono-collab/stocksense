@@ -62,6 +62,28 @@ describe("time-machine Monte Carlo & IDX bootstrap engine", () => {
     const prior = extractReturnCalibration([], "Energy");
     expect(prior.dataSourceKind).toBe("sector_prior");
     expect(prior.annualVol).toBeCloseTo(0.36, 2);
+
+    const intradayNumeric: MarketHistoryPoint[] = Array.from({ length: 24 }, (_, idx) => ({
+      time: 1_765_000_000 + idx * 900,
+      open: 1000,
+      high: 1010,
+      low: 995,
+      close: 1000 + (idx % 3) * 5,
+      volume: 10_000,
+    }));
+    const rejectedIntradayNum = extractReturnCalibration(intradayNumeric, "Energy");
+    expect(rejectedIntradayNum.dataSourceKind).toBe("sector_prior");
+
+    const intradayIso: MarketHistoryPoint[] = Array.from({ length: 24 }, (_, idx) => ({
+      time: new Date(Date.parse("2026-12-04T02:00:00Z") + idx * 900_000).toISOString(),
+      open: 1000,
+      high: 1010,
+      low: 995,
+      close: 1000 + (idx % 3) * 5,
+      volume: 10_000,
+    }));
+    const rejectedIntradayIso = extractReturnCalibration(intradayIso, "Energy");
+    expect(rejectedIntradayIso.dataSourceKind).toBe("sector_prior");
   });
 
   it("snaps Entry/TP/SL to official IDX ticks and conserves outcome probabilities near 100%", () => {

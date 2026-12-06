@@ -32,7 +32,7 @@ export async function fetchYahooQuotesCached(symbolsKey: string): Promise<Record
 export async function fetchYahooChartCached(
   symbol: string,
   period1: string,
-  interval: "1d" | "1wk",
+  interval: "15m" | "1d" | "1wk",
   includeDividends: boolean,
   todayWib: string
 ): Promise<{
