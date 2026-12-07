@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useState, useEffect, useRef, Suspense } from "react";
-import { Terminal as TerminalIcon, Newspaper, Bot, Target, ChevronDown } from "lucide-react";
+import { Terminal as TerminalIcon, Newspaper, Bot, Target, ChevronDown, Network } from "lucide-react";
 import { UserAccountMenu } from "@/components/auth/UserAccountMenu";
 import { StocksSenseLogo } from "@/components/brand/StocksSenseLogo";
 import { formatPersen, formatRupiah } from "@/lib/format";
 import type { WatchlistTargetSummary } from "@/lib/watchlist";
 
-export type AppMode = "berita" | "terminal";
+export type AppMode = "berita" | "terminal" | "canvas";
 
 interface NavbarProps {
   currentMode: AppMode;
@@ -262,7 +262,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
-            {onOpenAiModal && currentMode !== "terminal" && (
+            {onOpenAiModal && currentMode === "berita" && (
               <button
                 type="button"
                 onClick={onOpenAiModal}
@@ -278,7 +278,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {/* Toggle Berita / Terminal permanen */}
+            {/* Toggle Berita / Terminal / Canvas permanen */}
             <div
               className={`flex items-center p-0.5 rounded border ${isLight
                   ? "bg-[#EFEFEA] border-[#D8D8CF]"
@@ -288,7 +288,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => onModeChange("berita")}
-                className={`min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "berita"
+                className={`min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "berita"
                     ? "bg-[#1E7B85] text-white shadow-sm"
                     : isLight
                       ? "text-[#5A6068] hover:text-[#1A1C1E]"
@@ -302,7 +302,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => onModeChange("terminal")}
-                className={`relative min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "terminal"
+                className={`relative min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "terminal"
                     ? "bg-[#1E7B85] text-white shadow-sm"
                     : isLight
                       ? "text-[#5A6068] hover:text-[#1A1C1E]"
@@ -319,6 +319,21 @@ export const Navbar: React.FC<NavbarProps> = ({
                     aria-label="Ada saham watchlist mendekati atau masuk Area Beli"
                   />
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onModeChange("canvas")}
+                className={`min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "canvas"
+                    ? "bg-[#1E7B85] text-white shadow-sm"
+                    : isLight
+                      ? "text-[#5A6068] hover:text-[#1A1C1E]"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                title="Mode Canvas — Papan Investigasi 2.5D"
+              >
+                <Network className="w-3.5 h-3.5" />
+                <span>Canvas</span>
               </button>
             </div>
 

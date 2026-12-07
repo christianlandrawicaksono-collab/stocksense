@@ -1,0 +1,215 @@
+import { describe, expect, it } from "vitest";
+import {
+  addNewsNodeToBoard,
+  addStockNodeToBoard,
+  clampCanvasZoom,
+  computeCatenaryPath,
+  computeFitViewport,
+  createEmptyBoard,
+  createStarterInvestigationBoard,
+  getNodePinAnchor,
+  parseCanvasWorkspaceJson,
+  screenToCanvas,
+  zoomViewportAroundPoint,
+  type CanvasNode,
+} from "../research-canvas";
+import type { LiveMarketNewsItem } from "@/types/market";
+
+const SAMPLE_NEWS: LiveMarketNewsItem = {
+  id: "news-bi-rate-1",
+  title: "BI Tahan Suku Bunga Acuan, Kredit Perbankan Big Caps Tetap Solid",
+  summary: "Bank Indonesia mempertahankan BI-Rate dengan fokus stabilitas Rupiah.",
+  link: "https://www.cnbcindonesia.com/market/sample-article",
+  publisher: "CNBC Indonesia",
+  sourceDomain: "cnbcindonesia.com",
+  publishedAt: "2026-04-12T08:00:00.000Z",
+  publishedWib: "12 Apr, 15.00 WIB",
+  category: "MONETARY_CURRENCY",
+  sentiment: "BULLISH",
+  tickers: ["BBCA", "BMRI"],
+};
+
+describe("research-canvas geometry & catenary physics", () => {
+  it("computes catenary SVG path with natural downward sag", () => {
+    const geom = computeCatenaryPath({ x: 100, y: 100 }, { x: 400, y: 100 });
+    expect(geom.d).toMatch(/^M 100\.0 100\.0 Q /);
+    expect(geom.midX).toBeCloseTo(250, 1);
+    expect(geom.midY).toBeGreaterThan(100);
+    expect(geom.controlY).toBeGreaterThan(geom.midY);
+    expect(geom.length).toBeCloseTo(300, 1);
+  });
+
+  it("clamps sag smoothly for very long spans", () => {
+    const longGeom = computeCatenaryPath({ x: 0, y: 0 }, { x: 2500, y: 0 });
+    expect(longGeom.controlY).toBeLessThanOrEqual(96);
+  });
+
+  it("calculates push-pin anchor at top center of regular cards and top-left for zone", () => {
+    const stockNode: CanvasNode = {
+      id: "s1",
+      type: "stock",
+      x: 200,
+      y: 120,
+      width: 280,
+      zIndex: 10,
+      ticker: "BBCA",
+      name: "Bank Central Asia",
+      sector: "Perbankan",
+      range: "3Bl",
+    };
+    expect(getNodePinAnchor(stockNode)).toEqual({ x: 340, y: 130 });
+
+    const zoneNode: CanvasNode = {
+      id: "z1",
+      type: "zone",
+      x: 50,
+      y: 60,
+      width: 480,
+      height: 300,
+      zIndex: 1,
+      title: "Zona Makro",
+      tone: "teal",
+    };
+    const zoneAnchor = getNodePinAnchor(zoneNode);
+    expect(zoneAnchor.x).toBeGreaterThan(50);
+    expect(zoneAnchor.y).toBeGreaterThan(60);
+  });
+
+  it("preserves pointer focal point during zoomViewportAroundPoint", () => {
+    const initial = { x: 80, y: 40, zoom: 1 };
+    const pointerX = 500;
+    const pointerY = 300;
+    const beforeWorld = screenToCanvas(pointerX, pointerY, initial);
+
+    const nextZoom = clampCanvasZoom(1.4);
+    const zoomed = zoomViewportAroundPoint(initial, nextZoom, pointerX, pointerY);
+    const afterWorld = screenToCanvas(pointerX, pointerY, zoomed);
+
+    expect(afterWorld.x).toBeCloseTo(beforeWorld.x, 1);
+    expect(afterWorld.y).toBeCloseTo(beforeWorld.y, 1);
+  });
+
+  it("computes Fit All viewport cleanly for starter board nodes", () => {
+    const board = createStarterInvestigationBoard([SAMPLE_NEWS]);
+    const vp = computeFitViewport(board.nodes, 1280, 720);
+    expect(vp.zoom).toBeGreaterThanOrEqual(0.4);
+    expect(vp.zoom).toBeLessThanOrEqual(1.1);
+    expect(Number.isFinite(vp.x)).toBe(true);
+    expect(Number.isFinite(vp.y)).toBe(true);
+  });
+});
+
+describe("research-canvas board mutations & untrusted JSON sanitization", () => {
+  it("builds a complete starter board with zone, news, stocks, note, and catenary edges", () => {
+    const starter = createStarterInvestigationBoard([SAMPLE_NEWS]);
+    expect(starter.theme).toBe("obsidian");
+    expect(starter.nodes.some((n) => n.type === "zone")).toBe(true);
+    expect(starter.nodes.some((n) => n.type === "news")).toBe(true);
+    expect(starter.nodes.filter((n) => n.type === "stock").length).toBeGreaterThanOrEqual(2);
+    expect(starter.nodes.some((n) => n.type === "note")).toBe(true);
+    expect(starter.edges.length).toBe(3);
+  });
+
+  it("deduplicates stock & news pins on the same board", () => {
+    const empty = createEmptyBoard("Riset Uji");
+    const afterFirstStock = addStockNodeToBoard(empty, {
+      ticker: "bbca",
+      name: "Bank Central Asia",
+      sector: "Perbankan",
+    });
+    expect(afterFirstStock.nodes).toHaveLength(1);
+
+    const afterDupStock = addStockNodeToBoard(afterFirstStock, {
+      ticker: "BBCA",
+      name: "Bank Central Asia",
+      sector: "Perbankan",
+    });
+    expect(afterDupStock.nodes).toHaveLength(1);
+
+    const afterFirstNews = addNewsNodeToBoard(afterDupStock, SAMPLE_NEWS);
+    expect(afterFirstNews.nodes).toHaveLength(2);
+
+    const afterDupNews = addNewsNodeToBoard(afterFirstNews, SAMPLE_NEWS);
+    expect(afterDupNews.nodes).toHaveLength(2);
+  });
+
+  it("sanitizes malicious URLs, invalid tickers, self-edges, and duplicate edges on JSON import", () => {
+    const hostilePayload = JSON.stringify({
+      id: "board-import",
+      title: "Papan Impor Uji",
+      theme: "warm",
+      viewport: { x: 10, y: 20, zoom: 99 },
+      nodes: [
+        {
+          id: "n1",
+          type: "news",
+          x: 100,
+          y: 100,
+          width: 300,
+          zIndex: 10,
+          articleId: "a1",
+          title: "Judul Uji",
+          summary: "Ringkasan",
+          publisher: "Media",
+          publishedWib: "Hari ini",
+          link: "javascript:alert(1)",
+          sentiment: "BULLISH",
+          tickers: ["BBCA", "bad_ticker"],
+        },
+        {
+          id: "s1",
+          type: "stock",
+          x: 420,
+          y: 120,
+          width: 280,
+          zIndex: 11,
+          ticker: "bmri",
+          name: "Bank Mandiri",
+          sector: "Perbankan",
+          range: "3Bl",
+        },
+        {
+          id: "s-bad",
+          type: "stock",
+          x: 500,
+          y: 120,
+          width: 280,
+          zIndex: 12,
+          ticker: "INVALID!!",
+          name: "Bad",
+          sector: "None",
+          range: "3Bl",
+        },
+      ],
+      edges: [
+        { id: "e-self", fromNodeId: "n1", toNodeId: "n1", label: "Self", tone: "red" },
+        { id: "e-valid", fromNodeId: "n1", toNodeId: "s1", label: "Kausal", tone: "teal" },
+        { id: "e-dup", fromNodeId: "s1", toNodeId: "n1", label: "Duplikat", tone: "amber" },
+        { id: "e-dangling", fromNodeId: "n1", toNodeId: "missing", label: "Ghost", tone: "red" },
+      ],
+    });
+
+    const parsed = parseCanvasWorkspaceJson(hostilePayload);
+    expect(parsed).not.toBeNull();
+    const board = parsed!.boards[0];
+    expect(board.theme).toBe("warm");
+    expect(board.viewport.zoom).toBe(1.6);
+    expect(board.nodes).toHaveLength(2);
+
+    const newsNode = board.nodes.find((n) => n.id === "n1");
+    expect(newsNode?.type).toBe("news");
+    if (newsNode?.type === "news") {
+      expect(newsNode.link).toBe("");
+      expect(newsNode.tickers).toEqual(["BBCA"]);
+    }
+
+    const stockNode = board.nodes.find((n) => n.id === "s1");
+    expect(stockNode?.type).toBe("stock");
+    if (stockNode?.type === "stock") {
+      expect(stockNode.ticker).toBe("BMRI");
+    }
+
+    expect(board.edges).toHaveLength(1);
+    expect(board.edges[0].id).toBe("e-valid");
+  });
+});
