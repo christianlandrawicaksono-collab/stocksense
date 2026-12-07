@@ -55,6 +55,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Eye,
+  Film,
   Image as ImageIcon,
 } from "lucide-react";
 import {
@@ -74,6 +75,7 @@ import { MarketQaAccordion } from "./MarketQaAccordion";
 import { WireHoverPreview } from "./WireHoverPreview";
 import { NewsFloatingDock } from "./NewsFloatingDock";
 import { NewsReaderDrawer } from "./NewsReaderDrawer";
+import { NewsVideoDesk } from "./NewsVideoDesk";
 
 type NewsFilterCategory = "ALL" | MacroCategory | "CORPORATE";
 type NewsFilterSentiment = "ALL" | SentimentType;
@@ -1175,6 +1177,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
   const [selectedPublisherGroup, setSelectedPublisherGroup] = useState<NewsPublisherGroup>("ALL");
   const [onlyWatchlist, setOnlyWatchlist] = useState<boolean>(false);
   const [onlyBookmarked, setOnlyBookmarked] = useState<boolean>(false);
+  const [onlyVideoView, setOnlyVideoView] = useState<boolean>(false);
   const [onlyWithImagesInWire, setOnlyWithImagesInWire] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -1254,6 +1257,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
     setSelectedPublisherGroup("ALL");
     setOnlyWatchlist(false);
     setOnlyBookmarked(false);
+    setOnlyVideoView(false);
     setOnlyWithImagesInWire(false);
     setSearchQuery("");
     setSelectedTickerFilter(null);
@@ -1274,6 +1278,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
     selectedPublisherGroup !== "ALL" ||
     onlyWatchlist ||
     onlyBookmarked ||
+    onlyVideoView ||
     onlyWithImagesInWire ||
     selectedTickerFilter !== null ||
     searchQuery.trim().length > 0;
@@ -1915,6 +1920,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
                       aria-pressed={isActive}
                       onClick={() => {
                         setSelectedPublisherGroup(pill.id);
+                        setOnlyVideoView(false);
                         setShowAllCompactStories(false);
                         setFocusedWireIndex(null);
                       }}
@@ -1945,12 +1951,40 @@ export const NewsView: React.FC<NewsViewProps> = ({
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {provider === "yahoo" && (
+                  <button
+                    type="button"
+                    aria-pressed={onlyVideoView}
+                    onClick={() => {
+                      setOnlyVideoView((prev) => !prev);
+                      setOnlyBookmarked(false);
+                      setShowAllCompactStories(false);
+                      setFocusedWireIndex(null);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 border font-semibold transition ${
+                      onlyVideoView
+                        ? "bg-[#1D1F23] text-white border-[#1D1F23]"
+                        : "bg-[#F4F3EE] text-[#1D1F23] hover:border-[#1E7B85] border-[#D5D7DC]"
+                    }`}
+                    title="Tampilkan koleksi berita video & siaran TV pasar secara terpisah"
+                  >
+                    <Film
+                      className={`w-3 h-3 ${
+                        onlyVideoView ? "text-[#2DD4BF]" : "text-[#1E7B85]"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>Video</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   aria-pressed={onlyBookmarked}
                   onClick={() => {
                     setOnlyBookmarked((prev) => !prev);
+                    setOnlyVideoView(false);
                     setShowAllCompactStories(false);
                     setFocusedWireIndex(null);
                   }}
@@ -2057,6 +2091,16 @@ export const NewsView: React.FC<NewsViewProps> = ({
                 Feed berita RSS pasar modal real-time (CNBC Indonesia, ANTARA, CNN Indonesia Ekonomi, Kontan &amp; Google News IDX) aktif ketika penyedia data Yahoo Finance diaktifkan.
               </p>
             </div>
+          ) : onlyVideoView ? (
+            <NewsVideoDesk
+              provider={provider}
+              publisherGroup={selectedPublisherGroup}
+              liveNewsItems={liveNewsItems}
+              watchlistSet={watchlistSet}
+              mode="archive"
+              onCloseArchive={() => setOnlyVideoView(false)}
+              onSelectStockFromNews={onSelectStockFromNews}
+            />
           ) : isLiveNewsLoading && liveNewsItems.length === 0 ? (
             <BroadsheetNewsSkeleton />
           ) : filteredLiveNews.length === 0 ? (
@@ -2108,13 +2152,30 @@ export const NewsView: React.FC<NewsViewProps> = ({
                 transition={{ duration: 0.24, ease: EASE_PREMIUM }}
                 className="space-y-10 pt-1"
               >
-                {/* Band 1: 01 / SOROTAN UTAMA — Asymmetric Lead Hero + 3-Col Photo Grid */}
+                {/* Band 1: 01 / SPOTLIGHT VIDEO & SIARAN (FT Broadsheet 3-6-3) */}
+                {!onlyBookmarked &&
+                  (selectedPublisherGroup === "ALL" || selectedPublisherGroup === "CNBC") && (
+                    <NewsVideoDesk
+                      provider={provider}
+                      publisherGroup={selectedPublisherGroup}
+                      liveNewsItems={liveNewsItems}
+                      watchlistSet={watchlistSet}
+                      mode="spotlight"
+                      onOpenArchive={() => setOnlyVideoView(true)}
+                      onSelectStockFromNews={onSelectStockFromNews}
+                    />
+                  )}
+
+                {/* Band 2 (atau 01 bila non-video): SOROTAN PASAR MODAL & MAKRO UTAMA */}
                 {editorialBuckets.leadStory && (
                   <section className="space-y-6">
                     <div className="border-b border-[#D5D7DC] pb-2 flex flex-wrap items-baseline justify-between gap-2">
                       <div className="flex items-baseline gap-2.5">
                         <span className="font-mono text-[11px] font-bold tracking-[0.12em] text-[#1E7B85]">
-                          01 /
+                          {!onlyBookmarked &&
+                          (selectedPublisherGroup === "ALL" || selectedPublisherGroup === "CNBC")
+                            ? "02 /"
+                            : "01 /"}
                         </span>
                         <p className="text-base sm:text-lg italic text-[#676E7E]">
                           Sorotan{" "}
@@ -2170,7 +2231,10 @@ export const NewsView: React.FC<NewsViewProps> = ({
                     <div className="border-b border-[#D5D7DC] pb-2 flex flex-wrap items-baseline justify-between gap-2">
                       <div className="flex items-baseline gap-2.5">
                         <span className="font-mono text-[11px] font-bold tracking-[0.12em] text-[#1E7B85]">
-                          02 /
+                          {!onlyBookmarked &&
+                          (selectedPublisherGroup === "ALL" || selectedPublisherGroup === "CNBC")
+                            ? "03 /"
+                            : "02 /"}
                         </span>
                         <p className="text-base sm:text-lg italic text-[#676E7E]">
                           Dinamika emiten &amp;{" "}
@@ -2229,19 +2293,25 @@ export const NewsView: React.FC<NewsViewProps> = ({
                   </section>
                 )}
 
-                {/* Band 3: 03 / KONTEKS PASAR — Split Accordion Tanya Jawab ala 08 / FAQ NewMinds */}
+                {/* Band 4 (atau 03 bila non-video): KONTEKS PASAR */}
                 {!onlyBookmarked && marketQaItems.length > 0 && (
                   <EditorialReveal y={14}>
                     <MarketQaAccordion
                       items={marketQaItems}
                       watchlistSet={watchlistSet}
+                      sectionNumber={
+                        provider === "yahoo" &&
+                        (selectedPublisherGroup === "ALL" || selectedPublisherGroup === "CNBC")
+                          ? "04 /"
+                          : "03 /"
+                      }
                       onOpenStoryPreview={handleOpenPreview}
                       onSelectStockFromNews={onSelectStockFromNews}
                     />
                   </EditorialReveal>
                 )}
 
-                {/* Band 4: 04 / KAWAT PASAR — Indeks Editorial 4-Kolom ala NewMinds (Arsip Maks. 3 Hari) */}
+                {/* Band 5: KAWAT PASAR — Indeks Editorial 4-Kolom ala NewMinds (Arsip Maks. 3 Hari) */}
                 {editorialBuckets.compactStories.length > 0 && (
                   <section
                     className="space-y-4"
@@ -2250,7 +2320,11 @@ export const NewsView: React.FC<NewsViewProps> = ({
                     <div className="border-b-2 border-[#1D1F23] pb-2.5 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-baseline gap-2.5">
                         <span className="font-mono text-[11px] font-bold tracking-[0.12em] text-[#1E7B85]">
-                          04 /
+                          {provider === "yahoo" &&
+                          !onlyBookmarked &&
+                          (selectedPublisherGroup === "ALL" || selectedPublisherGroup === "CNBC")
+                            ? "05 /"
+                            : "04 /"}
                         </span>
                         <h2 className="text-base sm:text-lg font-serif font-bold text-[#1D1F23]">
                           Kawat pasar &amp; arsip terkini

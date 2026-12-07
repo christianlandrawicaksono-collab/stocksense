@@ -10,6 +10,7 @@ import { EASE_PREMIUM, SpotlightSurface } from "./newsMotion";
 interface MarketQaAccordionProps {
   items: MarketQaItem[];
   watchlistSet: ReadonlySet<string>;
+  sectionNumber?: string;
   onOpenStoryPreview: (story: LiveMarketNewsItem) => void;
   onSelectStockFromNews: (
     ticker: string,
@@ -27,6 +28,7 @@ interface MarketQaAccordionProps {
 export const MarketQaAccordion: React.FC<MarketQaAccordionProps> = ({
   items,
   watchlistSet,
+  sectionNumber = "03 /",
   onOpenStoryPreview,
   onSelectStockFromNews,
 }) => {
@@ -44,7 +46,7 @@ export const MarketQaAccordion: React.FC<MarketQaAccordionProps> = ({
         {/* Kolom Kiri: Indeks & Tajuk Editorial */}
         <div className="lg:col-span-4 space-y-2.5">
           <div className="flex items-center gap-2 font-mono text-[11px] font-bold tracking-[0.12em] text-[#1E7B85] uppercase">
-            <span>03 /</span>
+            <span>{sectionNumber}</span>
             <span className="text-[#676E7E] font-semibold">Konteks Pasar</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#1D1F23] leading-snug">
