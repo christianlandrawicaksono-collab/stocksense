@@ -96,31 +96,30 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
 
   return (
     <div
-      className={`absolute top-12 right-3 bottom-3 z-40 w-[330px] max-w-[calc(100%-24px)] rounded-[4px] border flex flex-col overflow-hidden shadow-2xl ${
-        isWarm
-          ? "bg-[#FBFBFA] border-[#D5D2C9] text-[#1D1F23]"
-          : "bg-[#0D1118] border-[#253145] text-slate-100"
-      }`}
+      data-canvas-scrollable="true"
+      onPointerDown={(e) => e.stopPropagation()}
+      className={`absolute top-3 right-3 bottom-3 z-40 w-[330px] max-w-[calc(100%-24px)] rounded-[8px] border flex flex-col overflow-hidden shadow-2xl ${isWarm
+        ? "bg-[#FBFBFA] border-[#D5D2C9] text-[#1D1F23]"
+        : "bg-[#0D1118] border-[#253145] text-slate-100"
+        }`}
     >
       {/* Header */}
       <div
-        className={`px-3 py-2 border-b flex items-center justify-between gap-2 ${
-          isWarm ? "bg-[#F3F1EA] border-[#DFDAD0]" : "bg-[#0A0E15] border-[#1B2230]"
-        }`}
+        className={`px-3 py-2 border-b flex items-center justify-between gap-2 ${isWarm ? "bg-[#F3F1EA] border-[#DFDAD0]" : "bg-[#0A0E15] border-[#1B2230]"
+          }`}
       >
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setTab("stock")}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] text-[11px] font-medium transition ${
-              tab === "stock"
-                ? isWarm
-                  ? "bg-[#1D1F23] text-white"
-                  : "bg-[#161E2B] text-[#2DD4BF] border border-[#2A3446]"
-                : isWarm
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] text-[11px] font-medium transition ${tab === "stock"
+              ? isWarm
+                ? "bg-[#1D1F23] text-white"
+                : "bg-[#161E2B] text-[#2DD4BF] border border-[#2A3446]"
+              : isWarm
                 ? "text-[#5A6068] hover:text-[#1D1F23]"
                 : "text-slate-400 hover:text-slate-200"
-            }`}
+              }`}
           >
             <TrendingUp className="w-3 h-3" />
             <span>Chart Saham</span>
@@ -128,15 +127,14 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
           <button
             type="button"
             onClick={() => setTab("news")}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] text-[11px] font-medium transition ${
-              tab === "news"
-                ? isWarm
-                  ? "bg-[#1D1F23] text-white"
-                  : "bg-[#161E2B] text-[#2DD4BF] border border-[#2A3446]"
-                : isWarm
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] text-[11px] font-medium transition ${tab === "news"
+              ? isWarm
+                ? "bg-[#1D1F23] text-white"
+                : "bg-[#161E2B] text-[#2DD4BF] border border-[#2A3446]"
+              : isWarm
                 ? "text-[#5A6068] hover:text-[#1D1F23]"
                 : "text-slate-400 hover:text-slate-200"
-            }`}
+              }`}
           >
             <Newspaper className="w-3 h-3" />
             <span>Berita ({liveNewsItems.length})</span>
@@ -147,11 +145,10 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Tutup panel tambah kartu"
-          className={`p-1 rounded-[2px] transition ${
-            isWarm
-              ? "text-[#5A6068] hover:bg-[#E5E2D9] hover:text-[#1D1F23]"
-              : "text-slate-400 hover:bg-[#161E2B] hover:text-white"
-          }`}
+          className={`p-1 rounded-[2px] transition ${isWarm
+            ? "text-[#5A6068] hover:bg-[#E5E2D9] hover:text-[#1D1F23]"
+            : "text-slate-400 hover:bg-[#161E2B] hover:text-white"
+            }`}
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -159,9 +156,8 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
 
       {/* Search */}
       <div
-        className={`p-2 border-b ${
-          isWarm ? "border-[#E6E3DA]" : "border-[#1B2230]"
-        }`}
+        className={`p-2 border-b ${isWarm ? "border-[#E6E3DA]" : "border-[#1B2230]"
+          }`}
       >
         <div className="relative">
           <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 opacity-50" />
@@ -174,11 +170,10 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
                 ? "Cari kode 4 huruf BEI (mis. BBCA, BBRI)..."
                 : "Cari judul berita atau ticker..."
             }
-            className={`w-full pl-8 pr-2.5 py-1.5 rounded-[3px] border text-xs focus:outline-none ${
-              isWarm
-                ? "bg-[#F4F3EE] border-[#D5D2C9] text-[#1D1F23] focus:border-[#1E7B85]"
-                : "bg-[#080B11] border-[#1F293B] text-slate-100 focus:border-[#2DD4BF]/60"
-            }`}
+            className={`w-full pl-8 pr-2.5 py-1.5 rounded-[3px] border text-xs focus:outline-none ${isWarm
+              ? "bg-[#F4F3EE] border-[#D5D2C9] text-[#1D1F23] focus:border-[#1E7B85]"
+              : "bg-[#080B11] border-[#1F293B] text-slate-100 focus:border-[#2DD4BF]/60"
+              }`}
           />
         </div>
       </div>
@@ -197,9 +192,8 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
                     sector: "Saham BEI",
                   })
                 }
-                className={`w-full px-3 py-2.5 flex items-center justify-between text-left text-xs transition ${
-                  isWarm ? "hover:bg-[#F3F1EA]" : "hover:bg-[#141B27]"
-                }`}
+                className={`w-full px-3 py-2.5 flex items-center justify-between text-left text-xs transition ${isWarm ? "hover:bg-[#F3F1EA]" : "hover:bg-[#141B27]"
+                  }`}
               >
                 <div>
                   <span className="font-mono font-bold text-[#2DD4BF]">
@@ -222,9 +216,8 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
                   onClick={() =>
                     onAddStock({ ticker: s.ticker, name: s.name, sector: s.sector })
                   }
-                  className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs transition disabled:opacity-45 ${
-                    isWarm ? "hover:bg-[#F3F1EA]" : "hover:bg-[#141B27]"
-                  }`}
+                  className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs transition disabled:opacity-45 ${isWarm ? "hover:bg-[#F3F1EA]" : "hover:bg-[#141B27]"
+                    }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -240,17 +233,16 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
                       {s.price > 0 ? formatRupiah(s.price) : "-"}
                     </div>
                     <div
-                      className={`text-[10px] ${
-                        pinned
-                          ? "opacity-60"
-                          : s.changePct >= 0
+                      className={`text-[10px] ${pinned
+                        ? "opacity-60"
+                        : s.changePct >= 0
                           ? isWarm
                             ? "text-[#0D6343]"
                             : "text-[#22C55E]"
                           : isWarm
-                          ? "text-[#990F3D]"
-                          : "text-[#EF4444]"
-                      }`}
+                            ? "text-[#990F3D]"
+                            : "text-[#EF4444]"
+                        }`}
                     >
                       {pinned ? "Sudah di papan" : formatPersen(s.changePct, 1, true)}
                     </div>
@@ -272,9 +264,8 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
                 type="button"
                 disabled={pinned}
                 onClick={() => onAddNews(story)}
-                className={`w-full px-3 py-2.5 text-left space-y-1 transition disabled:opacity-45 ${
-                  isWarm ? "hover:bg-[#F3F1EA]" : "hover:bg-[#141B27]"
-                }`}
+                className={`w-full px-3 py-2.5 text-left space-y-1 transition disabled:opacity-45 ${isWarm ? "hover:bg-[#F3F1EA]" : "hover:bg-[#141B27]"
+                  }`}
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                   <span className={isWarm ? "text-[#990F3D] font-semibold" : "text-[#F87171] font-semibold"}>

@@ -102,7 +102,7 @@ describe("research-canvas geometry & catenary physics", () => {
 describe("research-canvas board mutations & untrusted JSON sanitization", () => {
   it("builds a complete starter board with zone, news, stocks, note, and catenary edges", () => {
     const starter = createStarterInvestigationBoard([SAMPLE_NEWS]);
-    expect(starter.theme).toBe("obsidian");
+    expect(starter.theme).toBe("warm");
     expect(starter.nodes.some((n) => n.type === "zone")).toBe(true);
     expect(starter.nodes.some((n) => n.type === "news")).toBe(true);
     expect(starter.nodes.filter((n) => n.type === "stock").length).toBeGreaterThanOrEqual(2);
