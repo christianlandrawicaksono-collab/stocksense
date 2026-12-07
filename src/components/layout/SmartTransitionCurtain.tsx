@@ -51,10 +51,16 @@ export const SmartTransitionCurtain: React.FC = () => {
 
   if (hasWelcomeParam) return null;
 
-  const isTerminalTarget = snapshot.targetMode === "terminal";
+  const isDarkTarget =
+    snapshot.targetMode === "terminal" || snapshot.targetMode === "canvas";
+  const isCanvasTarget = snapshot.targetMode === "canvas";
   const isInitial = snapshot.source === "initial";
 
-  const headline = isTerminalTarget
+  const headline = isCanvasTarget
+    ? isInitial
+      ? "Menyiapkan Canvas Riset"
+      : "Membuka Canvas Investigasi"
+    : snapshot.targetMode === "terminal"
     ? isInitial
       ? "Menyiapkan Workstation BEI"
       : "Membuka Terminal Riset"
@@ -62,7 +68,9 @@ export const SmartTransitionCurtain: React.FC = () => {
     ? "Menyiapkan Ruang Redaksi"
     : "Membuka Edisi Berita";
 
-  const subline = isTerminalTarget
+  const subline = isCanvasTarget
+    ? "Memuat meja investigasi 2.5D, mini-chart BEI & tali penghubung..."
+    : snapshot.targetMode === "terminal"
     ? "Memuat kanvas grafik, watchlist & komponen analitik pasar..."
     : "Memuat kurasi berita pasar modal & 3D Global Market Pulse...";
 
@@ -80,7 +88,7 @@ export const SmartTransitionCurtain: React.FC = () => {
             exit={{ opacity: 0, scaleX: 1 }}
             transition={{ duration: 0.18, ease: "easeOut" }}
             className={`fixed top-0 left-0 right-0 h-[2px] z-[95] origin-left pointer-events-none ${
-              isTerminalTarget ? "bg-[#2DD4BF]" : "bg-[#1E7B85]"
+              isDarkTarget ? "bg-[#2DD4BF]" : "bg-[#1E7B85]"
             }`}
           />
         )}
@@ -104,7 +112,7 @@ export const SmartTransitionCurtain: React.FC = () => {
               ease: EASE_CURTAIN,
             }}
             className={`fixed inset-0 z-[95] flex flex-col items-center justify-center px-6 cursor-pointer select-none ${
-              isTerminalTarget
+              isDarkTarget
                 ? "bg-[#080A0F]/[0.96] text-slate-100"
                 : "bg-[#FBFBFA]/[0.97] text-[#1A1C1E]"
             }`}
@@ -112,7 +120,7 @@ export const SmartTransitionCurtain: React.FC = () => {
             <div className="flex flex-col items-center text-center max-w-sm space-y-4">
               <div className="flex items-center space-x-2.5">
                 <StocksSenseLogo
-                  theme={isTerminalTarget ? "dark" : "light"}
+                  theme={isDarkTarget ? "dark" : "light"}
                   size={36}
                   withPlate
                 />
@@ -124,14 +132,14 @@ export const SmartTransitionCurtain: React.FC = () => {
               <div className="space-y-1">
                 <p
                   className={`text-sm font-semibold tracking-tight ${
-                    isTerminalTarget ? "text-slate-100 font-mono" : "text-[#1A1C1E] font-serif text-base"
+                    isDarkTarget ? "text-slate-100 font-mono" : "text-[#1A1C1E] font-serif text-base"
                   }`}
                 >
                   {headline}
                 </p>
                 <p
                   className={`text-xs ${
-                    isTerminalTarget ? "text-slate-400" : "text-[#5A6068]"
+                    isDarkTarget ? "text-slate-400" : "text-[#5A6068]"
                   }`}
                 >
                   {subline}
@@ -142,13 +150,13 @@ export const SmartTransitionCurtain: React.FC = () => {
               <div
                 aria-hidden="true"
                 className={`w-48 h-[2px] overflow-hidden rounded-full ${
-                  isTerminalTarget ? "bg-[#1B2230]" : "bg-[#E3DFD5]"
+                  isDarkTarget ? "bg-[#1B2230]" : "bg-[#E3DFD5]"
                 }`}
               >
                 {shouldReduceMotion ? (
                   <div
                     className={`h-full w-2/3 ${
-                      isTerminalTarget ? "bg-[#2DD4BF]" : "bg-[#1E7B85]"
+                      isDarkTarget ? "bg-[#2DD4BF]" : "bg-[#1E7B85]"
                     }`}
                   />
                 ) : (
@@ -161,7 +169,7 @@ export const SmartTransitionCurtain: React.FC = () => {
                       ease: "easeInOut",
                     }}
                     className={`h-full w-1/2 rounded-full ${
-                      isTerminalTarget ? "bg-[#2DD4BF]" : "bg-[#1E7B85]"
+                      isDarkTarget ? "bg-[#2DD4BF]" : "bg-[#1E7B85]"
                     }`}
                   />
                 )}
@@ -169,7 +177,7 @@ export const SmartTransitionCurtain: React.FC = () => {
 
               <span
                 className={`text-[10.5px] font-mono ${
-                  isTerminalTarget ? "text-slate-600" : "text-[#8A8F98]"
+                  isDarkTarget ? "text-slate-600" : "text-[#8A8F98]"
                 }`}
               >
                 Ketuk di mana saja untuk lewati

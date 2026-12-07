@@ -5,7 +5,7 @@
  * - Slow transitions (>= 200ms) menahan curtain minimal 450ms supaya keluar halus tanpa kedipan 15ms.
  */
 
-export type LoadingGateTarget = "terminal" | "berita";
+export type LoadingGateTarget = "terminal" | "berita" | "canvas";
 export type LoadingGateSource = "initial" | "switch";
 export type LoadingGatePhase = "idle" | "arming" | "visible";
 

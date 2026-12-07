@@ -49,7 +49,15 @@ import {
   Compass,
   PieChart,
   PanelRight,
+  Pin,
 } from "lucide-react";
+import {
+  getCanvasServerSnapshot,
+  parseCanvasWorkspaceJson,
+  pinStockToActiveCanvasBoard,
+  readCanvasStorageSnapshot,
+  subscribeCanvasStorage,
+} from "@/lib/research-canvas";
 import { buildStockResearchMarkdown } from "@/lib/research-export";
 import {
   computeValuationGaugePosition,
@@ -872,6 +880,35 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
     }
   };
 
+  const canvasStorageRaw = useSyncExternalStore(
+    subscribeCanvasStorage,
+    readCanvasStorageSnapshot,
+    getCanvasServerSnapshot
+  );
+
+  const isPinnedInCanvas = useMemo(() => {
+    const ws = parseCanvasWorkspaceJson(canvasStorageRaw);
+    if (!ws || ws.boards.length === 0) return false;
+    const active = ws.boards.find((b) => b.id === ws.activeBoardId) ?? ws.boards[0];
+    return active.nodes.some((n) => n.type === "stock" && n.ticker === stock.ticker);
+  }, [canvasStorageRaw, stock.ticker]);
+
+  const [pinnedCanvasTicker, setPinnedCanvasTicker] = useState<string | null>(null);
+  const showPinnedCanvasState = isPinnedInCanvas || pinnedCanvasTicker === stock.ticker;
+
+  const handlePinStockToCanvas = useCallback(() => {
+    const targetTicker = stock.ticker;
+    pinStockToActiveCanvasBoard({
+      ticker: targetTicker,
+      name: stock.name,
+      sector: stock.sector,
+    });
+    setPinnedCanvasTicker(targetTicker);
+    setTimeout(() => {
+      setPinnedCanvasTicker((cur) => (cur === targetTicker ? null : cur));
+    }, 2000);
+  }, [stock.name, stock.sector, stock.ticker]);
+
   // Handle Money Inputs with Thousand Separator
   const handleDcaChange = (valStr: string) => {
     const num = parseFormattedNumber(valStr);
@@ -1318,6 +1355,32 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                     )}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={handlePinStockToCanvas}
+                  className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
+                    showPinnedCanvasState
+                      ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
+                      : "bg-[#111622] hover:bg-[#171E2C] border-[#1B2230] text-slate-300 hover:text-[#2DD4BF] hover:border-[#2DD4BF]/40"
+                  }`}
+                  title={
+                    showPinnedCanvasState
+                      ? `${selectedTicker} sudah disematkan di papan Canvas aktif`
+                      : `Sematkan mini-chart ${selectedTicker} ke papan investigasi Canvas`
+                  }
+                >
+                  {showPinnedCanvasState ? (
+                    <>
+                      <Check className="w-3 h-3" />
+                      <span>Di Canvas</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pin className="w-3 h-3 text-[#E11D48]" />
+                      <span>+ Pin ke Canvas</span>
+                    </>
+                  )}
+                </button>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">

@@ -10,10 +10,12 @@ import {
   Bookmark,
   Check,
   Copy,
+  Pin,
   Sparkles,
   Star,
   X,
 } from "lucide-react";
+import { pinNewsToActiveCanvasBoard } from "@/lib/research-canvas";
 import type { LiveMarketNewsItem } from "@/types/market";
 import { formatNewsCategoryLabel, formatNewsTimestamp } from "@/lib/format";
 import { isNewsFromToday } from "@/lib/news-brief";
@@ -86,6 +88,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   const shouldReduceMotion = useReducedMotion();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   // Kunci scroll latar belakang & tangkap pintasan keyboard Escape / Panah Kiri-Kanan
@@ -119,6 +122,15 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [story, storyIndex, totalStories, onClose, onNavigateStory]);
+
+  const handlePinToCanvas = () => {
+    if (!story) return;
+    pinNewsToActiveCanvasBoard(story);
+    setPinnedId(story.id);
+    window.setTimeout(() => {
+      setPinnedId((prev) => (prev === story.id ? null : prev));
+    }, 2000);
+  };
 
   const handleCopyLink = async () => {
     if (!story || typeof navigator === "undefined" || !navigator.clipboard) return;
@@ -416,6 +428,30 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                   <span className="hidden sm:inline">{isBookmarked ? "Tersimpan" : "Simpan"}</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={handlePinToCanvas}
+                title="Sematkan berita ini ke papan investigasi Canvas"
+                aria-label="Pin ke Canvas"
+                className={`h-[38px] px-3 inline-flex items-center justify-center gap-1.5 border text-xs font-medium transition ${
+                  pinnedId === story.id
+                    ? "bg-[#2EB886]/15 border-[#2EB886] text-[#0D6343]"
+                    : "bg-[#FBFBFA] hover:bg-[#E5E5DC] text-[#676E7E] hover:text-[#1D1F23] border-[#D5D7DC]"
+                }`}
+              >
+                {pinnedId === story.id ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#0D6343]" aria-hidden="true" />
+                    <span className="hidden sm:inline">Di Canvas</span>
+                  </>
+                ) : (
+                  <>
+                    <Pin className="w-3.5 h-3.5 text-[#E11D48]" aria-hidden="true" />
+                    <span className="hidden sm:inline">Pin Canvas</span>
+                  </>
+                )}
+              </button>
 
               <button
                 type="button"

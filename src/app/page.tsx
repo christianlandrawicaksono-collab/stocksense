@@ -162,6 +162,18 @@ const GeminiAiModal = dynamic(
   () => import("@/components/ai/GeminiAiModal").then((m) => m.GeminiAiModal),
   { ssr: false }
 );
+const ResearchCanvasWorkspace = withChunkReadySignal(
+  "canvas",
+  () =>
+    import("@/components/canvas/ResearchCanvasWorkspace").then(
+      (m) => m.ResearchCanvasWorkspace
+    ),
+  () => (
+    <div className="w-full h-[calc(100vh-56px)] min-h-[600px] flex items-center justify-center bg-[#090C12] text-slate-400 text-xs font-mono">
+      Menyiapkan Canvas Investigasi...
+    </div>
+  )
+);
 import { ArrowUp, Search } from "lucide-react";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useGlobalMarkets } from "@/hooks/useGlobalMarkets";
@@ -218,7 +230,11 @@ function HomeContent() {
   const rawSaham = searchParams.get("saham");
   const rawView = searchParams.get("view");
   const currentMode: AppMode =
-    rawMode === "terminal" || (!rawMode && !!rawSaham) ? "terminal" : "berita";
+    rawMode === "canvas"
+      ? "canvas"
+      : rawMode === "terminal" || (!rawMode && !!rawSaham)
+      ? "terminal"
+      : "berita";
   const preferBeiOverviewTab = rawView === "pasar";
   const selectedTicker = rawSaham || "BBCA";
 
@@ -384,7 +400,7 @@ function HomeContent() {
     const activeEntryMeta = watchlistNotes[selectedTicker];
 
     return {
-      mode: currentMode,
+      mode: currentMode === "terminal" ? "terminal" : "berita",
       provider,
       customWatchlist,
       stock:
@@ -489,7 +505,13 @@ function HomeContent() {
     if (mode !== currentMode) {
       beginModeChunkLoading(mode, "switch");
     }
-    if (mode === "terminal") {
+    if (mode === "canvas") {
+      setIsAiModalOpen(false);
+      updateUrlParams({
+        mode: "canvas",
+        view: null,
+      });
+    } else if (mode === "terminal") {
       updateUrlParams({
         mode: "terminal",
         saham: selectedTicker,
@@ -772,41 +794,45 @@ function HomeContent() {
           : "bg-[#080A0F] text-slate-100"
       } ${isAiModalOpen ? "xl:pr-[440px]" : ""}`}
     >
-      {/* 1. Strip status data tipis (FT Warm Ivory di Berita, Dark Obsidian di Terminal) */}
-      <div
-        className={`relative z-10 px-4 py-1 text-center text-xs font-sans border-b select-none transition-colors ${
-          isLight
-            ? "bg-[#F4F2EC] border-[#E3DFD5] text-[#5A6068]"
-            : "bg-[#070A12] border-white/[0.06] text-slate-400"
-        }`}
-      >
-        {provider === "yahoo" ? (
-          <div className="flex items-center justify-center space-x-2">
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                isLight ? "bg-[#0D6343]" : "bg-[#22C55E]"
-              }`}
-            ></span>
-            <span className="truncate">
-              Live Yahoo Finance &bull; Market Research BEI &amp; 3D Global Pulse
-            </span>
-          </div>
-        ) : (
-          <span>Mode data ilustrasi (bukan harga pasar)</span>
-        )}
-      </div>
+      {/* 1. Strip status data tipis (disembunyikan di Mode Canvas agar meja riset full-height) */}
+      {currentMode !== "canvas" && (
+        <div
+          className={`relative z-10 px-4 py-1 text-center text-xs font-sans border-b select-none transition-colors ${
+            isLight
+              ? "bg-[#F4F2EC] border-[#E3DFD5] text-[#5A6068]"
+              : "bg-[#070A12] border-white/[0.06] text-slate-400"
+          }`}
+        >
+          {provider === "yahoo" ? (
+            <div className="flex items-center justify-center space-x-2">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  isLight ? "bg-[#0D6343]" : "bg-[#22C55E]"
+                }`}
+              ></span>
+              <span className="truncate">
+                Live Yahoo Finance &bull; Market Research BEI &amp; 3D Global Pulse
+              </span>
+            </div>
+          ) : (
+            <span>Mode data ilustrasi (bukan harga pasar)</span>
+          )}
+        </div>
+      )}
 
-      {/* 2. Orbital Velocity Telemetry Ribbon (Light FT di Berita, Dark Obsidian di Terminal) */}
-      <div className="relative z-10">
-        <MarketTicker
-          provider={provider}
-          tickers={macroTickers}
-          isMacroFallback={isMacroFallback}
-          isLoading={isLoading}
-          theme={isLight ? "light" : "dark"}
-          onSelectSymbol={handleSelectTickerSymbol}
-        />
-      </div>
+      {/* 2. Orbital Velocity Telemetry Ribbon (disembunyikan di Mode Canvas agar ruang kerja lapang) */}
+      {currentMode !== "canvas" && (
+        <div className="relative z-10">
+          <MarketTicker
+            provider={provider}
+            tickers={macroTickers}
+            isMacroFallback={isMacroFallback}
+            isLoading={isLoading}
+            theme={isLight ? "light" : "dark"}
+            onSelectSymbol={handleSelectTickerSymbol}
+          />
+        </div>
+      )}
 
       {/* 3. Header navigasi permanen dengan toggle Berita/Terminal */}
       <Navbar
@@ -833,7 +859,14 @@ function HomeContent() {
             : "w-full"
         }`}
       >
-        {currentMode === "terminal" ? (
+        {currentMode === "canvas" ? (
+          <ResearchCanvasWorkspace
+            provider={provider}
+            quotes={quotes}
+            liveNewsItems={liveNews.items}
+            onOpenTickerInTerminal={handleSelectTicker}
+          />
+        ) : currentMode === "terminal" ? (
           /* TAMPILAN UNIFIED WORKSTATION TERMINAL (3D GLOBE + IKHTISAR + RISET SAHAM) */
           <MotionConfig reducedMotion="user">
             <TerminalAmbientBackdrop
@@ -1161,48 +1194,50 @@ function HomeContent() {
         )}
       </main>
 
-      {/* 5. Footer Bersih yang Menyesuaikan Tema */}
-      <footer
-        className={`relative z-10 border-t py-4 text-xs font-sans transition-colors ${
-          isLight
-            ? "border-[#E5E5DC] bg-[#F3F3ED] text-[#6A7078]"
-            : "border-white/[0.07] bg-[#080A0F] text-slate-400 pb-14"
-        }`}
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1">
-            <span className={`font-mono font-semibold ${isLight ? "text-[#1A1C1E]" : "text-slate-200"}`}>
-              StocksSense
-            </span>
-            <span>|</span>
-            <span>Riset pasar modal dan simulasi emiten saham</span>
-            <span className="hidden sm:inline">&bull;</span>
-            <span>
-              Built by{" "}
-              <a
-                href="https://github.com/christianlandrawicaksono-collab"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`font-medium underline underline-offset-4 transition-colors ${
-                  isLight
-                    ? "text-[#1D1F23] decoration-[#C9C3B7] hover:text-[#0D7680] hover:decoration-[#0D7680]"
-                    : "text-slate-200 decoration-white/20 hover:text-[#2DD4BF] hover:decoration-[#2DD4BF]"
-                }`}
-              >
-                Christian Landra W
-              </a>
-            </span>
-          </div>
+      {/* 5. Footer Bersih yang Menyesuaikan Tema (disembunyikan di Mode Canvas agar full-viewport) */}
+      {currentMode !== "canvas" && (
+        <footer
+          className={`relative z-10 border-t py-4 text-xs font-sans transition-colors ${
+            isLight
+              ? "border-[#E5E5DC] bg-[#F3F3ED] text-[#6A7078]"
+              : "border-white/[0.07] bg-[#080A0F] text-slate-400 pb-14"
+          }`}
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1">
+              <span className={`font-mono font-semibold ${isLight ? "text-[#1A1C1E]" : "text-slate-200"}`}>
+                StocksSense
+              </span>
+              <span>|</span>
+              <span>Riset pasar modal dan simulasi emiten saham</span>
+              <span className="hidden sm:inline">&bull;</span>
+              <span>
+                Built by{" "}
+                <a
+                  href="https://github.com/christianlandrawicaksono-collab"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`font-medium underline underline-offset-4 transition-colors ${
+                    isLight
+                      ? "text-[#1D1F23] decoration-[#C9C3B7] hover:text-[#0D7680] hover:decoration-[#0D7680]"
+                      : "text-slate-200 decoration-white/20 hover:text-[#2DD4BF] hover:decoration-[#2DD4BF]"
+                  }`}
+                >
+                  Christian Landra W
+                </a>
+              </span>
+            </div>
 
-          <div className="text-center sm:text-right">
-            <span>
-              {provider === "yahoo"
-                ? "Harga & riwayat: Yahoo Finance (~10 menit tertunda); simulasi DCA & rasio profil memakai data acuan."
-                : "Data ilustrasi untuk riset antarmuka dan simulasi strategi kuartalan."}
-            </span>
+            <div className="text-center sm:text-right">
+              <span>
+                {provider === "yahoo"
+                  ? "Harga & riwayat: Yahoo Finance (~10 menit tertunda); simulasi DCA & rasio profil memakai data acuan."
+                  : "Data ilustrasi untuk riset antarmuka dan simulasi strategi kuartalan."}
+              </span>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
 
       {/* 6. Side Panel Konsultasi AI Gemini */}
       {isAiModalOpen && (

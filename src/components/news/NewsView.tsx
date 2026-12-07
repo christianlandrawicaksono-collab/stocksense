@@ -57,7 +57,10 @@ import {
   Eye,
   Film,
   Image as ImageIcon,
+  Pin,
+  Check,
 } from "lucide-react";
+import { pinNewsToActiveCanvasBoard } from "@/lib/research-canvas";
 import {
   CountUpNumber,
   EASE_PREMIUM,
@@ -296,7 +299,15 @@ const EditorialCardActions: React.FC<EditorialCardActionsProps> = ({
   onDark = false,
   compact = false,
 }) => {
+  const [pinned, setPinned] = useState(false);
   const maxTickers = compact ? 3 : 4;
+
+  const handlePinStory = () => {
+    pinNewsToActiveCanvasBoard(story);
+    setPinned(true);
+    window.setTimeout(() => setPinned(false), 1800);
+  };
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
       <div className="flex flex-wrap items-center gap-1.5 font-mono tnum">
@@ -356,6 +367,29 @@ const EditorialCardActions: React.FC<EditorialCardActionsProps> = ({
             <span className="hidden sm:inline">{isBookmarked ? "Tersimpan" : "Simpan"}</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={handlePinStory}
+          title="Sematkan kliping berita ke papan investigasi Canvas"
+          aria-label="Pin ke Canvas"
+          className={`inline-flex items-center space-x-1 font-medium transition ${
+            pinned
+              ? onDark
+                ? "text-[#5EEAD4]"
+                : "text-[#0D6343] font-semibold"
+              : onDark
+              ? "text-white/75 hover:text-white"
+              : "text-[#676E7E] hover:text-[#E11D48]"
+          }`}
+        >
+          {pinned ? (
+            <Check className="w-3 h-3" aria-hidden="true" />
+          ) : (
+            <Pin className="w-3 h-3" aria-hidden="true" />
+          )}
+          <span className="hidden sm:inline">{pinned ? "Di Canvas" : "Canvas"}</span>
+        </button>
 
         <button
           type="button"
