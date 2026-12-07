@@ -256,13 +256,13 @@ export function findNextPlacement(
   return { x: baseX + nonZone.length * 28, y: baseY + nonZone.length * 24 };
 }
 
-export function createEmptyBoard(title: string = "Papan Riset Baru", theme: CanvasTheme = "obsidian"): CanvasBoard {
+export function createEmptyBoard(title: string = "Papan Riset Baru", theme: CanvasTheme = "warm"): CanvasBoard {
   return {
     id: generateCanvasId("board"),
     version: 1,
     title: title.trim() || "Papan Riset Baru",
     theme,
-    viewport: { x: 40, y: 40, zoom: 0.95 },
+    viewport: { x: 88, y: 36, zoom: 0.95 },
     nodes: [],
     edges: [],
     updatedAt: new Date().toISOString(),
@@ -389,8 +389,8 @@ export function createStarterInvestigationBoard(
     id: "board_starter_bei",
     version: 1,
     title: "Investigasi Perbankan BEI",
-    theme: "obsidian",
-    viewport: { x: 36, y: 24, zoom: 0.92 },
+    theme: "warm",
+    viewport: { x: 88, y: 28, zoom: 0.92 },
     nodes,
     edges,
     updatedAt: new Date().toISOString(),
@@ -435,9 +435,9 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
       r.sentiment === "BULLISH" || r.sentiment === "BEARISH" ? r.sentiment : "NEUTRAL";
     const tickers = Array.isArray(r.tickers)
       ? r.tickers
-          .filter((t): t is string => typeof t === "string" && /^[A-Z]{2,5}$/.test(t.trim().toUpperCase()))
-          .map((t) => t.trim().toUpperCase())
-          .slice(0, 6)
+        .filter((t): t is string => typeof t === "string" && /^[A-Z]{2,5}$/.test(t.trim().toUpperCase()))
+        .map((t) => t.trim().toUpperCase())
+        .slice(0, 6)
       : [];
     return {
       id,
@@ -518,7 +518,7 @@ export function sanitizeCanvasBoard(raw: unknown): CanvasBoard | null {
   const r = raw as Record<string, unknown>;
   const id = readCleanStr(r.id, 80) || generateCanvasId("board");
   const title = readCleanStr(r.title, 80, "Papan Riset").trim() || "Papan Riset";
-  const theme: CanvasTheme = r.theme === "warm" ? "warm" : "obsidian";
+  const theme: CanvasTheme = r.theme === "obsidian" ? "obsidian" : "warm";
 
   const rawVp = (r.viewport && typeof r.viewport === "object"
     ? (r.viewport as Record<string, unknown>)

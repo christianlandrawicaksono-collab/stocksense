@@ -32,6 +32,12 @@ import {
   completeModeChunkLoading,
   type LoadingGateTarget,
 } from "@/lib/loading-gate";
+import {
+  getCanvasServerSnapshot,
+  parseCanvasWorkspaceJson,
+  readCanvasStorageSnapshot,
+  subscribeCanvasStorage,
+} from "@/lib/research-canvas";
 
 function ChunkLoadingBeacon({
   mode,
@@ -169,7 +175,7 @@ const ResearchCanvasWorkspace = withChunkReadySignal(
       (m) => m.ResearchCanvasWorkspace
     ),
   () => (
-    <div className="w-full h-[calc(100vh-56px)] min-h-[600px] flex items-center justify-center bg-[#090C12] text-slate-400 text-xs font-mono">
+    <div className="w-full h-[calc(100vh-56px)] min-h-[600px] flex items-center justify-center bg-[#F2EFE7] text-[#5C564C] text-xs font-mono">
       Menyiapkan Canvas Investigasi...
     </div>
   )
@@ -666,7 +672,20 @@ function HomeContent() {
     });
   };
 
-  const isLight = currentMode === "berita";
+  const canvasStorageRaw = useSyncExternalStore(
+    subscribeCanvasStorage,
+    readCanvasStorageSnapshot,
+    getCanvasServerSnapshot
+  );
+  const isCanvasWarm = useMemo(() => {
+    const ws = parseCanvasWorkspaceJson(canvasStorageRaw);
+    if (!ws || ws.boards.length === 0) return true;
+    const active = ws.boards.find((b) => b.id === ws.activeBoardId) ?? ws.boards[0];
+    return active.theme === "warm";
+  }, [canvasStorageRaw]);
+
+  const isLight =
+    currentMode === "berita" || (currentMode === "canvas" && isCanvasWarm);
 
   const watchlistBuySummary = useMemo(() => {
     const curatedPrices = new Map(STOCKS_DATA.map((s) => [s.ticker, s.currentPrice]));
