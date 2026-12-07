@@ -10,6 +10,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
+  "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com",
   "connect-src 'self' https://avatars.githubusercontent.com https://lh3.googleusercontent.com",
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
