@@ -308,7 +308,7 @@ const ZONE_TONE_STYLES: Record<
   },
 };
 
-export const CanvasNodeCard: React.FC<CanvasNodeCardProps> = ({
+const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
   node,
   boardTheme,
   provider,
@@ -801,3 +801,5 @@ export const CanvasNodeCard: React.FC<CanvasNodeCardProps> = ({
     </div>
   );
 };
+
+export const CanvasNodeCard = React.memo(CanvasNodeCardInner);

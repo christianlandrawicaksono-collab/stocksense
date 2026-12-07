@@ -41,17 +41,58 @@ export async function POST(request: NextRequest) {
       customApiKey?: string;
     };
 
-    const rawItems = Array.isArray(body.items) ? body.items.slice(0, 12) : [];
-    const items = rawItems.length > 0 ? rawItems : await getLiveMarketNewsServer();
-    const macroTickers = Array.isArray(body.macroTickers) ? body.macroTickers : [];
+    const customApiKey = typeof body.customApiKey === "string" ? body.customApiKey.trim() : "";
+    const serverApiKey = process.env.GEMINI_API_KEY?.trim() || "";
+
+    // Saat menggunakan GEMINI_API_KEY server + shared cache, selalu ambil feed berita
+    // server-authoritative agar client tidak bisa melakukan prompt injection / cache poisoning.
+    const sanitizeClientItems = (raw: unknown): LiveMarketNewsItem[] => {
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .filter((x): x is LiveMarketNewsItem => Boolean(x && typeof x === "object"))
+        .slice(0, 12)
+        .map((item) => ({
+          ...item,
+          title: typeof item.title === "string" ? item.title.replace(/[\r\n]+/g, " ").slice(0, 200) : "",
+          publisher:
+            typeof item.publisher === "string"
+              ? item.publisher.replace(/[\r\n]+/g, " ").slice(0, 60)
+              : "Berita Pasar",
+          sentiment: (
+            item.sentiment === "BULLISH" || item.sentiment === "BEARISH"
+              ? item.sentiment
+              : "NEUTRAL"
+          ) as LiveMarketNewsItem["sentiment"],
+          tickers: Array.isArray(item.tickers)
+            ? item.tickers
+                .filter((t): t is string => typeof t === "string" && /^[A-Z]{2,5}$/.test(t))
+                .slice(0, 6)
+            : [],
+        }))
+        .filter((item) => item.title.length > 0);
+    };
+
+    const rawClientItems = customApiKey ? sanitizeClientItems(body.items) : [];
+    const items = rawClientItems.length > 0 ? rawClientItems : await getLiveMarketNewsServer();
+
+    const macroTickers: MarketTickerItem[] = Array.isArray(body.macroTickers)
+      ? body.macroTickers
+          .filter((m): m is MarketTickerItem => Boolean(m && typeof m === "object"))
+          .slice(0, 6)
+          .map((m) => ({
+            symbol: typeof m.symbol === "string" ? m.symbol.replace(/[\r\n]+/g, " ").slice(0, 24) : "",
+            name: typeof m.name === "string" ? m.name.replace(/[\r\n]+/g, " ").slice(0, 40) : "",
+            value: typeof m.value === "string" ? m.value.replace(/[\r\n]+/g, " ").slice(0, 32) : "",
+            change: typeof m.change === "number" && Number.isFinite(m.change) ? m.change : 0,
+            isPositive: Boolean(m.isPositive),
+          }))
+          .filter((m) => m.symbol.length > 0 && m.value.length > 0)
+      : [];
 
     const baseBrief = buildLiveMarketBrief(items, macroTickers);
     if (items.length === 0) {
       return NextResponse.json({ brief: baseBrief }, { headers: { "Cache-Control": "no-store" } });
     }
-
-    const customApiKey = typeof body.customApiKey === "string" ? body.customApiKey.trim() : "";
-    const serverApiKey = process.env.GEMINI_API_KEY?.trim() || "";
 
     if (!customApiKey && !serverApiKey) {
       return NextResponse.json(

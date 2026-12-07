@@ -696,9 +696,41 @@ export function addStockNodeToBoard(
   };
 }
 
+/**
+ * Memindahkan 1 kartu non-zona ke lapisan teratas sambil menormalisasi ulang seluruh zIndex
+ * non-zona menjadi rentang padat 1..N agar zIndex tidak pernah melampaui layer tali SVG atau kartu drag.
+ */
+export function bringNodeToFrontNormalized(
+  nodes: readonly CanvasNode[],
+  nodeId: string
+): CanvasNode[] {
+  const target = nodes.find((n) => n.id === nodeId);
+  if (!target || target.type === "zone") {
+    return [...nodes];
+  }
+  const nonZoneOrdered = nodes
+    .filter((n) => n.type !== "zone" && n.id !== nodeId)
+    .sort((a, b) => a.zIndex - b.zIndex);
+  const zMap = new Map<string, number>();
+  nonZoneOrdered.forEach((n, idx) => {
+    zMap.set(n.id, idx + 1);
+  });
+  zMap.set(nodeId, nonZoneOrdered.length + 1);
+
+  return nodes.map((n) => {
+    if (n.type === "zone") {
+      return n.zIndex === 0 ? n : { ...n, zIndex: 0 };
+    }
+    const nextZ = zMap.get(n.id) ?? 1;
+    return n.zIndex === nextZ ? n : { ...n, zIndex: nextZ };
+  });
+}
+
 // --- Client-Side Reactive localStorage Store (useSyncExternalStore) ---
 
 const canvasListeners = new Set<() => void>();
+let lastThemeRawCache: string | null = null;
+let lastThemeValueCache: CanvasTheme = "warm";
 
 function notifyCanvasListeners() {
   for (const listener of canvasListeners) {
@@ -717,6 +749,42 @@ export function readCanvasStorageSnapshot(): string {
 
 export function getCanvasServerSnapshot(): string {
   return "";
+}
+
+/**
+ * Primitive theme snapshot untuk root Navbar (page.tsx):
+ * Mengembalikan "warm" | "obsidian" sehingga HomeContent TIDAK ikut re-render saat drag/pan/zoom Canvas.
+ */
+export function readCanvasThemeSnapshot(): CanvasTheme {
+  const raw = readCanvasStorageSnapshot();
+  if (raw === lastThemeRawCache) {
+    return lastThemeValueCache;
+  }
+  lastThemeRawCache = raw;
+  if (!raw) {
+    lastThemeValueCache = "warm";
+    return lastThemeValueCache;
+  }
+  try {
+    const parsed = JSON.parse(raw) as {
+      activeBoardId?: unknown;
+      boards?: Array<{ id?: unknown; theme?: unknown }>;
+    };
+    if (Array.isArray(parsed?.boards) && parsed.boards.length > 0) {
+      const active =
+        parsed.boards.find((b) => b?.id === parsed.activeBoardId) ?? parsed.boards[0];
+      lastThemeValueCache = active?.theme === "obsidian" ? "obsidian" : "warm";
+      return lastThemeValueCache;
+    }
+  } catch {
+    // Fallback aman ke warm
+  }
+  lastThemeValueCache = "warm";
+  return lastThemeValueCache;
+}
+
+export function getCanvasThemeServerSnapshot(): CanvasTheme {
+  return "warm";
 }
 
 export function subscribeCanvasStorage(listener: () => void): () => void {

@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   addNewsNodeToBoard,
   addStockNodeToBoard,
+  bringNodeToFrontNormalized,
   clampCanvasZoom,
   computeCatenaryPath,
   computeFitViewport,
   createEmptyBoard,
   createStarterInvestigationBoard,
+  getCanvasThemeServerSnapshot,
   getNodePinAnchor,
   parseCanvasWorkspaceJson,
   screenToCanvas,
@@ -211,5 +213,23 @@ describe("research-canvas board mutations & untrusted JSON sanitization", () => 
 
     expect(board.edges).toHaveLength(1);
     expect(board.edges[0].id).toBe("e-valid");
+  });
+
+  it("normalizes non-zone node zIndex into 1..N on bringNodeToFrontNormalized and keeps zones at 0", () => {
+    const starter = createStarterInvestigationBoard([SAMPLE_NEWS]);
+    // Simulasikan zIndex membengkak > 450 setelah banyak klik
+    const drifted = starter.nodes.map((n, i) =>
+      n.type === "zone" ? { ...n, zIndex: 99 } : { ...n, zIndex: 420 + i * 20 }
+    );
+    const targetCard = drifted.find((n) => n.type === "news")!;
+    const normalized = bringNodeToFrontNormalized(drifted, targetCard.id);
+
+    const zones = normalized.filter((n) => n.type === "zone");
+    const cards = normalized.filter((n) => n.type !== "zone");
+    expect(zones.every((z) => z.zIndex === 0)).toBe(true);
+    const maxZ = Math.max(...cards.map((c) => c.zIndex));
+    expect(maxZ).toBe(cards.length);
+    expect(normalized.find((n) => n.id === targetCard.id)?.zIndex).toBe(cards.length);
+    expect(getCanvasThemeServerSnapshot()).toBe("warm");
   });
 });

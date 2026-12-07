@@ -390,6 +390,7 @@ export async function getLiveMarketNews(
   provider: MarketProvider;
   items: LiveMarketNewsItem[];
   isFallback: boolean;
+  isError?: boolean;
 }> {
   try {
     const cleanTicker = ticker?.trim().toUpperCase() || "";
@@ -424,6 +425,7 @@ export async function getLiveMarketNews(
       provider: getActiveMarketProvider(),
       items: [],
       isFallback: true,
+      isError: true,
     };
   }
 }

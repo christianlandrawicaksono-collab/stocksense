@@ -2137,70 +2137,72 @@ export const NewsView: React.FC<NewsViewProps> = ({
             />
           ) : isLiveNewsLoading && liveNewsItems.length === 0 ? (
             <BroadsheetNewsSkeleton />
-          ) : filteredLiveNews.length === 0 ? (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.25 }}
-              className="py-12 text-center space-y-3 text-xs text-[#676E7E] border border-[#E5E5DC] bg-[#F4F3EE]"
-            >
-              <p>
-                {onlyBookmarked && bookmarkedItems.length === 0
-                  ? "Belum ada berita tersimpan. Klik tombol Simpan pada kartu berita atau panel pratinjau untuk menambahkannya."
-                  : liveNewsItems.length === 0
-                  ? "Berita pasar terkini belum dapat dimuat dari sumber RSS saat ini."
-                  : selectedTimeRange === "TODAY"
-                  ? "Belum ada berita yang cocok untuk hari ini (WIB) pada filter yang dipilih."
-                  : "Tidak ada berita terkini yang cocok dengan filter pencarian Anda."}
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {liveNewsItems.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={handleRetryLiveNews}
-                    className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-[#FBFBFA] hover:bg-[#E5E5DC] text-[#1D1F23] border border-[#D5D7DC] transition font-medium"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-[#1E7B85]" aria-hidden="true" />
-                    <span>Coba Lagi</span>
-                  </button>
-                ) : (
-                  hasActiveFilters && (
-                    <button
-                      type="button"
-                      onClick={resetFilters}
-                      className="inline-flex items-center px-3.5 py-2 bg-[#FBFBFA] hover:bg-[#1D1F23] hover:text-white text-[#1D1F23] border border-[#1D1F23] transition font-medium"
-                    >
-                      Reset filter
-                    </button>
-                  )
-                )}
-              </div>
-            </motion.div>
           ) : (
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={filterStateKey}
-                initial={{ opacity: 0.4, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0.4 }}
-                transition={{ duration: 0.24, ease: EASE_PREMIUM }}
-                className="space-y-10 pt-1"
-              >
-                {/* Band 1: 01 / SPOTLIGHT VIDEO & SIARAN (FT Broadsheet 3-6-3) */}
-                {!onlyBookmarked &&
-                  (selectedPublisherGroup === "ALL" || selectedPublisherGroup === "CNBC") && (
-                    <NewsVideoDesk
-                      provider={provider}
-                      publisherGroup={selectedPublisherGroup}
-                      liveNewsItems={liveNewsItems}
-                      watchlistSet={watchlistSet}
-                      mode="spotlight"
-                      onOpenArchive={() => setOnlyVideoView(true)}
-                      onSelectStockFromNews={onSelectStockFromNews}
-                    />
-                  )}
+            <div className="space-y-10 pt-1">
+              {/* Band 1: 01 / SPOTLIGHT VIDEO & SIARAN — diletakkan di luar key={filterStateKey} agar playback YouTube & fetch /api/news/videos tidak reset saat ganti filter/pencarian */}
+              {!onlyBookmarked &&
+                (selectedPublisherGroup === "ALL" || selectedPublisherGroup === "CNBC") && (
+                  <NewsVideoDesk
+                    provider={provider}
+                    publisherGroup={selectedPublisherGroup}
+                    liveNewsItems={liveNewsItems}
+                    watchlistSet={watchlistSet}
+                    mode="spotlight"
+                    onOpenArchive={() => setOnlyVideoView(true)}
+                    onSelectStockFromNews={onSelectStockFromNews}
+                  />
+                )}
 
-                {/* Band 2 (atau 01 bila non-video): SOROTAN PASAR MODAL & MAKRO UTAMA */}
+              {filteredLiveNews.length === 0 ? (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.25 }}
+                  className="py-12 text-center space-y-3 text-xs text-[#676E7E] border border-[#E5E5DC] bg-[#F4F3EE]"
+                >
+                  <p>
+                    {onlyBookmarked && bookmarkedItems.length === 0
+                      ? "Belum ada berita tersimpan. Klik tombol Simpan pada kartu berita atau panel pratinjau untuk menambahkannya."
+                      : liveNewsItems.length === 0
+                      ? "Berita pasar terkini belum dapat dimuat dari sumber RSS saat ini."
+                      : selectedTimeRange === "TODAY"
+                      ? "Belum ada berita yang cocok untuk hari ini (WIB) pada filter yang dipilih."
+                      : "Tidak ada berita terkini yang cocok dengan filter pencarian Anda."}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {liveNewsItems.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleRetryLiveNews}
+                        className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-[#FBFBFA] hover:bg-[#E5E5DC] text-[#1D1F23] border border-[#D5D7DC] transition font-medium"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 text-[#1E7B85]" aria-hidden="true" />
+                        <span>Coba Lagi</span>
+                      </button>
+                    ) : (
+                      hasActiveFilters && (
+                        <button
+                          type="button"
+                          onClick={resetFilters}
+                          className="inline-flex items-center px-3.5 py-2 bg-[#FBFBFA] hover:bg-[#1D1F23] hover:text-white text-[#1D1F23] border border-[#1D1F23] transition font-medium"
+                        >
+                          Reset filter
+                        </button>
+                      )
+                    )}
+                  </div>
+                </motion.div>
+              ) : (
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={filterStateKey}
+                    initial={{ opacity: 0.4, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0.4 }}
+                    transition={{ duration: 0.24, ease: EASE_PREMIUM }}
+                    className="space-y-10"
+                  >
+                    {/* Band 2 (atau 01 bila non-video): SOROTAN PASAR MODAL & MAKRO UTAMA */}
                 {editorialBuckets.leadStory && (
                   <section className="space-y-6">
                     <div className="border-b border-[#D5D7DC] pb-2 flex flex-wrap items-baseline justify-between gap-2">
@@ -2465,8 +2467,10 @@ export const NewsView: React.FC<NewsViewProps> = ({
                     )}
                   </section>
                 )}
-              </motion.div>
-            </AnimatePresence>
+                  </motion.div>
+                </AnimatePresence>
+              )}
+            </div>
           )}
 
           {/* Unified Floating Quick-Action Pill Dock (menggabungkan Cari /, Hari ini, Tersimpan, Ringkasan, ↑ Atas) */}
