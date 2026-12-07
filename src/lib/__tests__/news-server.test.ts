@@ -324,4 +324,29 @@ describe("news-server RSS helpers", () => {
     expect(titles).not.toContain("Berita Lama IHSG 5 Hari Lalu");
     expect(titles).not.toContain("Resep Kue Kering Viral Akhir Pekan");
   });
+
+  it("rejects RSS items with unsafe non-http(s) links such as javascript: and data:", () => {
+    const items = parseRssItems(
+      `
+      <rss version="2.0"><channel>
+        <item>
+          <title>Payload XSS Berbahaya</title>
+          <link>javascript:alert(1)</link>
+        </item>
+        <item>
+          <title>Payload Data URI</title>
+          <link>data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;</link>
+        </item>
+        <item>
+          <title>Berita Saham BBCA Aman</title>
+          <link>https://www.cnbcindonesia.com/market/bbca-aman</link>
+        </item>
+      </channel></rss>
+      `,
+      "CNBC Indonesia"
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0].title).toBe("Berita Saham BBCA Aman");
+    expect(items[0].link).toBe("https://www.cnbcindonesia.com/market/bbca-aman");
+  });
 });

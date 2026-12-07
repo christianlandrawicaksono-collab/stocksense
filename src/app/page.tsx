@@ -33,9 +33,8 @@ import {
   type LoadingGateTarget,
 } from "@/lib/loading-gate";
 import {
-  getCanvasServerSnapshot,
-  parseCanvasWorkspaceJson,
-  readCanvasStorageSnapshot,
+  getCanvasThemeServerSnapshot,
+  readCanvasThemeSnapshot,
   subscribeCanvasStorage,
 } from "@/lib/research-canvas";
 
@@ -672,20 +671,14 @@ function HomeContent() {
     });
   };
 
-  const canvasStorageRaw = useSyncExternalStore(
+  const canvasTheme = useSyncExternalStore(
     subscribeCanvasStorage,
-    readCanvasStorageSnapshot,
-    getCanvasServerSnapshot
+    readCanvasThemeSnapshot,
+    getCanvasThemeServerSnapshot
   );
-  const isCanvasWarm = useMemo(() => {
-    const ws = parseCanvasWorkspaceJson(canvasStorageRaw);
-    if (!ws || ws.boards.length === 0) return true;
-    const active = ws.boards.find((b) => b.id === ws.activeBoardId) ?? ws.boards[0];
-    return active.theme === "warm";
-  }, [canvasStorageRaw]);
 
   const isLight =
-    currentMode === "berita" || (currentMode === "canvas" && isCanvasWarm);
+    currentMode === "berita" || (currentMode === "canvas" && canvasTheme === "warm");
 
   const watchlistBuySummary = useMemo(() => {
     const curatedPrices = new Map(STOCKS_DATA.map((s) => [s.ticker, s.currentPrice]));

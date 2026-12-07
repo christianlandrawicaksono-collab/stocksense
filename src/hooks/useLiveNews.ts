@@ -64,10 +64,20 @@ export function useLiveNews(
       .then((res) => {
         if (!cancelled) {
           lastFetchedAtRef.current = Date.now();
-          setNewsState({
-            fetchedKey: requestKey,
-            items: res.items,
-            updatedAtWib: formatCurrentWibClock(),
+          setNewsState((prev) => {
+            // Jangan menimpa berita yang sudah tampil saat request timeout / error sementara
+            if (res.isError || (res.isFallback && res.items.length === 0 && prev.items.length > 0)) {
+              return {
+                fetchedKey: requestKey,
+                items: prev.items,
+                updatedAtWib: prev.updatedAtWib,
+              };
+            }
+            return {
+              fetchedKey: requestKey,
+              items: res.items,
+              updatedAtWib: formatCurrentWibClock(),
+            };
           });
         }
       })

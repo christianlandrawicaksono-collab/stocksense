@@ -79,6 +79,7 @@ function computeSMA(points: MarketHistoryPoint[], period: number): { time: Time;
 }
 
 export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
+  ticker = "",
   points,
   timeframe,
   onTimeframeChange,
@@ -98,8 +99,20 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const mainSeriesRef = useRef<ISeriesApi<"Line"> | ISeriesApi<"Candlestick"> | null>(null);
+  const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
+  const ma20SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const ma50SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const rsiSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const markersApiRef = useRef<ReturnType<typeof createSeriesMarkers<Time>> | null>(null);
   const mainSeriesModeRef = useRef<"candle" | "line">("line");
+  const activeViewKeyRef = useRef<string>("");
+  const activeStructureKeyRef = useRef<string>("");
+  const savedLogicalRangeRef = useRef<{
+    viewKey: string;
+    range: { from: number; to: number } | null;
+  }>({ viewKey: "", range: null });
   const pointByTimeRef = useRef<Map<string, MarketHistoryPoint>>(new Map());
 
   const chartPrefsJson = useSyncExternalStore(
@@ -217,19 +230,160 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     };
   }, [currentPrice, sortedPoints]);
 
+  // Unmount cleanup untuk instance Lightweight Charts & ResizeObserver
   useEffect(() => {
-    if (!containerRef.current || sortedPoints.length === 0 || !priceConsistency.isConsistent) return;
+    return () => {
+      resizeObserverRef.current?.disconnect();
+      resizeObserverRef.current = null;
+      mainSeriesRef.current = null;
+      volumeSeriesRef.current = null;
+      ma20SeriesRef.current = null;
+      ma50SeriesRef.current = null;
+      rsiSeriesRef.current = null;
+      markersApiRef.current = null;
+      activeStructureKeyRef.current = "";
+      activeViewKeyRef.current = "";
+      if (chartRef.current) {
+        chartRef.current.remove();
+        chartRef.current = null;
+      }
+    };
+  }, []);
 
-    // Bersihkan chart sebelumnya jika ada
-    if (chartRef.current) {
-      chartRef.current.remove();
-      chartRef.current = null;
+  useEffect(() => {
+    const teardownChart = () => {
+      resizeObserverRef.current?.disconnect();
+      resizeObserverRef.current = null;
+      mainSeriesRef.current = null;
+      volumeSeriesRef.current = null;
+      ma20SeriesRef.current = null;
+      ma50SeriesRef.current = null;
+      rsiSeriesRef.current = null;
+      markersApiRef.current = null;
+      activeStructureKeyRef.current = "";
+      if (chartRef.current) {
+        chartRef.current.remove();
+        chartRef.current = null;
+      }
+    };
+
+    if (!containerRef.current || sortedPoints.length === 0 || !priceConsistency.isConsistent) {
+      teardownChart();
+      return;
     }
 
     const container = containerRef.current;
     const isIntradaySeries =
       timeframe === "15m" || sortedPoints.some((p) => typeof p.time === "number");
     pointByTimeRef.current = new Map(pointByTime);
+
+    const viewKey = `${ticker}::${timeframe}`;
+    const isCandleMode = chartType === "candle" && hasValidOHLC;
+    const showVolumeSeries = hasValidVolume && showVolume;
+    const structureKey = [
+      viewKey,
+      isCandleMode ? "candle" : "line",
+      showVolumeSeries ? "vol1" : "vol0",
+      showMa20 ? "ma20" : "no20",
+      showMa50 ? "ma50" : "no50",
+      hasRsiPane ? "rsi1" : "rsi0",
+      showFairValue && fairValuePrice ? `fv:${fairValuePrice}` : "fv0",
+      showTargetBuy && targetBuyPrice ? `tb:${targetBuyPrice}` : "tb0",
+      isIntradaySeries ? "intra" : "daily",
+    ].join("|");
+
+    const buildDividendMarkers = (): SeriesMarker<Time>[] => {
+      const list: SeriesMarker<Time>[] = [];
+      for (const p of sortedPoints) {
+        if (p.dividend && p.dividend > 0) {
+          list.push({
+            time: p.time as Time,
+            position: "aboveBar",
+            color: "#F59E0B",
+            shape: "circle",
+            size: 1,
+          });
+        }
+      }
+      return list;
+    };
+
+    // FAST PATH: Saat background poll (60s/180s) masuk pada ticker & konfigurasi yang sama,
+    // update data in-place tanpa membongkar instance chart dan tanpa mereset zoom/pan pengguna!
+    if (
+      chartRef.current &&
+      mainSeriesRef.current &&
+      activeStructureKeyRef.current === structureKey
+    ) {
+      const prevLogical = chartRef.current.timeScale().getVisibleLogicalRange();
+      if (isCandleMode) {
+        (mainSeriesRef.current as ISeriesApi<"Candlestick">).setData(
+          sortedPoints.map((p) => ({
+            time: p.time as Time,
+            open: p.open ?? p.close,
+            high: p.high ?? p.close,
+            low: p.low ?? p.close,
+            close: p.close,
+          }))
+        );
+      } else {
+        (mainSeriesRef.current as ISeriesApi<"Line">).setData(
+          sortedPoints.map((p) => ({
+            time: p.time as Time,
+            value: p.close,
+          }))
+        );
+      }
+
+      if (volumeSeriesRef.current) {
+        volumeSeriesRef.current.setData(
+          sortedPoints.map((p) => ({
+            time: p.time as Time,
+            value: p.volume,
+            color:
+              p.close >= (p.open ?? p.close)
+                ? "rgba(46, 184, 134, 0.35)"
+                : "rgba(220, 82, 95, 0.35)",
+          }))
+        );
+      }
+
+      if (ma20SeriesRef.current) {
+        ma20SeriesRef.current.setData(computeSMA(sortedPoints, 20));
+      }
+      if (ma50SeriesRef.current) {
+        ma50SeriesRef.current.setData(computeSMA(sortedPoints, 50));
+      }
+      if (rsiSeriesRef.current) {
+        rsiSeriesRef.current.setData(
+          rsiPoints.map((p) => ({ time: p.time as Time, value: p.value }))
+        );
+      }
+
+      const nextMarkers = buildDividendMarkers();
+      if (markersApiRef.current) {
+        markersApiRef.current.setMarkers(nextMarkers);
+      } else if (nextMarkers.length > 0) {
+        markersApiRef.current = createSeriesMarkers(mainSeriesRef.current, nextMarkers);
+      }
+
+      if (prevLogical) {
+        chartRef.current.timeScale().setVisibleLogicalRange(prevLogical);
+      }
+      return;
+    }
+
+    // Simpan visible logical range sebelum rebuild bila masih di ticker & timeframe yang sama
+    // (misal saat pengguna mengaktifkan/mematikan MA20, RSI, Volume, atau Candle <-> Line)
+    const isSameView = activeViewKeyRef.current === viewKey;
+    const preservedRange =
+      isSameView && chartRef.current
+        ? chartRef.current.timeScale().getVisibleLogicalRange()
+        : isSameView && savedLogicalRangeRef.current.viewKey === viewKey
+        ? savedLogicalRangeRef.current.range
+        : null;
+
+    teardownChart();
 
     const chart = createChart(container, {
       width: container.clientWidth || 600,
@@ -366,7 +520,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     mainSeriesModeRef.current = chartType === "candle" && hasValidOHLC ? "candle" : "line";
 
     // Pasang Histogram Volume di bawah grafik harga bila tersedia volume nyata
-    if (hasValidVolume && showVolume) {
+    if (showVolumeSeries) {
       const volumeSeries = chart.addSeries(HistogramSeries, {
         priceFormat: { type: "volume" },
         priceScaleId: "volume",
@@ -384,25 +538,36 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
               : "rgba(220, 82, 95, 0.35)",
         }))
       );
+      volumeSeriesRef.current = volumeSeries;
     }
 
     // Overlay Moving Average (MA20 / MA50)
-    const maConfigs = [
-      { enabled: showMa20, period: 20, color: "#F59E0B" },
-      { enabled: showMa50, period: 50, color: "#A855F7" },
-    ];
-    for (const ma of maConfigs) {
-      if (!ma.enabled) continue;
-      const maData = computeSMA(sortedPoints, ma.period);
-      if (maData.length > 0) {
-        const maSeries = chart.addSeries(LineSeries, {
-          color: ma.color,
+    if (showMa20) {
+      const ma20Data = computeSMA(sortedPoints, 20);
+      if (ma20Data.length > 0) {
+        const ma20Series = chart.addSeries(LineSeries, {
+          color: "#F59E0B",
           lineWidth: 1,
           crosshairMarkerVisible: false,
           lastValueVisible: false,
           priceLineVisible: false,
         });
-        maSeries.setData(maData);
+        ma20Series.setData(ma20Data);
+        ma20SeriesRef.current = ma20Series;
+      }
+    }
+    if (showMa50) {
+      const ma50Data = computeSMA(sortedPoints, 50);
+      if (ma50Data.length > 0) {
+        const ma50Series = chart.addSeries(LineSeries, {
+          color: "#A855F7",
+          lineWidth: 1,
+          crosshairMarkerVisible: false,
+          lastValueVisible: false,
+          priceLineVisible: false,
+        });
+        ma50Series.setData(ma50Data);
+        ma50SeriesRef.current = ma50Series;
       }
     }
 
@@ -431,21 +596,9 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     }
 
     // Pasang penanda dividen (markers) titik oranye tanpa teks di atas grafik
-    const dividendMarkers: SeriesMarker<Time>[] = [];
-    for (const p of sortedPoints) {
-      if (p.dividend && p.dividend > 0) {
-        dividendMarkers.push({
-          time: p.time as Time,
-          position: "aboveBar",
-          color: "#F59E0B",
-          shape: "circle",
-          size: 1,
-        });
-      }
-    }
-
+    const dividendMarkers = buildDividendMarkers();
     if (dividendMarkers.length > 0) {
-      createSeriesMarkers(series, dividendMarkers);
+      markersApiRef.current = createSeriesMarkers(series, dividendMarkers);
     }
 
     // Sub-pane indikator RSI (14) pada pane ke-2 bawaan lightweight-charts v5
@@ -470,6 +623,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         1
       );
       rsiSeries.setData(rsiPoints.map((p) => ({ time: p.time as Time, value: p.value })));
+      rsiSeriesRef.current = rsiSeries;
       rsiSeries.createPriceLine({
         price: 70,
         color: "rgba(220, 82, 95, 0.7)",
@@ -495,7 +649,21 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       panes[1]?.setStretchFactor(0.27);
     }
 
-    chart.timeScale().fitContent();
+    activeViewKeyRef.current = viewKey;
+    activeStructureKeyRef.current = structureKey;
+
+    if (preservedRange) {
+      chart.timeScale().setVisibleLogicalRange(preservedRange);
+    } else {
+      chart.timeScale().fitContent();
+    }
+
+    chart.timeScale().subscribeVisibleLogicalRangeChange((nextRange) => {
+      savedLogicalRangeRef.current = {
+        viewKey,
+        range: nextRange ? { from: nextRange.from, to: nextRange.to } : null,
+      };
+    });
 
     // Subscribe ke perpindahan crosshair untuk tooltip interaktif (O(1) lookup via Map)
     chart.subscribeCrosshairMove((param) => {
@@ -539,16 +707,9 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     });
 
     resizeObserver.observe(container);
-
-    return () => {
-      resizeObserver.disconnect();
-      mainSeriesRef.current = null;
-      if (chartRef.current) {
-        chartRef.current.remove();
-        chartRef.current = null;
-      }
-    };
+    resizeObserverRef.current = resizeObserver;
   }, [
+    ticker,
     sortedPoints,
     pointByTime,
     timeframe,

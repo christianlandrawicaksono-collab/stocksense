@@ -39,6 +39,7 @@ import type { LiveMarketNewsItem } from "@/types/market";
 import {
   addNewsNodeToBoard,
   addStockNodeToBoard,
+  bringNodeToFrontNormalized,
   clampCanvasZoom,
   computeCatenaryPath,
   computeFitViewport,
@@ -100,6 +101,7 @@ type DragInteraction =
       startClientY: number;
       startWidth: number;
       startHeight: number;
+      moved: boolean;
       beforeSnapshot: CanvasWorkspaceState;
     }
   | {
@@ -210,10 +212,17 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     };
   }, [liveNewsItems, quotes]);
 
-  const workspace =
+  // Buffer lokal sementara saat drag/pan/zoom/ketik agar tidak memanggil JSON.stringify + localStorage.setItem di tiap frame
+  const [draftWorkspace, setDraftWorkspace] = useState<CanvasWorkspaceState | null>(null);
+  const dirtyWorkspaceRef = useRef<CanvasWorkspaceState | null>(null);
+  const persistDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const persistedWorkspace =
     storedWorkspace && storedWorkspace.boards.length > 0
       ? storedWorkspace
       : fallbackStarterWorkspace;
+
+  const workspace = draftWorkspace ?? persistedWorkspace;
 
   const activeBoard = useMemo<CanvasBoard>(() => {
     return (
@@ -263,6 +272,10 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     tab: "stock" | "news";
   }>({ open: false, tab: "stock" });
   const [undoStack, setUndoStack] = useState<CanvasWorkspaceState[]>([]);
+  const undoStackRef = useRef<CanvasWorkspaceState[]>([]);
+  useEffect(() => {
+    undoStackRef.current = undoStack;
+  }, [undoStack]);
   const [statusToast, setStatusToast] = useState<CanvasToastState | null>(null);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 1200,
@@ -350,13 +363,95 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     return () => clearTimeout(t);
   }, [statusToast]);
 
+  const flushDirtyWorkspace = useCallback(() => {
+    if (persistDebounceRef.current) {
+      clearTimeout(persistDebounceRef.current);
+      persistDebounceRef.current = null;
+    }
+    const dirty = dirtyWorkspaceRef.current;
+    if (!dirty) return;
+    dirtyWorkspaceRef.current = null;
+    writeCanvasWorkspaceStorage(dirty);
+    setDraftWorkspace(null);
+  }, []);
+
+  // Auto-flush perubahan draft saat berpindah halaman atau menutup tab
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      if (dirtyWorkspaceRef.current) {
+        writeCanvasWorkspaceStorage(dirtyWorkspaceRef.current);
+        dirtyWorkspaceRef.current = null;
+      }
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      if (persistDebounceRef.current) {
+        clearTimeout(persistDebounceRef.current);
+        persistDebounceRef.current = null;
+      }
+      if (dirtyWorkspaceRef.current) {
+        writeCanvasWorkspaceStorage(dirtyWorkspaceRef.current);
+        dirtyWorkspaceRef.current = null;
+      }
+    };
+  }, []);
+
   const commitWorkspace = useCallback(
-    (next: CanvasWorkspaceState, options?: { recordUndo?: boolean }) => {
+    (
+      next: CanvasWorkspaceState,
+      options?: { recordUndo?: boolean; persist?: "immediate" | "debounced" | "memory" }
+    ) => {
+      const mode = options?.persist ?? "immediate";
       if (options?.recordUndo) {
         const prev = workspaceRef.current;
-        setUndoStack((stack) => [...stack.slice(-24), prev]);
+        const nextStack = [...undoStackRef.current.slice(-24), prev];
+        undoStackRef.current = nextStack;
+        setUndoStack(nextStack);
       }
+
+      workspaceRef.current = next;
+      const nextActive =
+        next.boards.find((b) => b.id === next.activeBoardId) ?? next.boards[0];
+      if (nextActive) {
+        activeBoardRef.current = nextActive;
+      }
+
+      if (mode === "memory") {
+        if (persistDebounceRef.current) {
+          clearTimeout(persistDebounceRef.current);
+          persistDebounceRef.current = null;
+        }
+        dirtyWorkspaceRef.current = next;
+        setDraftWorkspace(next);
+        return;
+      }
+
+      if (mode === "debounced") {
+        dirtyWorkspaceRef.current = next;
+        setDraftWorkspace(next);
+        if (persistDebounceRef.current) {
+          clearTimeout(persistDebounceRef.current);
+        }
+        persistDebounceRef.current = setTimeout(() => {
+          persistDebounceRef.current = null;
+          const pending = dirtyWorkspaceRef.current;
+          if (pending) {
+            dirtyWorkspaceRef.current = null;
+            writeCanvasWorkspaceStorage(pending);
+            setDraftWorkspace(null);
+          }
+        }, 250);
+        return;
+      }
+
+      if (persistDebounceRef.current) {
+        clearTimeout(persistDebounceRef.current);
+        persistDebounceRef.current = null;
+      }
+      dirtyWorkspaceRef.current = null;
       writeCanvasWorkspaceStorage(next);
+      setDraftWorkspace(null);
     },
     []
   );
@@ -364,7 +459,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const mutateActiveBoard = useCallback(
     (
       updater: (board: CanvasBoard) => CanvasBoard,
-      options?: { recordUndo?: boolean }
+      options?: { recordUndo?: boolean; persist?: "immediate" | "debounced" | "memory" }
     ) => {
       const current = workspaceRef.current;
       const targetId = activeBoardRef.current.id;
@@ -383,14 +478,15 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   );
 
   const handleUndo = useCallback(() => {
-    setUndoStack((stack) => {
-      if (stack.length === 0) return stack;
-      const previous = stack[stack.length - 1];
-      writeCanvasWorkspaceStorage(previous);
-      setStatusToast({ message: "Perubahan terakhir dibatalkan" });
-      return stack.slice(0, -1);
-    });
-  }, []);
+    const stack = undoStackRef.current;
+    if (stack.length === 0) return;
+    const previous = stack[stack.length - 1];
+    const nextStack = stack.slice(0, -1);
+    undoStackRef.current = nextStack;
+    setUndoStack(nextStack);
+    commitWorkspace(previous, { persist: "immediate" });
+    setStatusToast({ message: "Perubahan terakhir dibatalkan" });
+  }, [commitWorkspace]);
 
   // Buat edge baru antara dua kartu (cegah self-loop & duplikat)
   const createEdgeBetween = useCallback(
@@ -461,20 +557,23 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       const pointerX = e.clientX - rect.left;
       const pointerY = e.clientY - rect.top;
 
-      // Trackpad pinch atau Ctrl+Wheel = zoom halus; scroll biasa juga zoom halus di infinite canvas
+      // Trackpad pinch atau Ctrl+Wheel = zoom halus; debounce 250ms ke localStorage agar 60 FPS
       const zoomFactor = e.deltaY < 0 ? 1.09 : 0.917;
-      mutateActiveBoard((board) => {
-        const nextZoom = clampCanvasZoom(board.viewport.zoom * zoomFactor);
-        return {
-          ...board,
-          viewport: zoomViewportAroundPoint(
-            board.viewport,
-            nextZoom,
-            pointerX,
-            pointerY
-          ),
-        };
-      });
+      mutateActiveBoard(
+        (board) => {
+          const nextZoom = clampCanvasZoom(board.viewport.zoom * zoomFactor);
+          return {
+            ...board,
+            viewport: zoomViewportAroundPoint(
+              board.viewport,
+              nextZoom,
+              pointerX,
+              pointerY
+            ),
+          };
+        },
+        { persist: "debounced" }
+      );
     };
 
     el.addEventListener("wheel", handleWheel, { passive: false });
@@ -490,14 +589,17 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       if (interaction.kind === "pan") {
         const dx = e.clientX - interaction.startClientX;
         const dy = e.clientY - interaction.startClientY;
-        mutateActiveBoard((board) => ({
-          ...board,
-          viewport: {
-            ...board.viewport,
-            x: Math.round(interaction.startViewport.x + dx),
-            y: Math.round(interaction.startViewport.y + dy),
-          },
-        }));
+        mutateActiveBoard(
+          (board) => ({
+            ...board,
+            viewport: {
+              ...board.viewport,
+              x: Math.round(interaction.startViewport.x + dx),
+              y: Math.round(interaction.startViewport.y + dy),
+            },
+          }),
+          { persist: "memory" }
+        );
         return;
       }
 
@@ -522,13 +624,15 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           });
           const nextX = Math.round(interaction.startX + totalDx);
           const nextY = Math.round(interaction.startY + totalDy);
-          mutateActiveBoard((board) => ({
-            ...board,
-            updatedAt: new Date().toISOString(),
-            nodes: board.nodes.map((n) =>
-              n.id === interaction.nodeId ? { ...n, x: nextX, y: nextY } : n
-            ),
-          }));
+          mutateActiveBoard(
+            (board) => ({
+              ...board,
+              nodes: board.nodes.map((n) =>
+                n.id === interaction.nodeId ? { ...n, x: nextX, y: nextY } : n
+              ),
+            }),
+            { persist: "memory" }
+          );
         }
         return;
       }
@@ -537,17 +641,22 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         const zoom = activeBoardRef.current.viewport.zoom || 1;
         const dx = (e.clientX - interaction.startClientX) / zoom;
         const dy = (e.clientY - interaction.startClientY) / zoom;
-        const nextW = Math.max(240, Math.min(1400, Math.round(interaction.startWidth + dx)));
-        const nextH = Math.max(160, Math.min(1000, Math.round(interaction.startHeight + dy)));
-        mutateActiveBoard((board) => ({
-          ...board,
-          updatedAt: new Date().toISOString(),
-          nodes: board.nodes.map((n) =>
-            n.id === interaction.nodeId && n.type === "zone"
-              ? { ...n, width: nextW, height: nextH }
-              : n
-          ),
-        }));
+        if (!interaction.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+          interaction.moved = true;
+        }
+        const nextW = Math.max(280, Math.min(1800, Math.round(interaction.startWidth + dx)));
+        const nextH = Math.max(200, Math.min(1400, Math.round(interaction.startHeight + dy)));
+        mutateActiveBoard(
+          (board) => ({
+            ...board,
+            nodes: board.nodes.map((n) =>
+              n.id === interaction.nodeId && n.type === "zone"
+                ? { ...n, width: nextW, height: nextH }
+                : n
+            ),
+          }),
+          { persist: "memory" }
+        );
         return;
       }
 
@@ -581,17 +690,38 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       if (!interaction) return;
       interactionRef.current = null;
 
+      if (interaction.kind === "pan") {
+        flushDirtyWorkspace();
+        return;
+      }
+
       if (interaction.kind === "node") {
         setDraggingNodeId(null);
         setDragTilt({ rx: 0, ry: 0 });
         if (interaction.moved) {
-          setUndoStack((stack) => [...stack.slice(-24), interaction.beforeSnapshot]);
+          const nextStack = [...undoStackRef.current.slice(-24), interaction.beforeSnapshot];
+          undoStackRef.current = nextStack;
+          setUndoStack(nextStack);
+          mutateActiveBoard((board) => ({ ...board, updatedAt: new Date().toISOString() }), {
+            persist: "immediate",
+          });
+        } else {
+          flushDirtyWorkspace();
         }
         return;
       }
 
       if (interaction.kind === "resize-zone") {
-        setUndoStack((stack) => [...stack.slice(-24), interaction.beforeSnapshot]);
+        if (interaction.moved) {
+          const nextStack = [...undoStackRef.current.slice(-24), interaction.beforeSnapshot];
+          undoStackRef.current = nextStack;
+          setUndoStack(nextStack);
+          mutateActiveBoard((board) => ({ ...board, updatedAt: new Date().toISOString() }), {
+            persist: "immediate",
+          });
+        } else {
+          flushDirtyWorkspace();
+        }
         return;
       }
 
@@ -621,7 +751,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("pointercancel", handlePointerUp);
     };
-  }, [createEdgeBetween, mutateActiveBoard]);
+  }, [createEdgeBetween, flushDirtyWorkspace, mutateActiveBoard]);
 
   // Keyboard shortcuts (Ctrl+Z Undo, Escape, Delete selected node/edge)
   useEffect(() => {
@@ -734,19 +864,20 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       setSelectedNodeId(nodeId);
       setSelectedEdgeId(null);
 
-      // Naikkan zIndex sedikit saat dipilih (kecuali zone tetap di lapisan latar)
+      // Normalisasi zIndex 1..N saat memilih kartu non-zona agar zIndex tidak pernah membengkak
       if (node.type !== "zone") {
         const maxZ = activeBoardRef.current.nodes.reduce(
           (acc, n) => (n.type === "zone" ? acc : Math.max(acc, n.zIndex)),
-          10
+          0
         );
-        if (node.zIndex < maxZ) {
-          mutateActiveBoard((b) => ({
-            ...b,
-            nodes: b.nodes.map((n) =>
-              n.id === nodeId ? { ...n, zIndex: maxZ + 1 } : n
-            ),
-          }));
+        if (node.zIndex < maxZ || maxZ > activeBoardRef.current.nodes.length) {
+          mutateActiveBoard(
+            (b) => ({
+              ...b,
+              nodes: bringNodeToFrontNormalized(b.nodes, nodeId),
+            }),
+            { persist: "memory" }
+          );
         }
       }
 
@@ -812,21 +943,30 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         startClientY: e.clientY,
         startWidth: node.width,
         startHeight: node.height,
+        moved: false,
         beforeSnapshot: workspaceRef.current,
       };
     },
     []
   );
 
+  const handleSelectNode = useCallback((id: string) => {
+    setSelectedNodeId(id);
+    setSelectedEdgeId(null);
+  }, []);
+
   const handleUpdateNode = useCallback(
     (nodeId: string, patch: Partial<CanvasNode>) => {
-      mutateActiveBoard((board) => ({
-        ...board,
-        updatedAt: new Date().toISOString(),
-        nodes: board.nodes.map((n) =>
-          n.id === nodeId ? ({ ...n, ...patch } as CanvasNode) : n
-        ),
-      }));
+      mutateActiveBoard(
+        (board) => ({
+          ...board,
+          updatedAt: new Date().toISOString(),
+          nodes: board.nodes.map((n) =>
+            n.id === nodeId ? ({ ...n, ...patch } as CanvasNode) : n
+          ),
+        }),
+        { persist: "debounced" }
+      );
     },
     [mutateActiveBoard]
   );
@@ -1215,6 +1355,24 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     if (!selectedEdgeId) return null;
     return activeBoard.edges.find((e) => e.id === selectedEdgeId) ?? null;
   }, [activeBoard.edges, selectedEdgeId]);
+
+  const renderedEdges = useMemo(() => {
+    return activeBoard.edges
+      .map((edge) => {
+        const fromNode = nodeMap.get(edge.fromNodeId);
+        const toNode = nodeMap.get(edge.toNodeId);
+        if (!fromNode || !toNode) return null;
+        const fromPt = getNodePinAnchor(fromNode);
+        const toPt = getNodePinAnchor(toNode);
+        return {
+          edge,
+          fromPt,
+          toPt,
+          geom: computeCatenaryPath(fromPt, toPt),
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+  }, [activeBoard.edges, nodeMap]);
 
   const liveWireGeometry = useMemo(() => {
     if (!liveWire) return null;
@@ -1888,158 +2046,144 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
             willChange: "transform",
           }}
         >
-          {/* 1. Render Cards & Zones */}
-          {sortedNodes.map((node) => (
-            <CanvasNodeCard
-              key={node.id}
-              node={node}
-              boardTheme={activeBoard.theme}
-              provider={provider}
-              quotes={quotes}
-              isSelected={selectedNodeId === node.id}
-              isDragging={draggingNodeId === node.id}
-              isConnectSource={connectSourceNodeId === node.id}
-              isConnectMode={toolMode === "connect" || Boolean(connectSourceNodeId)}
-              dragTilt={draggingNodeId === node.id ? dragTilt : undefined}
-              onSelect={(id) => {
-                setSelectedNodeId(id);
-                setSelectedEdgeId(null);
-              }}
-              onCardPointerDown={handleCardPointerDown}
-              onPinPointerDown={handlePinPointerDown}
-              onPinClick={handlePinClick}
-              onResizeZonePointerDown={handleResizeZonePointerDown}
-              onUpdateNode={handleUpdateNode}
-              onDeleteNode={handleDeleteNode}
-              onOpenTickerInTerminal={onOpenTickerInTerminal}
-            />
-          ))}
+          {/* 1. Stacking Layer Kartu & Zona (terisolasi di z-10 agar tidak pernah menelan layer tali) */}
+          <div className="relative z-10">
+            {sortedNodes.map((node) => (
+              <CanvasNodeCard
+                key={node.id}
+                node={node}
+                boardTheme={activeBoard.theme}
+                provider={provider}
+                quotes={quotes}
+                isSelected={selectedNodeId === node.id}
+                isDragging={draggingNodeId === node.id}
+                isConnectSource={connectSourceNodeId === node.id}
+                isConnectMode={toolMode === "connect" || Boolean(connectSourceNodeId)}
+                dragTilt={draggingNodeId === node.id ? dragTilt : undefined}
+                onSelect={handleSelectNode}
+                onCardPointerDown={handleCardPointerDown}
+                onPinPointerDown={handlePinPointerDown}
+                onPinClick={handlePinClick}
+                onResizeZonePointerDown={handleResizeZonePointerDown}
+                onUpdateNode={handleUpdateNode}
+                onDeleteNode={handleDeleteNode}
+                onOpenTickerInTerminal={onOpenTickerInTerminal}
+              />
+            ))}
+          </div>
 
-          {/* 2. SVG Detective Catenary Strings Layer (di atas kartu agar tali menggantung natural dari push-pin) */}
-          <svg
-            aria-label="Tali penghubung investigasi"
-            className="absolute top-0 left-0 overflow-visible pointer-events-none"
-            style={{ width: 1, height: 1, zIndex: 45 }}
-          >
-            <defs>
-              <filter
-                id="canvas-string-shadow"
-                x="-30%"
-                y="-30%"
-                width="160%"
-                height="160%"
-              >
-                <feDropShadow
-                  dx="0"
-                  dy="5"
-                  stdDeviation="3"
-                  floodColor={isWarm ? "#2A241E" : "#000000"}
-                  floodOpacity={isWarm ? "0.28" : "0.62"}
+          {/* 2. Stacking Layer Tali Catenary & Pill Label (selalu di z-20 di atas seluruh kartu) */}
+          <div className="relative z-20">
+            <svg
+              aria-label="Tali penghubung investigasi"
+              className="absolute top-0 left-0 overflow-visible pointer-events-none"
+              style={{ width: 1, height: 1 }}
+            >
+              <defs>
+                <filter
+                  id="canvas-string-shadow"
+                  x="-30%"
+                  y="-30%"
+                  width="160%"
+                  height="160%"
+                >
+                  <feDropShadow
+                    dx="0"
+                    dy="5"
+                    stdDeviation="3"
+                    floodColor={isWarm ? "#2A241E" : "#000000"}
+                    floodOpacity={isWarm ? "0.28" : "0.62"}
+                  />
+                </filter>
+              </defs>
+
+              {renderedEdges.map(({ edge, fromPt, toPt, geom }) => {
+                const meta = EDGE_TONE_META[edge.tone];
+                const isSelected = selectedEdgeId === edge.id;
+
+                return (
+                  <g key={edge.id} data-edge-ui="true">
+                    {/* Hit area lebar supaya mudah diklik */}
+                    <path
+                      d={geom.d}
+                      fill="none"
+                      stroke="transparent"
+                      strokeWidth={18}
+                      className="pointer-events-auto cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedEdgeId(edge.id);
+                        setSelectedNodeId(null);
+                      }}
+                    />
+                    {/* Halo saat terpilih */}
+                    {isSelected && (
+                      <path
+                        d={geom.d}
+                        fill="none"
+                        stroke={meta.glow}
+                        strokeWidth={7}
+                        strokeLinecap="round"
+                      />
+                    )}
+                    {/* Tali utama catenary dengan bayangan fisik */}
+                    <path
+                      d={geom.d}
+                      fill="none"
+                      stroke={meta.stroke}
+                      strokeWidth={isSelected ? 3 : 2.3}
+                      strokeLinecap="round"
+                      filter="url(#canvas-string-shadow)"
+                    />
+                    {/* Simpul kecil di kedua ujung pin */}
+                    <circle cx={fromPt.x} cy={fromPt.y} r={3.2} fill={meta.stroke} />
+                    <circle cx={toPt.x} cy={toPt.y} r={3.2} fill={meta.stroke} />
+                  </g>
+                );
+              })}
+
+              {/* Preview tali saat sedang ditarik dari pin */}
+              {liveWireGeometry && (
+                <path
+                  d={liveWireGeometry.d}
+                  fill="none"
+                  stroke="#FB7185"
+                  strokeWidth={2.4}
+                  strokeDasharray="6 5"
+                  strokeLinecap="round"
                 />
-              </filter>
-            </defs>
+              )}
+            </svg>
 
-            {activeBoard.edges.map((edge) => {
-              const fromNode = nodeMap.get(edge.fromNodeId);
-              const toNode = nodeMap.get(edge.toNodeId);
-              if (!fromNode || !toNode) return null;
-
-              const fromPt = getNodePinAnchor(fromNode);
-              const toPt = getNodePinAnchor(toNode);
-              const geom = computeCatenaryPath(fromPt, toPt);
+            {/* 3. Midpoint Label Badges pada setiap Tali (clickable HTML pills agar tajam & mudah diklik) */}
+            {renderedEdges.map(({ edge, geom }) => {
               const meta = EDGE_TONE_META[edge.tone];
               const isSelected = selectedEdgeId === edge.id;
 
               return (
-                <g key={edge.id} data-edge-ui="true">
-                  {/* Hit area lebar supaya mudah diklik */}
-                  <path
-                    d={geom.d}
-                    fill="none"
-                    stroke="transparent"
-                    strokeWidth={18}
-                    className="pointer-events-auto cursor-pointer"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedEdgeId(edge.id);
-                      setSelectedNodeId(null);
-                    }}
-                  />
-                  {/* Halo saat terpilih */}
-                  {isSelected && (
-                    <path
-                      d={geom.d}
-                      fill="none"
-                      stroke={meta.glow}
-                      strokeWidth={7}
-                      strokeLinecap="round"
-                    />
-                  )}
-                  {/* Tali utama catenary dengan bayangan fisik */}
-                  <path
-                    d={geom.d}
-                    fill="none"
-                    stroke={meta.stroke}
-                    strokeWidth={isSelected ? 3 : 2.3}
-                    strokeLinecap="round"
-                    filter="url(#canvas-string-shadow)"
-                  />
-                  {/* Simpul kecil di kedua ujung pin */}
-                  <circle cx={fromPt.x} cy={fromPt.y} r={3.2} fill={meta.stroke} />
-                  <circle cx={toPt.x} cy={toPt.y} r={3.2} fill={meta.stroke} />
-                </g>
+                <button
+                  key={`label-${edge.id}`}
+                  type="button"
+                  data-edge-ui="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedEdgeId(edge.id);
+                    setSelectedNodeId(null);
+                  }}
+                  style={{
+                    transform: `translate3d(${geom.midX}px, ${geom.midY}px, 0) translate(-50%, -50%)`,
+                    zIndex: isSelected ? 2 : 1,
+                  }}
+                  className={`absolute top-0 left-0 px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium whitespace-nowrap shadow-md transition hover:scale-105 ${
+                    isWarm ? meta.badgeWarm : meta.badgeDark
+                  } ${isSelected ? "ring-2 ring-white/40 scale-105" : ""}`}
+                  title="Klik untuk ubah label atau warna tali"
+                >
+                  {edge.label || "Hubungan"}
+                </button>
               );
             })}
-
-            {/* Preview tali saat sedang ditarik dari pin */}
-            {liveWireGeometry && (
-              <path
-                d={liveWireGeometry.d}
-                fill="none"
-                stroke="#FB7185"
-                strokeWidth={2.4}
-                strokeDasharray="6 5"
-                strokeLinecap="round"
-              />
-            )}
-          </svg>
-
-          {/* 3. Midpoint Label Badges pada setiap Tali (clickable HTML pills agar tajam & mudah diklik) */}
-          {activeBoard.edges.map((edge) => {
-            const fromNode = nodeMap.get(edge.fromNodeId);
-            const toNode = nodeMap.get(edge.toNodeId);
-            if (!fromNode || !toNode) return null;
-
-            const geom = computeCatenaryPath(
-              getNodePinAnchor(fromNode),
-              getNodePinAnchor(toNode)
-            );
-            const meta = EDGE_TONE_META[edge.tone];
-            const isSelected = selectedEdgeId === edge.id;
-
-            return (
-              <button
-                key={`label-${edge.id}`}
-                type="button"
-                data-edge-ui="true"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSelectedEdgeId(edge.id);
-                  setSelectedNodeId(null);
-                }}
-                style={{
-                  transform: `translate3d(${geom.midX}px, ${geom.midY}px, 0) translate(-50%, -50%)`,
-                  zIndex: isSelected ? 52 : 48,
-                }}
-                className={`absolute top-0 left-0 px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium whitespace-nowrap shadow-md transition hover:scale-105 ${
-                  isWarm ? meta.badgeWarm : meta.badgeDark
-                } ${isSelected ? "ring-2 ring-white/40 scale-105" : ""}`}
-                title="Klik untuk ubah label atau warna tali"
-              >
-                {edge.label || "Hubungan"}
-              </button>
-            );
-          })}
+          </div>
         </div>
 
         {/* Empty State saat papan kosong */}
@@ -2126,13 +2270,16 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
               maxLength={80}
               onChange={(e) => {
                 const value = e.target.value;
-                mutateActiveBoard((b) => ({
-                  ...b,
-                  updatedAt: new Date().toISOString(),
-                  edges: b.edges.map((edge) =>
-                    edge.id === selectedEdge.id ? { ...edge, label: value } : edge
-                  ),
-                }));
+                mutateActiveBoard(
+                  (b) => ({
+                    ...b,
+                    updatedAt: new Date().toISOString(),
+                    edges: b.edges.map((edge) =>
+                      edge.id === selectedEdge.id ? { ...edge, label: value } : edge
+                    ),
+                  }),
+                  { persist: "debounced" }
+                );
               }}
               placeholder="Label kausal (cth: Suku bunga ↑ → NIM)"
               className={`flex-1 min-w-[170px] h-8 px-2.5 rounded-[3px] border text-xs outline-none ${

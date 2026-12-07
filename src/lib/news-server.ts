@@ -435,6 +435,15 @@ function extractSourceDomain(rawItem: string, link: string): string | undefined 
   }
 }
 
+function isSafeHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function parseRssItems(xml: string, defaultPublisher: string): LiveMarketNewsItem[] {
   const items: LiveMarketNewsItem[] = [];
   const itemMatches = xml.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) || [];
@@ -447,7 +456,7 @@ export function parseRssItems(xml: string, defaultPublisher: string): LiveMarket
     const rawDescTag = readXmlTag(rawItem, "description");
     const rawSource = decodeHtmlEntities(readXmlTag(rawItem, "source"));
 
-    if (!title || !link) continue;
+    if (!title || !link || !isSafeHttpUrl(link)) continue;
 
     // Google News sering menyisipkan " - Nama Media" di akhir judul
     let publisher = rawSource || defaultPublisher;
