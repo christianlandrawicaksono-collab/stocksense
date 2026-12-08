@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "StocksSense — Riset Pasar Modal Indonesia & Makro Global",
     short_name: "StocksSense",
     description:
-      "Terminal intelijen pasar saham Indonesia (BEI/IHSG), berita global 3D interaktif, valuasi P/E Band, Paper Trading BEI, dan analis AI Gemini.",
+      "Platform riset saham Indonesia (BEI/IHSG) Tri-Mode: Berita Global 3D, Terminal Valuasi/EMA-BB-MACD/Time Machine 3D/Paper Trading, Research Canvas 2.5D, dan Analis AI Gemini.",
     start_url: "/",
     display: "standalone",
     background_color: "#080A0F",
