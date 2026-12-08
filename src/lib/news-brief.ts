@@ -128,7 +128,9 @@ export function filterNewsByTicker(
   const ticker = rawTicker.trim().toUpperCase();
   if (!/^[A-Z]{4}$/.test(ticker)) return [];
 
-  const tickerRegex = new RegExp(`\\b${ticker}\\b`, "i");
+  // Gunakan pencocokan case-sensitive huruf kapital (\bBBCA\b) agar kata umum
+  // seperti "mega", "auto", "bumi", "kota", "jaya", "bank", "hero", "aman" tidak false-positive.
+  const tickerRegex = new RegExp(`\\b${ticker}\\b`);
   const cleanHint = companyHint
     ? companyHint
         .replace(/\b(PT|Tbk\.?|Persero)\b/gi, "")
@@ -264,7 +266,7 @@ export function matchesNewsBaseFilters(
   if (normalizedTicker && /^[A-Z]{4}$/.test(normalizedTicker)) {
     const tickerMatch =
       item.tickers.includes(normalizedTicker) ||
-      new RegExp(`\\b${normalizedTicker}\\b`, "i").test(`${item.title} ${item.summary}`);
+      new RegExp(`\\b${normalizedTicker}\\b`).test(`${item.title} ${item.summary}`);
     if (!tickerMatch) {
       return false;
     }

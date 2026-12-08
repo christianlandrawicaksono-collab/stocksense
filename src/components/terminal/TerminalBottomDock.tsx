@@ -69,7 +69,7 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
           aria-pressed={isGlobalDeckOpen}
           onClick={onToggleGlobalDeck}
           title="Tampilkan / sembunyikan Radar Globe 3D & Ikhtisar (pintasan G)"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
+          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
             isGlobalDeckOpen
               ? "bg-[#161E2B] border-[#2A3446] text-slate-100"
               : "bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-[#131924]"
@@ -82,7 +82,8 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
             }`}
           />
           <Globe className="w-3 h-3" aria-hidden="true" />
-          <span>Globe 3D</span>
+          <span className="hidden sm:inline">Globe 3D</span>
+          <span className="sm:hidden">Globe</span>
         </motion.button>
 
         <motion.button
@@ -91,7 +92,7 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
           aria-pressed={isWatchlistVisible}
           onClick={onToggleWatchlistPane}
           title="Tampilkan / sembunyikan Watchlist (pintasan [)"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
+          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
             isWatchlistVisible
               ? "bg-[#161E2B] border-[#2A3446] text-slate-100"
               : "bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-[#131924]"
@@ -113,8 +114,8 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
           whileTap={{ scale: 0.96 }}
           aria-pressed={isQuickRailVisible}
           onClick={onToggleQuickRail}
-          title="Tampilkan / sembunyikan Panel Lot & Target (pintasan ])"
-          className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
+          title="Tampilkan / sembunyikan Desk Trading, Kalkulator Lot & Target (pintasan ])"
+          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
             isQuickRailVisible
               ? "bg-[#161E2B] border-[#2A3446] text-slate-100"
               : "bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-[#131924]"
@@ -127,7 +128,8 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
             }`}
           />
           <Calculator className="w-3 h-3" aria-hidden="true" />
-          <span>Lot &amp; Target</span>
+          <span className="hidden sm:inline">Desk &amp; Lot</span>
+          <span className="sm:hidden">Desk</span>
           {actionableSignalCount > 0 && (
             <span className="inline-flex items-center gap-0.5 px-1 py-0 rounded-[2px] bg-[#22C55E]/15 text-[#22C55E] font-mono text-[9.5px] font-bold tnum">
               <Target className="w-2.5 h-2.5" aria-hidden="true" />
@@ -142,19 +144,20 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
           aria-pressed={isAiModalOpen}
           onClick={onToggleAiModal}
           title="Buka / tutup Panel Konsultasi AI"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
+          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
             isAiModalOpen
               ? "bg-[#161E2B] border-[#2DD4BF]/45 text-[#2DD4BF] font-semibold"
               : "bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-[#131924]"
           }`}
         >
           <Sparkles className="w-3 h-3 text-[#2DD4BF]/80" aria-hidden="true" />
-          <span>AI Analis</span>
+          <span className="hidden sm:inline">AI Analis</span>
+          <span className="sm:hidden">AI</span>
         </motion.button>
       </div>
 
-      {/* Kanan: Telemetri Saham Aktif & Pintasan Keyboard */}
-      <div className="flex items-center gap-3 shrink-0 font-mono tnum">
+      {/* Kanan: Telemetri Saham Aktif & Pintasan Keyboard (disembunyikan di < sm agar 4 tombol dock muat penuh di HP) */}
+      <div className="hidden sm:flex items-center gap-3 shrink-0 font-mono tnum">
         <button
           type="button"
           onClick={onOpenCommandSearch}

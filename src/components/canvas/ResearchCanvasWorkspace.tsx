@@ -110,6 +110,13 @@ type DragInteraction =
       startClientX: number;
       startClientY: number;
       moved: boolean;
+    }
+  | {
+      kind: "pinch";
+      startDistance: number;
+      startViewport: CanvasViewport;
+      startMidX: number;
+      startMidY: number;
     };
 
 const EDGE_TONE_META: Record<
@@ -237,6 +244,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const stageRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const interactionRef = useRef<DragInteraction | null>(null);
+  const activeTouchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const workspaceRef = useRef<CanvasWorkspaceState>(workspace);
   const activeBoardRef = useRef<CanvasBoard>(activeBoard);
 
@@ -583,8 +591,41 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   // Pointer Move & Up global untuk pan, drag node 2.5D, resize zone, dan tarik tali dari pin
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType === "touch" && activeTouchPointersRef.current.has(e.pointerId)) {
+        activeTouchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
       const interaction = interactionRef.current;
       if (!interaction) return;
+
+      if (interaction.kind === "pinch") {
+        const pts = Array.from(activeTouchPointersRef.current.values());
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (pts.length < 2 || !rect) return;
+        const currDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const currMidX = (pts[0].x + pts[1].x) / 2 - rect.left;
+        const currMidY = (pts[0].y + pts[1].y) / 2 - rect.top;
+        const nextZoom = clampCanvasZoom(
+          interaction.startViewport.zoom * (currDist / Math.max(10, interaction.startDistance))
+        );
+        const zoomed = zoomViewportAroundPoint(
+          interaction.startViewport,
+          nextZoom,
+          interaction.startMidX,
+          interaction.startMidY
+        );
+        mutateActiveBoard(
+          (board) => ({
+            ...board,
+            viewport: {
+              zoom: zoomed.zoom,
+              x: Math.round(zoomed.x + (currMidX - interaction.startMidX)),
+              y: Math.round(zoomed.y + (currMidY - interaction.startMidY)),
+            },
+          }),
+          { persist: "memory" }
+        );
+        return;
+      }
 
       if (interaction.kind === "pan") {
         const dx = e.clientX - interaction.startClientX;
@@ -686,11 +727,17 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     };
 
     const handlePointerUp = (e: PointerEvent) => {
+      if (e.pointerType === "touch") {
+        activeTouchPointersRef.current.delete(e.pointerId);
+      }
       const interaction = interactionRef.current;
       if (!interaction) return;
+      if (interaction.kind === "pinch" && activeTouchPointersRef.current.size >= 2) {
+        return;
+      }
       interactionRef.current = null;
 
-      if (interaction.kind === "pan") {
+      if (interaction.kind === "pan" || interaction.kind === "pinch") {
         flushDirtyWorkspace();
         return;
       }
@@ -813,9 +860,29 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleUndo, mutateActiveBoard, selectedEdgeId, selectedNodeId]);
 
-  // Stage background pan
+  // Stage background pan & 2-finger pinch-to-zoom
   const handleStagePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === "touch") {
+        activeTouchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouchPointersRef.current.size === 2) {
+          const pts = Array.from(activeTouchPointersRef.current.values());
+          const rect = stageRef.current?.getBoundingClientRect();
+          if (rect) {
+            setDraggingNodeId(null);
+            setDragTilt({ rx: 0, ry: 0 });
+            interactionRef.current = {
+              kind: "pinch",
+              startDistance: Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
+              startViewport: { ...activeBoardRef.current.viewport },
+              startMidX: (pts[0].x + pts[1].x) / 2 - rect.left,
+              startMidY: (pts[0].y + pts[1].y) / 2 - rect.top,
+            };
+          }
+          return;
+        }
+      }
+
       if (e.button !== 0 && e.button !== 1) return;
       const target = e.target as HTMLElement;
       if (target.closest("[data-node-id]") || target.closest("[data-edge-ui='true']")) {
@@ -1467,7 +1534,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   return (
     <section
       aria-label="StocksSense Investigation Canvas"
-      className={`relative w-full h-[calc(100vh-56px)] min-h-[600px] flex flex-col overflow-hidden select-none transition-colors ${
+      className={`relative w-full h-[calc(100vh-56px)] min-h-[420px] flex flex-col overflow-hidden select-none transition-colors ${
         isWarm ? "bg-[#F2EFE7] text-[#1D1B18]" : "bg-[#090C12] text-slate-100"
       }`}
     >
@@ -1486,7 +1553,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       <div
         ref={stageRef}
         onPointerDown={handleStagePointerDown}
-        className={`relative flex-1 overflow-hidden ${
+        className={`relative flex-1 overflow-hidden touch-none ${
           toolMode === "connect" ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"
         }`}
         style={{

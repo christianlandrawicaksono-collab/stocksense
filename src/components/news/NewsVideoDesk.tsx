@@ -822,15 +822,24 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
                 </span>
               </button>
 
-              {/* Kontrol Kanan Bawah: Ikon Speaker + Hover Volume Scrubber (Default 75%) */}
+              {/* Kontrol Kanan Bawah: Ikon Speaker + Volume Scrubber ramah hover, klik/sentuh & keyboard */}
               <div
                 onMouseEnter={() => setIsSpeakerHovered(true)}
                 onMouseLeave={() => setIsSpeakerHovered(false)}
+                onFocus={() => setIsSpeakerHovered(true)}
+                onBlur={(e) => {
+                  const next = e.relatedTarget as Node | null;
+                  if (!next || !e.currentTarget.contains(next)) {
+                    setIsSpeakerHovered(false);
+                  }
+                }}
                 className="absolute bottom-3 right-3 z-20 flex items-center gap-2 rounded-full bg-[#0D1118]/78 backdrop-blur-xs border border-white/15 px-2.5 h-10 text-white transition-all duration-200"
               >
-                {isSpeakerHovered && shouldMountIframe && (
+                {(isSpeakerHovered || !isMuted) && shouldMountIframe && (
                   <div className="flex items-center gap-2 pl-1 pr-0.5">
                     <input
+                      id="spotlight-video-volume"
+                      name="spotlight-video-volume"
                       type="range"
                       aria-label="Atur volume"
                       min={0}
@@ -851,17 +860,12 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
                   onClick={handleToggleSpeaker}
                   aria-label={isMuted ? "Nyalakan suara 75%" : "Bisukan suara"}
                   title={isMuted ? "Klik untuk suara 75%" : `Suara aktif (${volume}%)`}
-                  className="inline-flex items-center gap-1.5 text-white hover:text-[#2DD4BF] transition-colors"
+                  className="inline-flex items-center gap-1.5 text-white hover:text-[#2DD4BF] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] rounded-full"
                 >
                   {isMuted ? (
                     <VolumeX className="w-4 h-4" aria-hidden="true" />
                   ) : (
                     <Volume2 className="w-4 h-4 text-[#2DD4BF]" aria-hidden="true" />
-                  )}
-                  {!isMuted && !isSpeakerHovered && (
-                    <span className="font-mono text-[10px] tnum text-slate-200 pr-0.5">
-                      {volume}%
-                    </span>
                   )}
                 </button>
               </div>

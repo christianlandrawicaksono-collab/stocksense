@@ -63,30 +63,40 @@ function MiniStockSparkline({
   isWarm: boolean;
 }) {
   const cacheKey = `${provider}:${ticker}:${range}`;
-  const [points, setPoints] = useState<MarketHistoryPoint[]>(() => {
+  const [fetchState, setFetchState] = useState<{
+    key: string;
+    points: MarketHistoryPoint[];
+    failed: boolean;
+  }>(() => {
     const cached = miniHistoryCache.get(cacheKey);
-    if (cached) return cached;
-    return provider === "illustrative" ? getIllustrativeHistoryPoints(ticker, range) : [];
+    if (cached) return { key: cacheKey, points: cached, failed: false };
+    return {
+      key: cacheKey,
+      points: provider === "illustrative" ? getIllustrativeHistoryPoints(ticker, range) : [],
+      failed: false,
+    };
   });
 
   useEffect(() => {
     const cached = miniHistoryCache.get(cacheKey);
-    if (cached) {
-      return;
-    }
-    if (provider !== "yahoo") {
+    if (cached || provider !== "yahoo") {
       return;
     }
     let cancelled = false;
     getHistory(ticker, range)
       .then((res) => {
-        if (!cancelled && res.points.length > 1) {
+        if (cancelled) return;
+        if (res.points.length > 1) {
           miniHistoryCache.set(cacheKey, res.points);
-          setPoints(res.points);
+          setFetchState({ key: cacheKey, points: res.points, failed: false });
+        } else {
+          setFetchState({ key: cacheKey, points: [], failed: true });
         }
       })
       .catch(() => {
-        // Fallback kosong halus
+        if (!cancelled) {
+          setFetchState({ key: cacheKey, points: [], failed: true });
+        }
       });
     return () => {
       cancelled = true;
@@ -96,10 +106,13 @@ function MiniStockSparkline({
   const effectivePoints = useMemo(() => {
     const cached = miniHistoryCache.get(cacheKey);
     if (cached && cached.length > 1) return cached;
-    if (points.length > 1) return points;
+    if (fetchState.key === cacheKey && fetchState.points.length > 1) return fetchState.points;
     if (provider !== "yahoo") return getIllustrativeHistoryPoints(ticker, range);
     return [];
-  }, [cacheKey, points, provider, ticker, range]);
+  }, [cacheKey, fetchState, provider, ticker, range]);
+
+  const isFailed =
+    provider === "yahoo" && fetchState.key === cacheKey && fetchState.failed && effectivePoints.length < 2;
 
   const spark = useMemo(() => {
     const closes = effectivePoints
@@ -150,7 +163,7 @@ function MiniStockSparkline({
             : "bg-[#080B11] border-[#1A2130] text-slate-500"
         }`}
       >
-        Memuat grafik {ticker}...
+        {isFailed ? `Grafik ${ticker} belum tersedia` : `Memuat grafik ${ticker}...`}
       </div>
     );
   }
@@ -350,7 +363,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
         <div
           onPointerDown={(e) => onCardPointerDown(node.id, e)}
           onClick={() => onSelect(node.id)}
-          className={`pointer-events-auto inline-flex items-center gap-2 px-2.5 py-1 -mt-3.5 ml-3 rounded-[3px] border text-[11px] font-mono uppercase tracking-wider cursor-grab active:cursor-grabbing ${zStyle.label}`}
+          className={`pointer-events-auto touch-none inline-flex items-center gap-2 px-2.5 py-1 -mt-3.5 ml-3 rounded-[3px] border text-[11px] font-mono uppercase tracking-wider cursor-grab active:cursor-grabbing ${zStyle.label}`}
         >
           <input
             id={`zone-title-${node.id}`}
@@ -399,7 +412,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
             aria-label="Ubah ukuran zona"
             title="Tarik untuk mengubah ukuran zona"
             onPointerDown={(e) => onResizeZonePointerDown(node.id, e)}
-            className={`pointer-events-auto absolute bottom-1 right-1 w-4 h-4 cursor-nwse-resize flex items-end justify-end p-0.5 opacity-60 hover:opacity-100 ${
+            className={`pointer-events-auto touch-none absolute bottom-0 right-0 w-7 h-7 cursor-nwse-resize flex items-end justify-end p-1.5 opacity-65 hover:opacity-100 ${
               isWarm ? "text-[#5A6068]" : "text-slate-400"
             }`}
           >
@@ -458,7 +471,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
           ? "box-shadow 160ms ease"
           : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease",
       }}
-      className={`group/card absolute select-none rounded-[4px] border cursor-grab active:cursor-grabbing ${elevationClass} ${selectionRing} ${
+      className={`group/card absolute touch-none select-none rounded-[4px] border cursor-grab active:cursor-grabbing ${elevationClass} ${selectionRing} ${
         node.type === "note"
           ? NOTE_TONE_STYLES[boardTheme][node.tone].card
           : isWarm
@@ -466,7 +479,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
           : "bg-[#0D1118] border-[#1F293B] text-slate-100"
       }`}
     >
-      {/* Push-Pin 3D Top-Center — Tarik dari pin untuk menarik benang merah detektif */}
+      {/* Push-Pin 3D Top-Center — area sentuh 36x36px dengan pin visual 20x20px */}
       <button
         type="button"
         data-pin-node-id={node.id}
@@ -474,12 +487,16 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
         title="Tarik dari pin ini ke kartu lain untuk menyambungkan benang merah"
         onPointerDown={(e) => onPinPointerDown(node.id, e)}
         onClick={(e) => onPinClick(node.id, e)}
-        className={`absolute -top-2.5 left-1/2 -translate-x-1/2 z-30 w-5 h-5 rounded-full shadow-[0_3px_6px_rgba(0,0,0,0.45),inset_-1px_-1px_2px_rgba(0,0,0,0.5)] cursor-crosshair transition-transform hover:scale-125 flex items-center justify-center ${pinColorStyle}`}
+        className="group/pin touch-none absolute -top-[18px] left-1/2 -translate-x-1/2 z-30 w-9 h-9 flex items-center justify-center cursor-crosshair focus-visible:outline-none"
       >
         <span
-          aria-hidden="true"
-          className="w-1.5 h-1.5 rounded-full bg-white/70 -translate-x-0.5 -translate-y-0.5"
-        />
+          className={`w-5 h-5 rounded-full shadow-[0_3px_6px_rgba(0,0,0,0.45),inset_-1px_-1px_2px_rgba(0,0,0,0.5)] transition-transform group-hover/pin:scale-125 group-focus-visible/pin:ring-2 group-focus-visible/pin:ring-[#1E7B85] flex items-center justify-center ${pinColorStyle}`}
+        >
+          <span
+            aria-hidden="true"
+            className="w-1.5 h-1.5 rounded-full bg-white/70 -translate-x-0.5 -translate-y-0.5"
+          />
+        </span>
       </button>
 
       {/* Mini Quick Actions di Pojok Kanan Atas (muncul saat hover/selected) */}

@@ -301,4 +301,29 @@ describe("news-brief & filterNewsByTicker helpers", () => {
     expect(qa[2].tickers).toContain("BRIS");
     expect(qa[3].answer).toContain("IHSG di 5.338,46 (+1,84%)");
   });
+
+  it("avoids false-positive ticker matches on common lowercase words in filterNewsByTicker", () => {
+    const sample: LiveMarketNewsItem[] = [
+      {
+        ...SAMPLE_ITEMS[0],
+        id: "fp-mega",
+        title: "Pemerintah Garap mega proyek jalan tol baru",
+        summary: "Proyek infrastruktur di kota besar berjalan lancar dan aman.",
+        tickers: [],
+      },
+      {
+        ...SAMPLE_ITEMS[0],
+        id: "real-mega",
+        title: "Bank Mega (MEGA) Catat Kenaikan Dana Pihak Ketiga",
+        summary: "Kinerja MEGA ditopang pertumbuhan tabungan.",
+        tickers: ["MEGA"],
+      },
+    ];
+
+    const matched = filterNewsByTicker(sample, "MEGA");
+    expect(matched.map((item) => item.id)).toEqual(["real-mega"]);
+
+    const filteredViaOptions = filterLiveNewsItems(sample, { tickerFilter: "MEGA" });
+    expect(filteredViaOptions.map((item) => item.id)).toEqual(["real-mega"]);
+  });
 });

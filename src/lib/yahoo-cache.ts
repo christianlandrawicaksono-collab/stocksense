@@ -86,12 +86,13 @@ export async function fetchYahooProfileCached(symbol: string): Promise<{
   description?: string;
   roe?: number;
   der?: number;
+  payoutRatio?: number;
 }> {
   "use cache";
   cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
 
   const qs = await yf.quoteSummary(symbol, {
-    modules: ["assetProfile", "financialData"],
+    modules: ["assetProfile", "financialData", "summaryDetail"],
   });
 
   if (!qs) {
@@ -100,6 +101,7 @@ export async function fetchYahooProfileCached(symbol: string): Promise<{
 
   const rawRoe = qs.financialData?.returnOnEquity;
   const rawDer = qs.financialData?.debtToEquity;
+  const rawPayout = qs.summaryDetail?.payoutRatio;
 
   return {
     sector: typeof qs.assetProfile?.sector === "string" ? qs.assetProfile.sector : undefined,
@@ -110,6 +112,10 @@ export async function fetchYahooProfileCached(symbol: string): Promise<{
         : undefined,
     roe: typeof rawRoe === "number" && isFinite(rawRoe) ? rawRoe * 100 : undefined,
     der: typeof rawDer === "number" && isFinite(rawDer) ? rawDer / 100 : undefined,
+    payoutRatio:
+      typeof rawPayout === "number" && isFinite(rawPayout) && rawPayout >= 0 && rawPayout <= 3
+        ? rawPayout * 100
+        : undefined,
   };
 }
 

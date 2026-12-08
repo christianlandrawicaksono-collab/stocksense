@@ -243,6 +243,53 @@ function readStr(obj: Record<string, unknown>, key: string): string | undefined 
 /**
  * Mengambil harga terakhir dan metrik valuasi untuk banyak kode saham IDX sekaligus.
  */
+/**
+ * Menormalkan Dividend Yield (%) dari Yahoo Finance agar konsisten dalam skala persen (misal 5.9 = 5,9%),
+ * mengantisipasi variasi Yahoo yang kadang mengirim desimal (0.059) vs persen (5.9) serta memverifikasi
+ * terhadap trailingAnnualDividendRate / price bila tersedia.
+ */
+export function normalizeYahooDividendYield(
+  qRec: Record<string, unknown>,
+  price: number
+): number | undefined {
+  const rawDivYield = readNum(qRec, "dividendYield");
+  const rawTrailingYield = readNum(qRec, "trailingAnnualDividendYield");
+  const rawTrailingRate = readPositiveNum(qRec, "trailingAnnualDividendRate");
+  const computedPct =
+    rawTrailingRate !== undefined && price > 0 ? (rawTrailingRate / price) * 100 : undefined;
+
+  if (rawDivYield !== undefined && rawDivYield >= 0) {
+    let pct = rawDivYield;
+    // Jika rawDivYield berupa desimal (0 < x < 0.6) dan rasio rate/price berada ~100x lebih besar,
+    // konversi desimal ke persen.
+    if (
+      pct > 0 &&
+      pct < 0.6 &&
+      computedPct !== undefined &&
+      computedPct >= 0.5 &&
+      Math.abs(pct * 100 - computedPct) < Math.abs(pct - computedPct)
+    ) {
+      pct = pct * 100;
+    }
+    if (pct >= 0 && pct <= 45) {
+      return Number(pct.toFixed(2));
+    }
+  }
+
+  if (rawTrailingYield !== undefined && rawTrailingYield >= 0) {
+    const pct = rawTrailingYield <= 0.6 ? rawTrailingYield * 100 : rawTrailingYield;
+    if (pct >= 0 && pct <= 45) {
+      return Number(pct.toFixed(2));
+    }
+  }
+
+  if (computedPct !== undefined && computedPct >= 0 && computedPct <= 45) {
+    return Number(computedPct.toFixed(2));
+  }
+
+  return undefined;
+}
+
 export async function getBatchQuotesServer(
   tickers: string[]
 ): Promise<Record<string, ServerQuoteItem>> {
@@ -344,11 +391,7 @@ export async function getBatchQuotesServer(
           bvps = undefined;
         }
 
-        const rawDivYield = readNum(qRec, "dividendYield");
-        const dividendYield =
-          rawDivYield !== undefined && rawDivYield >= 0 && rawDivYield < 100
-            ? rawDivYield
-            : undefined;
+        const dividendYield = normalizeYahooDividendYield(qRec, price);
 
         const rawMcap = readPositiveNum(qRec, "marketCap");
         const marketCapTrillion = rawMcap ? rawMcap / 1e12 : undefined;
@@ -391,39 +434,49 @@ export async function getBatchQuotesServer(
       }
     }
 
-    // Enrich non-curated custom tickers with sector, ROE, and DER (15m cache + Next cache)
-    const customToEnrich = Object.values(result)
-      .filter((item) => !STOCKS_DATA.some((s) => s.ticker === item.ticker))
+    // Enrich seluruh emiten (termasuk 9 saham kurasi) dengan ROE & DER live dari Yahoo Finance
+    // (15m memory cache + Next.js "use cache"); fallback ke STOCKS_DATA hanya bila Yahoo tidak menyediakan nilainya.
+    const tickersToEnrich = Object.values(result)
       .filter((item) => {
+        const curatedMeta = STOCKS_DATA.find((s) => s.ticker === item.ticker);
         const cachedMeta = profileSummaryCache.get(item.ticker);
         if (cachedMeta && now - cachedMeta.cachedAt < PROFILE_SUMMARY_TTL_MS) {
-          item.sector = cachedMeta.data.sector;
-          item.roe = cachedMeta.data.roe;
-          item.der = cachedMeta.data.der;
-          quotesCache.set(item.ticker, { data: item, cachedAt: now });
+          const updated: ServerQuoteItem = {
+            ...item,
+            sector: curatedMeta?.sector || cachedMeta.data.sector || item.sector,
+            roe: cachedMeta.data.roe ?? item.roe,
+            der: cachedMeta.data.der ?? item.der,
+          };
+          quotesCache.set(item.ticker, { data: updated, cachedAt: now });
+          result[item.ticker] = updated;
           return false;
         }
         return true;
       })
-      .slice(0, 10);
+      .slice(0, 12);
 
-    if (customToEnrich.length > 0) {
+    if (tickersToEnrich.length > 0) {
       const profileResults = await Promise.allSettled(
-        customToEnrich.map((item) => fetchYahooProfileCached(`${item.ticker}.JK`))
+        tickersToEnrich.map((item) => fetchYahooProfileCached(`${item.ticker}.JK`))
       );
       profileResults.forEach((res, idx) => {
-        const target = customToEnrich[idx];
+        const target = tickersToEnrich[idx];
+        const curatedMeta = STOCKS_DATA.find((s) => s.ticker === target.ticker);
         if (res.status === "fulfilled" && res.value) {
           const meta: ProfileSummaryMeta = {
-            sector: localizeYahooSector(res.value.sector),
+            sector: curatedMeta?.sector || localizeYahooSector(res.value.sector),
             roe: res.value.roe,
             der: res.value.der,
           };
           profileSummaryCache.set(target.ticker, { data: meta, cachedAt: now });
-          target.sector = meta.sector;
-          target.roe = meta.roe;
-          target.der = meta.der;
-          quotesCache.set(target.ticker, { data: target, cachedAt: now });
+          const updated: ServerQuoteItem = {
+            ...target,
+            sector: meta.sector || target.sector,
+            roe: meta.roe ?? target.roe,
+            der: meta.der ?? target.der,
+          };
+          quotesCache.set(target.ticker, { data: updated, cachedAt: now });
+          result[target.ticker] = updated;
         }
       });
     }
@@ -824,7 +877,12 @@ export async function getStockProfileServer(
       };
     }
 
-    const quotes = await getBatchQuotesServer([ticker]);
+    const [quotesRes, profileRes] = await Promise.allSettled([
+      getBatchQuotesServer([ticker]),
+      fetchYahooProfileCached(`${ticker}.JK`),
+    ]);
+    const quotes = quotesRes.status === "fulfilled" ? quotesRes.value : {};
+    const liveProfile = profileRes.status === "fulfilled" ? profileRes.value : undefined;
     const q = quotes[ticker];
     const isLive = Boolean(q && !q.isFallback);
 
@@ -846,9 +904,12 @@ export async function getStockProfileServer(
       marketCapTrillion:
         isLive && q?.marketCapTrillion ? q.marketCapTrillion : curated.marketCapTrillion,
       financialCurrency: q?.financialCurrency ?? "IDR",
-      roe: curated.roe,
-      der: curated.der,
-      payoutRatio: curated.payoutRatio,
+      roe: isLive && liveProfile?.roe !== undefined ? liveProfile.roe : isLive && q?.roe !== undefined ? q.roe : curated.roe,
+      der: isLive && liveProfile?.der !== undefined ? liveProfile.der : isLive && q?.der !== undefined ? q.der : curated.der,
+      payoutRatio:
+        isLive && liveProfile?.payoutRatio !== undefined
+          ? liveProfile.payoutRatio
+          : curated.payoutRatio,
       historicalPeMean: curated.historicalPeMean,
       peSd1Plus: curated.peSd1Plus,
       peSd1Minus: curated.peSd1Minus,
