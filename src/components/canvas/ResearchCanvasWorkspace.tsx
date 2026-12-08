@@ -7,36 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import {
-  ArrowLeftRight,
-  ArrowRight,
-  Check,
-  ChevronRight,
-  Cloud,
-  Download,
-  FilePlus2,
-  FolderKanban,
-  GitBranch,
-  Maximize2,
-  Minus,
-  Moon,
-  MousePointer2,
-  Newspaper,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  Redo2,
-  RotateCcw,
-  SquareDashed,
-  StickyNote,
-  Sun,
-  Trash2,
-  TrendingUp,
-  Undo2,
-  Upload,
-  X,
-} from "lucide-react";
+import { useReducedMotion } from "framer-motion";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { LiveMarketNewsItem } from "@/types/market";
@@ -61,14 +32,23 @@ import {
   zoomViewportAroundPoint,
   type CanvasBoard,
   type CanvasEdge,
-  type CanvasEdgeStyle,
-  type CanvasEdgeTone,
   type CanvasNode,
   type CanvasViewport,
   type CanvasWorkspaceState,
 } from "@/lib/research-canvas";
 import { CanvasNodeCard } from "./CanvasNodeCard";
 import { CanvasInsertDrawer } from "./CanvasInsertDrawer";
+import { CanvasLeftRail } from "./CanvasLeftRail";
+import { CanvasEdgeLayer } from "./CanvasEdgeLayer";
+import { CanvasEdgeInspector } from "./CanvasEdgeInspector";
+import { CanvasOverlaysAndMinimap } from "./CanvasOverlaysAndMinimap";
+import {
+  clampTilt,
+  FLYOUT_SPRING,
+  RAIL_SPRING,
+  REDUCED_TRANSITION,
+  type CanvasToastState,
+} from "./canvasConstants";
 
 interface ResearchCanvasWorkspaceProps {
   provider: MarketProvider;
@@ -121,79 +101,6 @@ type DragInteraction =
       startMidX: number;
       startMidY: number;
     };
-
-const EDGE_TONE_META: Record<
-  CanvasEdgeTone,
-  { stroke: string; glow: string; label: string; badgeDark: string; badgeWarm: string }
-> = {
-  red: {
-    stroke: "#E11D48",
-    glow: "rgba(225,29,72,0.45)",
-    label: "Kausal",
-    badgeDark: "bg-[#2A0E16]/95 border-[#E11D48]/55 text-[#FDA4AF]",
-    badgeWarm: "bg-[#FFF1F2]/95 border-[#E11D48]/50 text-[#9F1239]",
-  },
-  teal: {
-    stroke: "#14B8A6",
-    glow: "rgba(20,184,166,0.4)",
-    label: "Konfirmasi",
-    badgeDark: "bg-[#0B2528]/95 border-[#14B8A6]/55 text-[#5EEAD4]",
-    badgeWarm: "bg-[#F0FDFA]/95 border-[#0D9488]/50 text-[#115E59]",
-  },
-  amber: {
-    stroke: "#F59E0B",
-    glow: "rgba(245,158,11,0.4)",
-    label: "Risiko",
-    badgeDark: "bg-[#281E0B]/95 border-[#F59E0B]/55 text-[#FCD34D]",
-    badgeWarm: "bg-[#FFFBEB]/95 border-[#D97706]/50 text-[#92400E]",
-  },
-};
-
-const RAIL_SPRING = {
-  type: "spring" as const,
-  stiffness: 400,
-  damping: 32,
-  mass: 0.75,
-};
-
-const FLYOUT_SPRING = {
-  type: "spring" as const,
-  stiffness: 420,
-  damping: 30,
-  mass: 0.7,
-};
-
-const REDUCED_TRANSITION = { duration: 0.08 };
-
-const FLYOUT_VARIANTS = {
-  hidden: { opacity: 0, x: -10, scale: 0.97 },
-  visible: { opacity: 1, x: 0, scale: 1 },
-  exit: { opacity: 0, x: -8, scale: 0.97 },
-};
-
-const LABEL_VARIANTS = {
-  hidden: { opacity: 0, x: -6 },
-  visible: { opacity: 1, x: 0 },
-  exit: { opacity: 0, x: -4 },
-};
-
-const TOAST_VARIANTS = {
-  hidden: { opacity: 0, y: -8, scale: 0.98 },
-  visible: { opacity: 1, y: 0, scale: 1 },
-  exit: { opacity: 0, y: -6, scale: 0.98 },
-};
-
-const RAIL_FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E7B85] focus-visible:ring-offset-1";
-
-interface CanvasToastState {
-  message: string;
-  canUndo?: boolean;
-}
-
-function clampTilt(val: number): number {
-  return Math.max(-4, Math.min(4, val));
-}
 
 export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = ({
   provider,
@@ -1637,568 +1544,69 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         }}
       >
         {/* FLOATING AUTO-EXPANDING LEFT RAIL + SIBLING UNCLIPPED BOARD FLYOUT */}
-        <div
-          className="absolute left-3 top-3 z-40 flex items-start gap-2.5 pointer-events-none"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <motion.aside
-            layout
-            layoutDependency={isRailExpanded}
-            transition={railTransition}
-            aria-label="Alat Canvas Investigasi"
-            data-canvas-scrollable="true"
-            onMouseEnter={handleRailMouseEnter}
-            onMouseLeave={handleRailMouseLeave}
-            onFocusCapture={handleRailFocusCapture}
-            onBlurCapture={handleRailBlurCapture}
-            className={`pointer-events-auto rounded-[10px] border backdrop-blur-md flex flex-col py-2 px-1.5 select-none overflow-hidden ${
-              isRailExpanded ? "w-[216px]" : "w-[52px]"
-            } ${
-              isWarm
-                ? "bg-[#FCFBF7]/94 border-[#D8D1C2] text-[#1D1B18] shadow-[0_12px_32px_rgba(24,22,18,0.12)]"
-                : "bg-[#0D121C]/94 border-[#1F2B3E] text-slate-100 shadow-[0_16px_40px_rgba(0,0,0,0.55)]"
-            }`}
-          >
-            {/* 1. Header Papan + Tombol Lock/Minimize Rail */}
-            <div className="flex flex-col gap-1">
-              {isRenamingBoard ? (
-                <div className="flex items-center gap-1 px-0.5">
-                  <input
-                    id="canvas-board-title-input"
-                    name="canvas-board-title"
-                    type="text"
-                    autoFocus
-                    value={boardTitleDraft}
-                    onChange={(e) => setBoardTitleDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleCommitRenameBoard();
-                      if (e.key === "Escape") setIsRenamingBoard(false);
-                    }}
-                    onBlur={handleCommitRenameBoard}
-                    className={`h-8 flex-1 min-w-0 px-2 rounded-[6px] border text-xs font-medium ${RAIL_FOCUS_RING} ${
-                      isWarm
-                        ? "bg-white border-[#1E7B85] text-[#1D1B18]"
-                        : "bg-[#111622] border-[#2DD4BF] text-slate-100"
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCommitRenameBoard}
-                    className={`h-8 w-8 shrink-0 rounded-[6px] bg-[#1E7B85] text-white flex items-center justify-center ${RAIL_FOCUS_RING}`}
-                    title="Simpan nama papan"
-                    aria-label="Simpan nama papan"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setIsBoardMenuOpen((prev) => !prev)}
-                    className={`relative h-9 flex-1 min-w-0 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-semibold transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                      isBoardMenuOpen
-                        ? isWarm
-                          ? "bg-[#1E7B85]/14 text-[#115E59]"
-                          : "bg-[#1E7B85]/22 text-[#2DD4BF]"
-                        : isWarm
-                          ? "hover:bg-[#EFECE3] text-[#1D1B18]"
-                          : "hover:bg-[#161F2E] text-slate-100"
-                    }`}
-                    title={`Kelola papan: ${activeBoard.title} (${activeBoard.nodes.length} item)`}
-                    aria-expanded={isBoardMenuOpen}
-                    aria-haspopup="dialog"
-                    aria-label={`Kelola papan ${activeBoard.title}`}
-                  >
-                    <span className="relative w-5 h-5 shrink-0 flex items-center justify-center">
-                      <FolderKanban className="w-4 h-4 text-[#1E7B85]" aria-hidden="true" />
-                      {!isRailExpanded && (
-                        <span
-                          className={`absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full text-[9px] font-mono font-bold flex items-center justify-center tnum ${
-                            isWarm
-                              ? "bg-[#1E7B85] text-white"
-                              : "bg-[#2DD4BF] text-[#080A0F]"
-                          }`}
-                        >
-                          {activeBoard.nodes.length}
-                        </span>
-                      )}
-                    </span>
-
-                    <AnimatePresence initial={false}>
-                      {isRailExpanded && (
-                        <motion.span
-                          key="rail-board-label"
-                          variants={LABEL_VARIANTS}
-                          initial="hidden"
-                          animate="visible"
-                          exit="exit"
-                          transition={flyoutTransition}
-                          className="flex-1 min-w-0 flex items-center justify-between gap-1.5"
-                        >
-                          <span className="truncate text-left">{activeBoard.title}</span>
-                          <span className="flex items-center gap-1 shrink-0">
-                            <span
-                              className={`font-mono text-[10px] tnum px-1.5 py-0.5 rounded-[4px] ${
-                                isWarm
-                                  ? "bg-[#EFECE3] text-[#5C564C]"
-                                  : "bg-[#172030] text-slate-300"
-                              }`}
-                            >
-                              {activeBoard.nodes.length}
-                            </span>
-                            <ChevronRight
-                              className={`w-3.5 h-3.5 opacity-60 transition-transform ${
-                                isBoardMenuOpen ? "rotate-90" : ""
-                              }`}
-                              aria-hidden="true"
-                            />
-                          </span>
-                        </motion.span>
-                      )}
-                    </AnimatePresence>
-                  </button>
-
-                  {isRailExpanded && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsRailPinned((prev) => {
-                          const next = !prev;
-                          if (!next) {
-                            setIsRailHovered(false);
-                            setIsRailFocused(false);
-                          }
-                          return next;
-                        });
-                      }}
-                      className={`h-8 w-7 shrink-0 rounded-[6px] flex items-center justify-center transition-colors ${RAIL_FOCUS_RING} ${
-                        isRailPinned
-                          ? isWarm
-                            ? "bg-[#1E7B85]/14 text-[#1E7B85]"
-                            : "bg-[#1E7B85]/22 text-[#2DD4BF]"
-                          : isWarm
-                            ? "text-[#787165] hover:bg-[#EFECE3] hover:text-[#1D1B18]"
-                            : "text-slate-400 hover:bg-[#161F2E] hover:text-slate-100"
-                      }`}
-                      title={
-                        isRailPinned
-                          ? "Lepas kunci panel samping (otomatis mengecil)"
-                          : "Kunci panel samping tetap terbuka"
-                      }
-                      aria-label={isRailPinned ? "Lepas kunci panel samping" : "Kunci panel samping"}
-                    >
-                      {isRailPinned ? (
-                        <PanelLeftClose className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <PanelLeftOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div
-              className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`}
-            />
-
-            {/* 2. Mode Alat: Geser & Tali Merah */}
-            <div className="flex flex-col gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setToolMode("select");
-                  setConnectSourceNodeId(null);
-                }}
-                className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                  toolMode === "select"
-                    ? "bg-[#1E7B85] text-white shadow-sm"
-                    : isWarm
-                      ? "text-[#4D473E] hover:bg-[#EFECE3] hover:text-[#1D1B18]"
-                      : "text-slate-300 hover:bg-[#161F2E] hover:text-white"
-                }`}
-                title="Mode Geser & Pilih Kartu"
-                aria-label="Geser"
-                aria-pressed={toolMode === "select"}
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <MousePointer2 className="w-4 h-4" aria-hidden="true" />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">Geser</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setToolMode("connect");
-                  setSelectedEdgeId(null);
-                }}
-                className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                  toolMode === "connect"
-                    ? "bg-[#E11D48] text-white shadow-sm"
-                    : isWarm
-                      ? "text-[#4D473E] hover:bg-[#EFECE3] hover:text-[#1D1B18]"
-                      : "text-slate-300 hover:bg-[#161F2E] hover:text-white"
-                }`}
-                title="Mode Tali Merah: hubungkan dua kartu"
-                aria-label="Tali Merah"
-                aria-pressed={toolMode === "connect"}
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <GitBranch className="w-4 h-4" aria-hidden="true" />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">Tali Merah</span>}
-              </button>
-            </div>
-
-            <div
-              className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`}
-            />
-
-            {/* 3. Tambah Kartu: Chart, Berita, Catatan, Zona */}
-            <div className="flex flex-col gap-1">
-              <button
-                type="button"
-                onClick={() =>
-                  setInsertDrawer((prev) => ({
-                    open: !(prev.open && prev.tab === "stock"),
-                    tab: "stock",
-                  }))
-                }
-                className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                  insertDrawer.open && insertDrawer.tab === "stock"
-                    ? "bg-[#1E7B85] text-white shadow-sm"
-                    : isWarm
-                      ? "text-[#2A2723] hover:bg-[#EFECE3]"
-                      : "text-slate-200 hover:bg-[#161F2E]"
-                }`}
-                title="Tambah Mini-Chart Saham BEI"
-                aria-label="Tambah Chart"
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <TrendingUp
-                    className={`w-4 h-4 ${
-                      insertDrawer.open && insertDrawer.tab === "stock"
-                        ? "text-white"
-                        : "text-[#1E7B85]"
-                    }`}
-                    aria-hidden="true"
-                  />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">+ Chart</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setInsertDrawer((prev) => ({
-                    open: !(prev.open && prev.tab === "news"),
-                    tab: "news",
-                  }))
-                }
-                className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                  insertDrawer.open && insertDrawer.tab === "news"
-                    ? "bg-[#1E7B85] text-white shadow-sm"
-                    : isWarm
-                      ? "text-[#2A2723] hover:bg-[#EFECE3]"
-                      : "text-slate-200 hover:bg-[#161F2E]"
-                }`}
-                title="Tambah Kliping Berita Live"
-                aria-label="Tambah Berita"
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <Newspaper
-                    className={`w-4 h-4 ${
-                      insertDrawer.open && insertDrawer.tab === "news"
-                        ? "text-white"
-                        : "text-amber-600"
-                    }`}
-                    aria-hidden="true"
-                  />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">+ Berita</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleAddNoteNode}
-                className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                  isWarm
-                    ? "text-[#2A2723] hover:bg-[#EFECE3]"
-                    : "text-slate-200 hover:bg-[#161F2E]"
-                }`}
-                title="Tambah Catatan Tesis"
-                aria-label="Tambah Catatan"
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <StickyNote className="w-4 h-4 text-amber-500" aria-hidden="true" />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">+ Catatan</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleAddZoneNode}
-                className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                  isWarm
-                    ? "text-[#2A2723] hover:bg-[#EFECE3]"
-                    : "text-slate-200 hover:bg-[#161F2E]"
-                }`}
-                title="Tambah Zona Pengelompokan"
-                aria-label="Tambah Zona"
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <SquareDashed className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">+ Zona</span>}
-              </button>
-            </div>
-
-            <div
-              className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`}
-            />
-
-            {/* 4. Utilitas Meja: Undo, Tema (Warm Desk <-> Obsidian), Ekspor & Impor JSON */}
-            <div className="flex flex-col gap-1">
-              <button
-                type="button"
-                onClick={handleUndo}
-                disabled={undoStack.length === 0}
-                className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden disabled:opacity-35 ${RAIL_FOCUS_RING} ${
-                  isWarm
-                    ? "text-[#4D473E] hover:bg-[#EFECE3]"
-                    : "text-slate-300 hover:bg-[#161F2E]"
-                }`}
-                title="Batalkan perubahan terakhir (Ctrl+Z)"
-                aria-label="Undo"
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">Undo</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleRedo}
-                disabled={redoStack.length === 0}
-                className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden disabled:opacity-35 ${RAIL_FOCUS_RING} ${
-                  isWarm
-                    ? "text-[#4D473E] hover:bg-[#EFECE3]"
-                    : "text-slate-300 hover:bg-[#161F2E]"
-                }`}
-                title="Ulangi perubahan yang dibatalkan (Ctrl+Shift+Z / Ctrl+Y)"
-                aria-label="Redo"
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">Redo</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleToggleTheme}
-                className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                  isWarm
-                    ? "text-[#4D473E] hover:bg-[#EFECE3]"
-                    : "text-slate-300 hover:bg-[#161F2E]"
-                }`}
-                title="Ganti tema meja Canvas (Warm Desk / Obsidian)"
-                aria-label={isWarm ? "Ganti ke tema Obsidian" : "Ganti ke tema Warm Desk"}
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  {isWarm ? (
-                    <Moon className="w-3.5 h-3.5 text-slate-700" aria-hidden="true" />
-                  ) : (
-                    <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                  )}
-                </span>
-                {isRailExpanded && (
-                  <span className="whitespace-nowrap">
-                    {isWarm ? "Obsidian" : "Warm Desk"}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportJson}
-                className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                  isWarm
-                    ? "text-[#4D473E] hover:bg-[#EFECE3]"
-                    : "text-slate-300 hover:bg-[#161F2E]"
-                }`}
-                title="Ekspor papan ke file .json"
-                aria-label="Ekspor JSON"
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">Ekspor JSON</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
-                  isWarm
-                    ? "text-[#4D473E] hover:bg-[#EFECE3]"
-                    : "text-slate-300 hover:bg-[#161F2E]"
-                }`}
-                title="Impor papan dari file .json"
-                aria-label="Impor JSON"
-              >
-                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
-                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                </span>
-                {isRailExpanded && <span className="whitespace-nowrap">Impor JSON</span>}
-              </button>
-            </div>
-          </motion.aside>
-
-          {/* BOARD MANAGER FLYOUT — Sibling di samping kanan rail, 100% bebas clipping & scrollbar terisolasi */}
-          <AnimatePresence>
-            {isBoardMenuOpen && (
-              <motion.div
-                key="board-manager-flyout"
-                role="dialog"
-                aria-label="Kelola Papan Investigasi"
-                data-canvas-scrollable="true"
-                variants={FLYOUT_VARIANTS}
-                initial="hidden"
-                animate="visible"
-                exit="exit"
-                transition={flyoutTransition}
-                className={`pointer-events-auto w-[min(272px,calc(100vw-88px))] max-h-[calc(100vh-92px)] rounded-[10px] border shadow-2xl overflow-hidden flex flex-col text-xs ${
-                  isWarm
-                    ? "bg-[#FCFBF7] border-[#D8D1C2] text-[#1D1B18]"
-                    : "bg-[#111622] border-[#233044] text-slate-100"
-                }`}
-              >
-                <div
-                  className={`px-3 py-2.5 border-b flex items-center justify-between text-[10px] font-mono uppercase tracking-wider shrink-0 ${
-                    isWarm
-                      ? "bg-[#F4F0E6] border-[#E4DEC9] text-[#6B6456]"
-                      : "bg-[#0B0F17] border-[#1C2536] text-slate-400"
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    {isAuthenticated && (
-                      <Cloud
-                        className={`w-3 h-3 ${
-                          syncStatus === "error"
-                            ? "text-rose-500"
-                            : syncStatus === "saving"
-                              ? "text-amber-500 animate-pulse"
-                              : "text-[#1E7B85]"
-                        }`}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span>
-                      {isAuthenticated ? "Papan Cloud" : "Papan Lokal"} ({workspace.boards.length}/
-                      {MAX_CANVAS_BOARDS})
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsBoardMenuOpen(false);
-                      setBoardTitleDraft(activeBoard.title);
-                      setIsRenamingBoard(true);
-                    }}
-                    className={`text-[#1E7B85] hover:underline font-sans normal-case font-semibold rounded px-1 ${RAIL_FOCUS_RING}`}
-                  >
-                    Ubah Nama
-                  </button>
-                </div>
-
-                <div
-                  className="max-h-52 overflow-y-auto py-1"
-                  style={{ colorScheme: isWarm ? "light" : "dark" }}
-                >
-                  {workspace.boards.map((board) => {
-                    const isActive = board.id === activeBoard.id;
-                    return (
-                      <button
-                        key={board.id}
-                        type="button"
-                        onClick={() => handleSelectBoard(board.id)}
-                        title={board.title}
-                        className={`w-full px-3 py-2 flex items-center justify-between text-left transition-colors ${RAIL_FOCUS_RING} ${
-                          isActive
-                            ? isWarm
-                              ? "bg-[#1E7B85]/12 text-[#115E59] font-semibold"
-                              : "bg-[#1E7B85]/20 text-[#2DD4BF] font-semibold"
-                            : isWarm
-                              ? "hover:bg-[#F3EFE4]"
-                              : "hover:bg-[#172030]"
-                        }`}
-                      >
-                        <span className="truncate pr-2">{board.title}</span>
-                        <span className="font-mono text-[10px] opacity-70 shrink-0 tnum">
-                          {board.nodes.length} item
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div
-                  className={`p-1.5 border-t space-y-1 shrink-0 ${
-                    isWarm
-                      ? "border-[#E4DEC9] bg-[#F8F5EC]"
-                      : "border-[#1C2536] bg-[#0B0F17]"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={handleCreateNewBoard}
-                    disabled={workspace.boards.length >= MAX_CANVAS_BOARDS}
-                    className={`w-full px-2.5 py-2 rounded-[6px] flex items-center gap-2 transition-colors disabled:opacity-40 ${RAIL_FOCUS_RING} ${
-                      isWarm ? "hover:bg-[#ECE7DA]" : "hover:bg-[#172030]"
-                    }`}
-                  >
-                    <FilePlus2 className="w-3.5 h-3.5 text-[#1E7B85] shrink-0" aria-hidden="true" />
-                    <span>
-                      {workspace.boards.length >= MAX_CANVAS_BOARDS
-                        ? "Slot Papan Penuh (5/5)"
-                        : "+ Papan Investigasi Baru"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLoadStarterTemplate}
-                    className={`w-full px-2.5 py-2 rounded-[6px] flex items-center gap-2 transition-colors ${RAIL_FOCUS_RING} ${
-                      isWarm ? "hover:bg-[#ECE7DA]" : "hover:bg-[#172030]"
-                    }`}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
-                    <span>Muat Template Contoh</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDeleteCurrentBoard}
-                    className={`w-full px-2.5 py-2 rounded-[6px] flex items-center gap-2 transition-colors ${RAIL_FOCUS_RING} ${
-                      isWarm
-                        ? "text-rose-700 hover:bg-rose-50"
-                        : "text-rose-400 hover:bg-rose-950/40"
-                    }`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>
-                      {workspace.boards.length > 1
-                        ? "Hapus Papan Ini"
-                        : "Bersihkan Papan"}
-                    </span>
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+        <CanvasLeftRail
+          isWarm={isWarm}
+          isAuthenticated={isAuthenticated}
+          syncStatus={syncStatus}
+          boards={workspace.boards}
+          activeBoard={activeBoard}
+          isRailExpanded={isRailExpanded}
+          isRailPinned={isRailPinned}
+          railTransition={railTransition}
+          flyoutTransition={flyoutTransition}
+          isBoardMenuOpen={isBoardMenuOpen}
+          isRenamingBoard={isRenamingBoard}
+          boardTitleDraft={boardTitleDraft}
+          toolMode={toolMode}
+          insertDrawer={insertDrawer}
+          canUndo={undoStack.length > 0}
+          canRedo={redoStack.length > 0}
+          onRailMouseEnter={handleRailMouseEnter}
+          onRailMouseLeave={handleRailMouseLeave}
+          onRailFocusCapture={handleRailFocusCapture}
+          onRailBlurCapture={handleRailBlurCapture}
+          onToggleBoardMenu={() => setIsBoardMenuOpen((prev) => !prev)}
+          onStartRenameBoard={() => {
+            setIsBoardMenuOpen(false);
+            setBoardTitleDraft(activeBoard.title);
+            setIsRenamingBoard(true);
+          }}
+          onChangeBoardTitleDraft={setBoardTitleDraft}
+          onCommitRenameBoard={handleCommitRenameBoard}
+          onCancelRenameBoard={() => setIsRenamingBoard(false)}
+          onTogglePinRail={() => {
+            setIsRailPinned((prev) => {
+              const next = !prev;
+              if (!next) {
+                setIsRailHovered(false);
+                setIsRailFocused(false);
+              }
+              return next;
+            });
+          }}
+          onSelectTool={(mode) => {
+            setToolMode(mode);
+            if (mode === "select") setConnectSourceNodeId(null);
+            else setSelectedEdgeId(null);
+          }}
+          onToggleInsertDrawer={(tab) =>
+            setInsertDrawer((prev) => ({
+              open: !(prev.open && prev.tab === tab),
+              tab,
+            }))
+          }
+          onAddNoteNode={handleAddNoteNode}
+          onAddZoneNode={handleAddZoneNode}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onToggleTheme={handleToggleTheme}
+          onExportJson={handleExportJson}
+          onRequestImportJson={() => fileInputRef.current?.click()}
+          onSelectBoard={handleSelectBoard}
+          onCreateNewBoard={handleCreateNewBoard}
+          onLoadStarterTemplate={handleLoadStarterTemplate}
+          onDeleteCurrentBoard={handleDeleteCurrentBoard}
+        />
         {/* Subtle studio vignette */}
         <div
           aria-hidden="true"
@@ -2245,605 +1653,129 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           </div>
 
           {/* 2. Stacking Layer Tali Catenary & Pill Label (selalu di z-20 di atas seluruh kartu) */}
-          <div className="relative z-20">
-            <svg
-              aria-label="Tali penghubung investigasi"
-              className="absolute top-0 left-0 overflow-visible pointer-events-none"
-              style={{ width: 1, height: 1 }}
-            >
-              <defs>
-                <filter
-                  id="canvas-string-shadow"
-                  x="-30%"
-                  y="-30%"
-                  width="160%"
-                  height="160%"
-                >
-                  <feDropShadow
-                    dx="0"
-                    dy="5"
-                    stdDeviation="3"
-                    floodColor={isWarm ? "#2A241E" : "#000000"}
-                    floodOpacity={isWarm ? "0.28" : "0.62"}
-                  />
-                </filter>
-                {(["red", "teal", "amber"] as CanvasEdgeTone[]).map((tone) => (
-                  <marker
-                    key={`arrow-${tone}`}
-                    id={`canvas-arrow-${tone}`}
-                    viewBox="0 0 10 10"
-                    refX="9"
-                    refY="5"
-                    markerWidth="6.5"
-                    markerHeight="6.5"
-                    orient="auto"
-                  >
-                    <path d="M 0 1 L 10 5 L 0 9 L 2.2 5 z" fill={EDGE_TONE_META[tone].stroke} />
-                  </marker>
-                ))}
-              </defs>
-
-              {renderedEdges.map(({ edge, fromPt, toPt, geom }) => {
-                const meta = EDGE_TONE_META[edge.tone];
-                const isSelected = selectedEdgeId === edge.id;
-                const isDirected = edge.directed !== false;
-                const isDashed = edge.style === "dashed";
-
-                return (
-                  <g key={edge.id} data-edge-ui="true">
-                    {/* Hit area lebar supaya mudah diklik */}
-                    <path
-                      d={geom.d}
-                      fill="none"
-                      stroke="transparent"
-                      strokeWidth={18}
-                      className="pointer-events-auto cursor-pointer"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedEdgeId(edge.id);
-                        setSelectedNodeId(null);
-                      }}
-                    />
-                    {/* Halo saat terpilih */}
-                    {isSelected && (
-                      <path
-                        d={geom.d}
-                        fill="none"
-                        stroke={meta.glow}
-                        strokeWidth={7}
-                        strokeLinecap="round"
-                      />
-                    )}
-                    {/* Tali utama catenary dengan bayangan fisik */}
-                    <path
-                      d={geom.d}
-                      fill="none"
-                      stroke={meta.stroke}
-                      strokeWidth={isSelected ? 3 : 2.3}
-                      strokeDasharray={isDashed ? "7 5" : undefined}
-                      strokeLinecap="round"
-                      markerEnd={isDirected ? `url(#canvas-arrow-${edge.tone})` : undefined}
-                      filter="url(#canvas-string-shadow)"
-                    />
-                    {/* Simpul kecil di pangkal pin (dan ujung pin saat tanpa panah) */}
-                    <circle cx={fromPt.x} cy={fromPt.y} r={3.2} fill={meta.stroke} />
-                    {!isDirected && (
-                      <circle cx={toPt.x} cy={toPt.y} r={3.2} fill={meta.stroke} />
-                    )}
-                  </g>
-                );
-              })}
-
-              {/* Preview tali saat sedang ditarik dari pin */}
-              {liveWireGeometry && (
-                <path
-                  d={liveWireGeometry.d}
-                  fill="none"
-                  stroke="#FB7185"
-                  strokeWidth={2.4}
-                  strokeDasharray="6 5"
-                  strokeLinecap="round"
-                />
-              )}
-            </svg>
-
-            {/* 3. Midpoint Label Badges pada setiap Tali (clickable HTML pills agar tajam & mudah diklik) */}
-            {renderedEdges.map(({ edge, geom }) => {
-              const meta = EDGE_TONE_META[edge.tone];
-              const isSelected = selectedEdgeId === edge.id;
-
-              return (
-                <button
-                  key={`label-${edge.id}`}
-                  type="button"
-                  data-edge-ui="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedEdgeId(edge.id);
-                    setSelectedNodeId(null);
-                  }}
-                  style={{
-                    transform: `translate3d(${geom.midX}px, ${geom.midY}px, 0) translate(-50%, -50%)`,
-                    zIndex: isSelected ? 2 : 1,
-                  }}
-                  className={`absolute top-0 left-0 px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium whitespace-nowrap shadow-md transition hover:scale-105 ${
-                    isWarm ? meta.badgeWarm : meta.badgeDark
-                  } ${isSelected ? "ring-2 ring-white/40 scale-105" : ""}`}
-                  title="Klik untuk ubah label atau warna tali"
-                >
-                  {edge.label || "Hubungan"}
-                </button>
-              );
-            })}
-          </div>
+          <CanvasEdgeLayer
+            isWarm={isWarm}
+            renderedEdges={renderedEdges}
+            selectedEdgeId={selectedEdgeId}
+            liveWireGeometry={liveWireGeometry}
+            onSelectEdge={(edgeId) => {
+              setSelectedEdgeId(edgeId);
+              setSelectedNodeId(null);
+            }}
+          />
         </div>
 
-        {/* Empty State saat papan kosong */}
-        {activeBoard.nodes.length === 0 && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-            <div
-              className={`pointer-events-auto max-w-md w-full rounded-[4px] border p-6 text-center space-y-3 shadow-xl ${
-                isWarm
-                  ? "bg-[#FCFBF7]/95 border-[#DDD7C9]"
-                  : "bg-[#111622]/95 border-[#223045]"
-              }`}
-            >
-              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#2DD4BF]">
-                Meja Investigasi Kosong
-              </p>
-              <h2 className="text-base font-semibold">
-                Mulai rangkai benang merah riset pasar
-              </h2>
-              <p
-                className={`text-xs leading-relaxed ${
-                  isWarm ? "text-[#5C564C]" : "text-slate-400"
-                }`}
-              >
-                Tambahkan kliping berita, mini-chart saham BEI, dan catatan tesis — lalu tarik dari pin merah di atas kartu untuk menghubungkannya.
-              </p>
-              <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleLoadStarterTemplate}
-                  className="px-3 py-1.5 rounded-[3px] bg-[#1E7B85] hover:bg-[#186870] text-white text-xs font-medium transition"
-                >
-                  Muat Contoh Investigasi
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInsertDrawer({ open: true, tab: "stock" })}
-                  className={`px-3 py-1.5 rounded-[3px] border text-xs font-medium transition ${
-                    isWarm
-                      ? "bg-white hover:bg-[#F3EFE4] border-[#D8D1C2]"
-                      : "bg-[#0D131E] hover:bg-[#172030] border-[#253247]"
-                  }`}
-                >
-                  + Tambah Chart Saham
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Active Connect Banner */}
-        {connectSourceNodeId && (
-          <div
-            data-edge-ui="true"
-            className="absolute top-3 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-full bg-[#E11D48] text-white text-xs font-medium shadow-xl flex items-center gap-2"
-          >
-            <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-            <span>Pilih pin atau kartu tujuan untuk menarik tali merah</span>
-            <button
-              type="button"
-              onClick={() => setConnectSourceNodeId(null)}
-              className="ml-1 rounded-full p-0.5 hover:bg-white/20"
-              aria-label="Batalkan sambung tali"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Zone Group-Drag Indicator */}
-        {draggingZoneChildCount > 0 && (
-          <div
-            className={`pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full border text-[11px] font-medium shadow-lg flex items-center gap-1.5 ${
-              isWarm
-                ? "bg-[#FCFBF7]/95 border-[#D8D1C2] text-[#1D1B18]"
-                : "bg-[#111622]/95 border-[#253349] text-slate-100"
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-[#1E7B85]" />
-            <span>
-              Zona + {draggingZoneChildCount} kartu ikut · tahan{" "}
-              <kbd className="font-mono font-semibold">Alt</kbd> untuk bingkai saja
-            </span>
-          </div>
-        )}
+        {/* Empty State, Connect/Zone Banners, Toast, Keyboard Hint & Bottom-Right Minimap/Zoom */}
+        <CanvasOverlaysAndMinimap
+          isWarm={isWarm}
+          nodes={activeBoard.nodes}
+          zoom={activeBoard.viewport.zoom}
+          connectSourceNodeId={connectSourceNodeId}
+          draggingZoneChildCount={draggingZoneChildCount}
+          statusToast={statusToast}
+          canUndo={undoStack.length > 0}
+          flyoutTransition={flyoutTransition}
+          minimapData={minimapData}
+          onLoadStarterTemplate={handleLoadStarterTemplate}
+          onOpenStockInsert={() => setInsertDrawer({ open: true, tab: "stock" })}
+          onCancelConnect={() => setConnectSourceNodeId(null)}
+          onUndo={handleUndo}
+          onMinimapClick={handleMinimapClick}
+          onStepZoom={handleStepZoom}
+          onResetZoom={() =>
+            mutateActiveBoard((b) => ({
+              ...b,
+              viewport: { ...b.viewport, zoom: 1 },
+            }))
+          }
+          onFitAll={handleFitAll}
+        />
 
         {/* Floating Edge Inspector saat sebuah tali diklik */}
         {selectedEdge && (
-          <div
-            data-edge-ui="true"
-            className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-40 w-fit max-w-[94vw] rounded-[4px] border p-2 shadow-2xl flex flex-wrap lg:flex-nowrap items-center gap-1.5 ${
-              isWarm
-                ? "bg-[#FCFBF7]/98 border-[#D8D1C2] text-[#1D1B18]"
-                : "bg-[#111622]/98 border-[#253349] text-slate-100"
-            }`}
-          >
-            <input
-              id="canvas-edge-label-input"
-              name="canvas-edge-label"
-              type="text"
-              value={selectedEdge.label}
-              maxLength={80}
-              onChange={(e) => {
-                const value = e.target.value;
-                mutateActiveBoard(
-                  (b) => ({
-                    ...b,
-                    updatedAt: new Date().toISOString(),
-                    edges: b.edges.map((edge) =>
-                      edge.id === selectedEdge.id ? { ...edge, label: value } : edge
-                    ),
-                  }),
-                  { persist: "debounced" }
-                );
-              }}
-              placeholder="Label kausal (cth: Suku bunga ↑ → NIM)"
-              className={`flex-1 min-w-[150px] lg:w-[190px] lg:flex-none h-8 px-2.5 rounded-[3px] border text-xs outline-none ${
-                isWarm
-                  ? "bg-white border-[#D8D1C2] focus:border-[#1E7B85]"
-                  : "bg-[#0B0F17] border-[#223045] focus:border-[#2DD4BF]"
-              }`}
-            />
-
-            {/* Tone Switcher */}
-            <div className="flex items-center gap-1">
-              {(["red", "teal", "amber"] as CanvasEdgeTone[]).map((tone) => {
-                const meta = EDGE_TONE_META[tone];
-                const active = selectedEdge.tone === tone;
-                return (
-                  <button
-                    key={tone}
-                    type="button"
-                    onClick={() =>
-                      mutateActiveBoard((b) => ({
-                        ...b,
-                        updatedAt: new Date().toISOString(),
-                        edges: b.edges.map((edge) =>
-                          edge.id === selectedEdge.id ? { ...edge, tone } : edge
-                        ),
-                      }))
-                    }
-                    className={`h-8 px-2 rounded-[3px] border text-[11px] font-medium flex items-center gap-1.5 transition ${
-                      active
-                        ? isWarm
-                          ? "bg-[#EFECE3] border-[#1D1B18]/40"
-                          : "bg-[#1C2638] border-slate-400/50"
-                        : "border-transparent opacity-70 hover:opacity-100"
-                    }`}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full"
-                      style={{ backgroundColor: meta.stroke }}
-                    />
-                    <span className="hidden sm:inline">{meta.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Arrow & Line Style Controls */}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() =>
-                  mutateActiveBoard(
-                    (b) => ({
-                      ...b,
-                      updatedAt: new Date().toISOString(),
-                      edges: b.edges.map((edge) =>
-                        edge.id === selectedEdge.id
-                          ? { ...edge, directed: edge.directed === false }
-                          : edge
-                      ),
-                    }),
-                    { recordUndo: true }
-                  )
-                }
-                aria-pressed={selectedEdge.directed !== false}
-                title={
-                  selectedEdge.directed !== false
-                    ? "Matikan ujung panah"
-                    : "Aktifkan panah arah sebab → akibat"
-                }
-                className={`h-8 px-2 rounded-[3px] border text-[11px] font-medium flex items-center gap-1 transition ${
-                  selectedEdge.directed !== false
-                    ? isWarm
-                      ? "bg-[#EFECE3] border-[#1D1B18]/40 text-[#1D1B18]"
-                      : "bg-[#1C2638] border-slate-400/50 text-slate-100"
-                    : "border-transparent opacity-70 hover:opacity-100"
-                }`}
-              >
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden md:inline">Panah</span>
-              </button>
-
-              {selectedEdge.directed !== false && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    mutateActiveBoard(
-                      (b) => ({
-                        ...b,
-                        updatedAt: new Date().toISOString(),
-                        edges: b.edges.map((edge) =>
-                          edge.id === selectedEdge.id
-                            ? {
-                                ...edge,
-                                fromNodeId: edge.toNodeId,
-                                toNodeId: edge.fromNodeId,
-                              }
-                            : edge
-                        ),
-                      }),
-                      { recordUndo: true }
-                    )
-                  }
-                  title="Balik arah panah (A ⇄ B)"
-                  aria-label="Balik arah panah"
-                  className={`h-8 px-2 rounded-[3px] border text-[11px] font-medium flex items-center gap-1 transition ${
-                    isWarm
-                      ? "border-[#D8D1C2] hover:bg-[#EFECE3]"
-                      : "border-[#253349] hover:bg-[#1C2638]"
-                  }`}
-                >
-                  <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  const nextStyle: CanvasEdgeStyle =
-                    selectedEdge.style === "dashed" ? "solid" : "dashed";
-                  mutateActiveBoard(
-                    (b) => ({
-                      ...b,
-                      updatedAt: new Date().toISOString(),
-                      edges: b.edges.map((edge) =>
-                        edge.id === selectedEdge.id ? { ...edge, style: nextStyle } : edge
-                      ),
-                    }),
-                    { recordUndo: true }
-                  );
-                }}
-                aria-pressed={selectedEdge.style === "dashed"}
-                title={
-                  selectedEdge.style === "dashed"
-                    ? "Ubah ke garis Solid (Kausal)"
-                    : "Ubah ke garis Putus-putus (Hipotesis/Korelasi)"
-                }
-                className={`h-8 px-2 rounded-[3px] border text-[11px] font-medium flex items-center gap-1 transition ${
-                  selectedEdge.style === "dashed"
-                    ? isWarm
-                      ? "bg-[#EFECE3] border-[#1D1B18]/40 text-[#1D1B18]"
-                      : "bg-[#1C2638] border-slate-400/50 text-slate-100"
-                    : isWarm
-                      ? "border-[#D8D1C2] hover:bg-[#EFECE3]"
-                      : "border-[#253349] hover:bg-[#1C2638]"
-                }`}
-              >
-                <span className="font-mono text-[10px]">
-                  {selectedEdge.style === "dashed" ? "- - -" : "───"}
-                </span>
-                <span className="hidden md:inline">
-                  {selectedEdge.style === "dashed" ? "Putus" : "Solid"}
-                </span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                mutateActiveBoard(
-                  (b) => ({
-                    ...b,
-                    updatedAt: new Date().toISOString(),
-                    edges: b.edges.filter((edge) => edge.id !== selectedEdge.id),
-                  }),
-                  { recordUndo: true }
-                );
-                setSelectedEdgeId(null);
-                flashToast("Tali dihapus", { canUndo: true });
-              }}
-              className="h-8 px-2 rounded-[3px] text-rose-500 hover:bg-rose-500/15 transition flex items-center gap-1 text-xs"
-              title="Hapus tali ini"
-              aria-label="Hapus tali"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSelectedEdgeId(null)}
-              className="h-8 w-8 rounded-[3px] opacity-65 hover:opacity-100 flex items-center justify-center"
-              aria-label="Tutup editor tali"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Toast feedback ringan dengan tombol Urungkan (Undo) inline untuk aksi destruktif */}
-        <AnimatePresence>
-          {statusToast && (
-            <motion.div
-              key="canvas-status-toast"
-              role="status"
-              variants={TOAST_VARIANTS}
-              initial="hidden"
-              animate="visible"
-              exit="exit"
-              transition={flyoutTransition}
-              onPointerDown={(e) => e.stopPropagation()}
-              className={`pointer-events-auto absolute ${
-                connectSourceNodeId ? "top-14" : "top-3"
-              } left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-full border text-xs shadow-lg whitespace-nowrap flex items-center gap-2.5 ${
-                isWarm
-                  ? "bg-[#FCFBF7]/96 border-[#D8D1C2] text-[#2A2723]"
-                  : "bg-[#111622]/96 border-[#253349] text-slate-200"
-              }`}
-            >
-              <span>{statusToast.message}</span>
-              {statusToast.canUndo && undoStack.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold transition-colors ${RAIL_FOCUS_RING} ${
-                    isWarm
-                      ? "bg-[#1E7B85] hover:bg-[#17646D] text-white"
-                      : "bg-[#2DD4BF] hover:bg-[#14B8A6] text-[#080A0F]"
-                  }`}
-                >
-                  Urungkan
-                </button>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Bottom-Left Subtle Keyboard Hint */}
-        <div
-          className={`hidden md:flex items-center gap-3 absolute bottom-3 left-[76px] z-20 px-2.5 py-1 rounded-[5px] border text-[10px] font-mono ${
-            isWarm
-              ? "bg-[#FAF8F2]/88 border-[#DDD7C9] text-[#6B6456]"
-              : "bg-[#0B0F17]/82 border-[#1A2230] text-slate-400"
-          }`}
-        >
-          <span>Seret latar: Geser</span>
-          <span>•</span>
-          <span>Scroll: Zoom</span>
-          <span>•</span>
-          <span>Tarik pin merah: Sambung tali</span>
-        </div>
-
-        {/* Bottom-Right Minimap & Zoom Controls */}
-        <div className="absolute bottom-3 right-3 z-30 flex flex-col items-end gap-2">
-          {/* Minimap (desktop & tablet) */}
-          <div
-            onClick={handleMinimapClick}
-            title="Klik minimap untuk loncat ke area papan"
-            className={`hidden sm:block relative rounded-[4px] border overflow-hidden cursor-pointer shadow-xl ${
-              isWarm
-                ? "bg-[#FAF8F2]/92 border-[#D8D1C2]"
-                : "bg-[#0B0F17]/92 border-[#1F2A3C]"
-            }`}
-            style={{ width: minimapData.mapW, height: minimapData.mapH }}
-          >
-            {activeBoard.nodes.map((n) => {
-              const x = n.x * minimapData.scale + minimapData.offsetX;
-              const y = n.y * minimapData.scale + minimapData.offsetY;
-              const w = Math.max(4, n.width * minimapData.scale);
-              const h = Math.max(
-                3,
-                (n.type === "zone" ? n.height : n.type === "stock" ? 220 : 185) *
-                  minimapData.scale
-              );
-              const colorClass =
-                n.type === "zone"
-                  ? isWarm
-                    ? "border border-[#1E7B85]/50 bg-[#1E7B85]/10"
-                    : "border border-[#2DD4BF]/40 bg-[#2DD4BF]/10"
-                  : n.type === "stock"
-                    ? "bg-[#2DD4BF]/80"
-                    : n.type === "news"
-                      ? "bg-[#E11D48]/80"
-                      : "bg-amber-400/80";
-              return (
-                <div
-                  key={`mm-${n.id}`}
-                  className={`absolute rounded-[1px] ${colorClass}`}
-                  style={{ left: x, top: y, width: w, height: h }}
-                />
-              );
-            })}
-
-            {/* Viewport frame indicator */}
-            <div
-              className="absolute border border-[#2DD4BF] bg-[#2DD4BF]/10 pointer-events-none"
-              style={{
-                left: minimapData.viewportRect.x,
-                top: minimapData.viewportRect.y,
-                width: Math.max(12, minimapData.viewportRect.w),
-                height: Math.max(10, minimapData.viewportRect.h),
-              }}
-            />
-          </div>
-
-          {/* Zoom Pill + Fit All */}
-          <div
-            className={`flex items-center rounded-[4px] border shadow-lg overflow-hidden text-xs font-mono tnum ${
-              isWarm
-                ? "bg-[#FAF8F2]/95 border-[#D8D1C2] text-[#2A2723]"
-                : "bg-[#0B0F17]/95 border-[#1F2A3C] text-slate-200"
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => handleStepZoom(0.88)}
-              className={`h-8 w-8 flex items-center justify-center transition ${
-                isWarm ? "hover:bg-[#EFECE3]" : "hover:bg-[#172030]"
-              }`}
-              title="Perkecil"
-              aria-label="Zoom out"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                mutateActiveBoard((b) => ({
+          <CanvasEdgeInspector
+            isWarm={isWarm}
+            edge={selectedEdge}
+            onChangeLabel={(value) =>
+              mutateActiveBoard(
+                (b) => ({
                   ...b,
-                  viewport: { ...b.viewport, zoom: 1 },
-                }))
-              }
-              className={`h-8 px-2 text-[11px] border-x transition ${
-                isWarm
-                  ? "border-[#DDD7C9] hover:bg-[#EFECE3]"
-                  : "border-[#1F2A3C] hover:bg-[#172030]"
-              }`}
-              title="Reset zoom 100%"
-            >
-              {Math.round(activeBoard.viewport.zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => handleStepZoom(1.14)}
-              className={`h-8 w-8 flex items-center justify-center transition ${
-                isWarm ? "hover:bg-[#EFECE3]" : "hover:bg-[#172030]"
-              }`}
-              title="Perbesar"
-              aria-label="Zoom in"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleFitAll}
-              className={`h-8 px-2.5 border-l flex items-center gap-1 font-sans text-[11px] font-medium transition ${
-                isWarm
-                  ? "border-[#DDD7C9] hover:bg-[#EFECE3]"
-                  : "border-[#1F2A3C] hover:bg-[#172030]"
-              }`}
-              title="Sesuaikan tampilan ke semua kartu"
-            >
-              <Maximize2 className="w-3 h-3 text-[#2DD4BF]" />
-              <span>Fit All</span>
-            </button>
-          </div>
-        </div>
+                  updatedAt: new Date().toISOString(),
+                  edges: b.edges.map((edge) =>
+                    edge.id === selectedEdge.id ? { ...edge, label: value } : edge
+                  ),
+                }),
+                { persist: "debounced" }
+              )
+            }
+            onChangeTone={(tone) =>
+              mutateActiveBoard((b) => ({
+                ...b,
+                updatedAt: new Date().toISOString(),
+                edges: b.edges.map((edge) =>
+                  edge.id === selectedEdge.id ? { ...edge, tone } : edge
+                ),
+              }))
+            }
+            onToggleDirected={() =>
+              mutateActiveBoard(
+                (b) => ({
+                  ...b,
+                  updatedAt: new Date().toISOString(),
+                  edges: b.edges.map((edge) =>
+                    edge.id === selectedEdge.id
+                      ? { ...edge, directed: edge.directed === false }
+                      : edge
+                  ),
+                }),
+                { recordUndo: true }
+              )
+            }
+            onFlipDirection={() =>
+              mutateActiveBoard(
+                (b) => ({
+                  ...b,
+                  updatedAt: new Date().toISOString(),
+                  edges: b.edges.map((edge) =>
+                    edge.id === selectedEdge.id
+                      ? {
+                          ...edge,
+                          fromNodeId: edge.toNodeId,
+                          toNodeId: edge.fromNodeId,
+                        }
+                      : edge
+                  ),
+                }),
+                { recordUndo: true }
+              )
+            }
+            onToggleStyle={(nextStyle) =>
+              mutateActiveBoard(
+                (b) => ({
+                  ...b,
+                  updatedAt: new Date().toISOString(),
+                  edges: b.edges.map((edge) =>
+                    edge.id === selectedEdge.id ? { ...edge, style: nextStyle } : edge
+                  ),
+                }),
+                { recordUndo: true }
+              )
+            }
+            onDelete={() => {
+              mutateActiveBoard(
+                (b) => ({
+                  ...b,
+                  updatedAt: new Date().toISOString(),
+                  edges: b.edges.filter((edge) => edge.id !== selectedEdge.id),
+                }),
+                { recordUndo: true }
+              );
+              setSelectedEdgeId(null);
+              flashToast("Tali dihapus", { canUndo: true });
+            }}
+            onClose={() => setSelectedEdgeId(null)}
+          />
+        )}
 
         {/* Slide-Over Insert Drawer (+ Chart / + Berita) */}
         <CanvasInsertDrawer

@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { STOCKS_DATA, HISTORICAL_SERIES, IHSG_HISTORICAL } from "@/data/stocksData";
 import {
   getChartPrefsServerSnapshot,
@@ -14,12 +14,9 @@ import {
 } from "@/lib/chart-prefs";
 import {
   formatNumber,
-  formatDesimal,
   formatMultiple,
-  formatNewsCategoryLabel,
   formatPersen,
   formatRupiah,
-  formatCompactVolume,
   parseFormattedNumber,
 } from "@/lib/format";
 import {
@@ -35,21 +32,11 @@ import {
   Info,
   ArrowLeft,
   X,
-  RotateCcw,
-  Sparkles,
   ExternalLink,
   Newspaper,
-  Star,
-  Target,
   GitCompareArrows,
-  StickyNote,
-  Copy,
-  Check,
-  ChevronDown,
   Compass,
   PieChart,
-  PanelRight,
-  Pin,
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { buildStockResearchMarkdown } from "@/lib/research-export";
@@ -63,9 +50,11 @@ import type { TimeMachineTradeSetup } from "@/lib/time-machine";
 import { LightweightPriceChart } from "./LightweightPriceChart";
 import { StockCompareTab } from "./StockCompareTab";
 import { StockAllocationTab } from "./StockAllocationTab";
-import { StockHealthRibbon } from "./StockHealthRibbon";
-import { StockQuantScorecard } from "./StockQuantScorecard";
-import { ValuationGaugeArc } from "./ValuationGaugeArc";
+import { TerminalAssetHeader } from "./TerminalAssetHeader";
+import { StockValuationTab } from "./StockValuationTab";
+import { StockDcaSimulatorTab } from "./StockDcaSimulatorTab";
+import { StockFundamentalTab } from "./StockFundamentalTab";
+import { StockNewsTab } from "./StockNewsTab";
 
 const TimeMachine3DPane = dynamic(
   () => import("./TimeMachine3DPane").then((m) => m.TimeMachine3DPane),
@@ -81,12 +70,7 @@ const TimeMachine3DPane = dynamic(
     ),
   }
 );
-import {
-  EASE_TERMINAL,
-  PriceTickFlash,
-  SPRING_SNAP,
-  TerminalSpotlightCard,
-} from "./terminalMotion";
+import { SPRING_SNAP, TerminalSpotlightCard } from "./terminalMotion";
 import {
   evaluateTargetBuyStatus,
   MAX_WATCHLIST_NOTE_LENGTH,
@@ -104,7 +88,7 @@ import {
   StockProfileData,
 } from "@/lib/market-data";
 import { MarketStatus } from "@/lib/market-hours";
-import type { LiveMarketNewsItem, SentimentType } from "@/types/market";
+import type { LiveMarketNewsItem } from "@/types/market";
 
 export interface CustomStockAiMetrics {
   ticker: string;
@@ -153,30 +137,6 @@ export type TerminalTab =
   | "news"
   | "compare"
   | "allocation";
-
-function renderDarkSentimentBadge(sentiment: SentimentType) {
-  switch (sentiment) {
-    case "BULLISH":
-      return (
-        <span className="px-1.5 py-0.5 rounded bg-[#2EB886]/15 text-[#2EB886] border border-[#2EB886]/30 text-[10px] font-medium">
-          Positif
-        </span>
-      );
-    case "BEARISH":
-      return (
-        <span className="px-1.5 py-0.5 rounded bg-[#DC525F]/15 text-[#DC525F] border border-[#DC525F]/30 text-[10px] font-medium">
-          Negatif
-        </span>
-      );
-    case "NEUTRAL":
-    default:
-      return (
-        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 text-[10px] font-medium">
-          Netral
-        </span>
-      );
-  }
-}
 
 export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   selectedTicker,
@@ -1188,407 +1148,49 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
       {/* 1. TOP SECTION: ASSET CONTEXT RIBBON + 5-PILLAR HEALTH PODS + LIGHTWEIGHT CHART */}
       <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
         <div className="relative z-10">
-          {/* Header Bar: Identitas, Harga Live (Tick Flash), Aksi Ringkas & 5-Pillar Health Ribbon */}
-          <div className="p-2.5 sm:p-3 border-b border-[#1B2230] bg-[#0B0E15] space-y-2">
-            {/* Baris 1: Identitas Emiten (Kiri) + Harga Terkini & Aksi Utama (Kanan) */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-xl font-bold text-white tnum tracking-tight">
-                    {stock.ticker}
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] text-[10.5px] font-sans bg-[#131924] text-slate-300 border border-[#1B2230]">
-                    {stock.sector}
-                  </span>
-                  <span className="text-xs text-slate-400 truncate max-w-[260px] hidden md:inline">
-                    {isMissingYahooTicker
-                      ? "Emiten tidak terdaftar di BEI / Yahoo Finance"
-                      : stock.name}
-                  </span>
-                </div>
-                <span className="text-xs text-slate-400 block mt-0.5 font-sans md:hidden">
-                  {isMissingYahooTicker
-                    ? "Emiten tidak terdaftar di BEI / Yahoo Finance"
-                    : stock.name}
-                </span>
-              </div>
-
-              <div className="sm:text-right shrink-0">
-                {activePrice > 0 ? (
-                  <div className="flex items-baseline sm:justify-end space-x-2">
-                    <PriceTickFlash
-                      valueKey={`${stock.ticker}-${quote?.price ?? stock.currentPrice}`}
-                      isPositive={(quote?.changePercent ?? stock.change1D) >= 0}
-                      className="text-xl sm:text-2xl font-bold text-white font-mono tnum"
-                    >
-                      {formatRupiah(quote?.price ?? stock.currentPrice)}
-                    </PriceTickFlash>
-                    <span
-                      className={`text-xs font-semibold px-1.5 py-0.5 rounded font-mono tnum ${
-                        (quote?.changePercent ?? stock.change1D) >= 0
-                          ? "text-[#22C55E] bg-[#22C55E]/12 border border-[#22C55E]/25"
-                          : "text-[#EF4444] bg-[#EF4444]/12 border border-[#EF4444]/25"
-                      }`}
-                    >
-                      {formatPersen(quote?.changePercent ?? stock.change1D, 1, true)}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex items-baseline sm:justify-end space-x-2">
-                    <span className="text-xl font-bold text-slate-400 font-mono tnum">-</span>
-                  </div>
-                )}
-                <span className="text-[10.5px] text-slate-500 font-sans block mt-0.5">
-                  {provider === "yahoo" && quote && !quote.isFallback && quote.price > 0
-                    ? "Yahoo Finance Live"
-                    : provider === "yahoo"
-                    ? "Data harga tidak tersedia"
-                    : "Data ilustrasi"}
-                  {(provider === "yahoo" && !quote?.isFallback ? quote?.lastUpdated : null) ||
-                  marketStatus?.formattedTime
-                    ? ` • ${(provider === "yahoo" && !quote?.isFallback ? quote?.lastUpdated : null) || marketStatus?.formattedTime}`
-                    : ""}
-                </span>
-              </div>
-            </div>
-
-            {/* Baris 2: 5-Pillar Interactive Health Pods ala Rax Trade Score Pods */}
-            <StockHealthRibbon
-              ticker={stock.ticker}
-              pillars={healthPillars}
-              onTriggerPillarAction={handlePillarAction}
-            />
-
-            {/* Baris 3: Tombol Aksi Saham & Toggle Statistik Ringkas */}
-            <div className="pt-2 border-t border-[#1B2230] flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {onToggleWatchlist && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleWatchlist(selectedTicker)}
-                    disabled={!isInWatchlist && isWatchlistFull}
-                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition disabled:opacity-50 ${
-                      isInWatchlist
-                        ? "bg-amber-500/12 border-amber-500/35 text-amber-300 hover:bg-amber-500/20"
-                        : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-amber-300 hover:border-amber-500/35"
-                    }`}
-                    title={
-                      isInWatchlist
-                        ? `Hapus ${selectedTicker} dari Watchlist Saya`
-                        : isWatchlistFull
-                        ? "Watchlist Saya penuh (maks. 15 saham)"
-                        : `Simpan ${selectedTicker} ke Watchlist Saya`
-                    }
-                  >
-                    <Star className={`w-3 h-3 ${isInWatchlist ? "fill-amber-400 text-amber-400" : ""}`} />
-                    <span>{isInWatchlist ? "Di Watchlist" : "+ Watchlist"}</span>
-                  </button>
-                )}
-                {onSaveWatchlistMeta && (
-                  <button
-                    type="button"
-                    onClick={handleToggleTargetEditor}
-                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
-                      targetBuyEval.status === "hit"
-                        ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
-                        : targetBuyEval.status === "near"
-                        ? "bg-amber-500/12 border-amber-500/35 text-amber-300"
-                        : activeEntryMeta?.targetBuyPrice || activeEntryMeta?.note || isTargetEditorOpen
-                        ? "bg-[#161E2B] border-[#2DD4BF]/40 text-[#2DD4BF]"
-                        : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-slate-100 hover:border-[#2A3446]"
-                    }`}
-                    title="Atur target harga beli & catatan pribadi untuk saham ini"
-                  >
-                    <Target className="w-3 h-3" />
-                    <span>
-                      {activeEntryMeta?.targetBuyPrice
-                        ? targetBuyEval.status === "hit"
-                          ? `Area Beli ≤${formatNumber(activeEntryMeta.targetBuyPrice)}`
-                          : `Target ${formatNumber(activeEntryMeta.targetBuyPrice)}`
-                        : activeEntryMeta?.note
-                        ? "Catatan"
-                        : "Target Beli"}
-                    </span>
-                  </button>
-                )}
-                {onAskAiStock && (
-                  <button
-                    type="button"
-                    onClick={() => onAskAiStock(selectedTicker)}
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans bg-[#131924] hover:bg-[#1A2232] text-slate-200 font-medium border border-[#253145] hover:border-[#2DD4BF]/45 transition"
-                    title={`Analisis AI kontekstual untuk ${selectedTicker}`}
-                  >
-                    <Sparkles className="w-3 h-3 text-[#2DD4BF]" />
-                    <span>Tanya AI</span>
-                  </button>
-                )}
-                {activePrice > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyResearch()}
-                    className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
-                      copiedResearchTicker === stock.ticker
-                        ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
-                        : "bg-[#111622] hover:bg-[#171E2C] border-[#1B2230] text-slate-300 hover:text-white"
-                    }`}
-                    title={`Salin ringkasan riset & valuasi ${selectedTicker} (Markdown)`}
-                  >
-                    {copiedResearchTicker === stock.ticker ? (
-                      <>
-                        <Check className="w-3 h-3" />
-                        <span>Tersalin</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3" />
-                        <span>Salin Riset</span>
-                      </>
-                    )}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handlePinStockToCanvas}
-                  className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
-                    showPinnedCanvasState
-                      ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
-                      : "bg-[#111622] hover:bg-[#171E2C] border-[#1B2230] text-slate-300 hover:text-[#2DD4BF] hover:border-[#2DD4BF]/40"
-                  }`}
-                  title={
-                    showPinnedCanvasState
-                      ? `${selectedTicker} sudah disematkan di papan Canvas aktif`
-                      : `Sematkan mini-chart ${selectedTicker} ke papan investigasi Canvas`
-                  }
-                >
-                  {showPinnedCanvasState ? (
-                    <>
-                      <Check className="w-3 h-3" />
-                      <span>Di Canvas</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pin className="w-3 h-3 text-[#E11D48]" />
-                      <span>+ Pin ke Canvas</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                <button
-                  type="button"
-                  aria-expanded={isMarketStatsOpen}
-                  onClick={() => setIsMarketStatsOpen((prev) => !prev)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] border transition ${
-                    isMarketStatsOpen
-                      ? "bg-[#161E2B] border-[#2A3446] text-[#2DD4BF]"
-                      : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-white"
-                  }`}
-                >
-                  <span>Statistik Pasar</span>
-                  <motion.span
-                    animate={{ rotate: isMarketStatsOpen ? 180 : 0 }}
-                    transition={{ duration: 0.2, ease: EASE_TERMINAL }}
-                    className="inline-flex"
-                    aria-hidden="true"
-                  >
-                    <ChevronDown className="w-3 h-3" />
-                  </motion.span>
-                </button>
-
-                {onToggleQuickRail && (
-                  <button
-                    type="button"
-                    onClick={onToggleQuickRail}
-                    className={`hidden xl:inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] border transition ${
-                      isQuickRailOpen
-                        ? "bg-[#161E2B] border-[#2A3446] text-[#2DD4BF]"
-                        : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-white"
-                    }`}
-                    title={isQuickRailOpen ? "Sembunyikan panel riset kanan (])" : "Tampilkan panel Target & Lot Cepat di kanan (])"}
-                  >
-                    <PanelRight className="w-3 h-3" />
-                    <span>Panel Kanan</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Collapsible 8-Stat Grid (default tertutup agar chart duduk tinggi above the fold) */}
-            <AnimatePresence initial={false}>
-              {isMarketStatsOpen && (
-                <motion.div
-                  key="market-stats-drawer"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.24, ease: EASE_TERMINAL }}
-                  className="overflow-hidden"
-                >
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-white/[0.06]">
-                    {[
-                      {
-                        label: "Pembukaan",
-                        value: quote?.open && quote.open > 0 ? formatRupiah(quote.open) : "-",
-                      },
-                      {
-                        label: "Terendah",
-                        value: quote?.dayLow && quote.dayLow > 0 ? formatRupiah(quote.dayLow) : "-",
-                        tone: "text-[#EF4444]",
-                      },
-                      {
-                        label: "Tertinggi",
-                        value: quote?.dayHigh && quote.dayHigh > 0 ? formatRupiah(quote.dayHigh) : "-",
-                        tone: "text-[#22C55E]",
-                      },
-                      {
-                        label: "52W Rendah",
-                        value:
-                          quote?.fiftyTwoWeekLow && quote.fiftyTwoWeekLow > 0
-                            ? formatRupiah(quote.fiftyTwoWeekLow)
-                            : "-",
-                      },
-                      {
-                        label: "52W Tinggi",
-                        value:
-                          quote?.fiftyTwoWeekHigh && quote.fiftyTwoWeekHigh > 0
-                            ? formatRupiah(quote.fiftyTwoWeekHigh)
-                            : "-",
-                      },
-                      {
-                        label: "Avg Vol (3Bl)",
-                        value: quote?.avgVolume3M ? formatCompactVolume(quote.avgVolume3M) : "-",
-                      },
-                      {
-                        label: "Kap. Pasar",
-                        value:
-                          ((quote?.marketCapTrillion ?? stock.marketCapTrillion) ?? 0) > 0
-                            ? `Rp ${formatDesimal((quote?.marketCapTrillion ?? stock.marketCapTrillion) ?? 0, 1)} T`
-                            : "-",
-                      },
-                      {
-                        label: "PBV Ratio",
-                        value: activePbv > 0 ? formatMultiple(activePbv, 2) : "-",
-                      },
-                    ].map((stat) => (
-                      <div
-                        key={stat.label}
-                        className="px-2.5 py-1.5 rounded-md bg-[#080A0F]/90 border border-white/[0.06] flex flex-col justify-between"
-                      >
-                        <span className="text-[10px] text-slate-500 font-sans truncate">{stat.label}</span>
-                        <span
-                          className={`text-xs font-mono font-semibold tnum truncate mt-0.5 ${
-                            stat.tone ?? "text-slate-200"
-                          }`}
-                        >
-                          {stat.value}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-        {/* Inline Editor & Preview Target Harga Beli / Catatan Pribadi */}
-        {isTargetEditorOpen ? (
-          <div className="px-4 py-3 border-b border-[#1E2736] bg-[#0B1018] flex flex-col lg:flex-row lg:items-end gap-2.5 text-xs">
-            <div className="w-full lg:w-48">
-              <label
-                htmlFor="watchlist-target-price"
-                className="text-[11px] text-slate-400 block mb-1"
-              >
-                Target Harga Beli (Rp)
-              </label>
-              <div className="relative">
-                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 font-mono">
-                  Rp
-                </span>
-                <input
-                  id="watchlist-target-price"
-                  name="targetBuyPrice"
-                  type="text"
-                  value={targetEditorState.priceStr}
-                  onChange={(e) => handleTargetPriceInput(e.target.value)}
-                  placeholder="cth. 8.500"
-                  className="w-full pl-8 pr-2.5 py-1.5 bg-[#111622] border border-[#20293A] rounded-lg text-slate-100 font-mono tnum focus:outline-none focus:border-[#1E7B85]"
-                />
-              </div>
-            </div>
-
-            <div className="flex-1">
-              <label
-                htmlFor="watchlist-target-note"
-                className="text-[11px] text-slate-400 block mb-1"
-              >
-                Catatan Riset Pribadi (maks. {MAX_WATCHLIST_NOTE_LENGTH} karakter)
-              </label>
-              <input
-                id="watchlist-target-note"
-                name="targetNote"
-                type="text"
-                maxLength={MAX_WATCHLIST_NOTE_LENGTH}
-                value={targetEditorState.noteStr}
-                onChange={(e) =>
-                  setTargetEditorState((prev) => ({ ...prev, noteStr: e.target.value }))
-                }
-                placeholder="cth. Akumulasi bertahap jika koreksi ke area -1 SD..."
-                className="w-full px-3 py-1.5 bg-[#111622] border border-[#20293A] rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#1E7B85]"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleSaveTargetEditor}
-                className="px-3 py-1.5 rounded-lg bg-[#1E7B85] hover:bg-[#1E7B85]/85 text-white font-medium transition"
-              >
-                Simpan Target
-              </button>
-              {(activeEntryMeta?.targetBuyPrice || activeEntryMeta?.note) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSaveWatchlistMeta?.(selectedTicker, null);
-                    setTargetEditorState((prev) => ({ ...prev, isOpen: false }));
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#171F2C] hover:bg-red-950/50 text-slate-300 hover:text-red-300 border border-[#232F42] transition"
-                >
-                  Hapus
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setTargetEditorState((prev) => ({ ...prev, isOpen: false }))}
-                className="px-2.5 py-1.5 rounded-lg bg-[#111622] hover:bg-[#171F2C] text-slate-400 hover:text-slate-200 border border-[#20293A] transition"
-              >
-                Batal
-              </button>
-            </div>
-          </div>
-        ) : (
-          activeEntryMeta?.note && (
-            <div className="px-4 py-1.5 border-b border-[#1E2736] bg-[#0B1018] flex items-center justify-between gap-2 text-[11px] text-slate-300">
-              <div className="flex items-center space-x-2 min-w-0">
-                <StickyNote className="w-3 h-3 text-[#2DD4BF] shrink-0" />
-                <span className="truncate">
-                  <strong className="text-slate-400 font-normal">Catatan: </strong>
-                  {activeEntryMeta.note}
-                </span>
-              </div>
-              {onSaveWatchlistMeta && (
-                <button
-                  type="button"
-                  onClick={handleToggleTargetEditor}
-                  className="text-[#2DD4BF] hover:underline shrink-0"
-                >
-                  Ubah
-                </button>
-              )}
-            </div>
-          )
-        )}
+          <TerminalAssetHeader
+            selectedTicker={selectedTicker}
+            stock={stock}
+            quote={quote}
+            provider={provider}
+            marketStatus={marketStatus}
+            activePrice={activePrice}
+            activePbv={activePbv}
+            isMissingYahooTicker={isMissingYahooTicker}
+            healthPillars={healthPillars}
+            onTriggerPillarAction={handlePillarAction}
+            isInWatchlist={isInWatchlist}
+            isWatchlistFull={isWatchlistFull}
+            onToggleWatchlist={onToggleWatchlist}
+            activeEntryMeta={activeEntryMeta}
+            targetBuyEval={targetBuyEval}
+            isTargetEditorOpen={isTargetEditorOpen}
+            targetEditorPriceStr={targetEditorState.priceStr}
+            targetEditorNoteStr={targetEditorState.noteStr}
+            onToggleTargetEditor={handleToggleTargetEditor}
+            onTargetPriceInput={handleTargetPriceInput}
+            onTargetNoteInput={(val) =>
+              setTargetEditorState((prev) => ({ ...prev, noteStr: val }))
+            }
+            onSaveTargetEditor={handleSaveTargetEditor}
+            onDeleteTargetMeta={() => {
+              onSaveWatchlistMeta?.(selectedTicker, null);
+              setTargetEditorState((prev) => ({ ...prev, isOpen: false }));
+            }}
+            onCloseTargetEditor={() =>
+              setTargetEditorState((prev) => ({ ...prev, isOpen: false }))
+            }
+            hasSaveWatchlistMeta={Boolean(onSaveWatchlistMeta)}
+            onAskAiStock={onAskAiStock}
+            copiedResearchTicker={copiedResearchTicker}
+            onCopyResearch={() => void handleCopyResearch()}
+            showPinnedCanvasState={showPinnedCanvasState}
+            onPinStockToCanvas={handlePinStockToCanvas}
+            isMarketStatsOpen={isMarketStatsOpen}
+            onToggleMarketStats={() => setIsMarketStatsOpen((prev) => !prev)}
+            isQuickRailOpen={isQuickRailOpen}
+            onToggleQuickRail={onToggleQuickRail}
+          />
 
         {/* Kanvas Grafik Lightweight Charts */}
         <LightweightPriceChart
@@ -1713,531 +1315,53 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
 
         {/* TAB 1: VALUASI & P/E BAND */}
         {activeTab === "valuation" && (
-          <div className="p-4 md:p-5 space-y-4">
-            {/* Notice data valuasi */}
-            <div className="bg-[#0B0E15] border border-white/[0.07] rounded-lg p-2.5 flex items-start space-x-2 text-xs text-slate-400">
-              <Info className="w-3.5 h-3.5 text-[#2DD4BF] shrink-0 mt-0.5" />
-              <div>
-                <span className="text-slate-300 font-medium">Catatan data valuasi: </span>
-                {isLiveValuation
-                  ? `Diagnosis P/E, Graham Number, dan persentase "Potensi" dihitung dari harga live Yahoo Finance (${formatRupiah(activePrice)}) serta EPS TTM (${formatRupiah(activeEps)}) terhadap pita deviasi P/E historis acuan.`
-                  : `Pita deviasi P/E dan diagnosis Benjamin Graham dihitung dari harga acuan ilustrasi (${formatRupiah(activePrice)}) dan EPS acuan (${formatRupiah(activeEps)}). Seluruh persentase "Potensi" dihitung terhadap harga acuan tersebut.`}
-              </div>
-            </div>
-
-            {/* Interactive Valuation Gauge Arc + Verdict */}
-            {valuationGauge && effectiveBands ? (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-                <div className="lg:col-span-5">
-                  <ValuationGaugeArc
-                    ticker={stock.ticker}
-                    activePe={activePe}
-                    activePrice={activePrice}
-                    gauge={valuationGauge}
-                    bandKindLabel={
-                      effectiveBands.kind === "dynamic"
-                        ? `Estimasi 5Th (${effectiveBands.sampleCount} mgg)`
-                        : "Pita Deviasi Historis Kurasi"
-                    }
-                  />
-                </div>
-                <div className="lg:col-span-7 p-4 rounded-xl bg-[#0B0E15] border border-white/[0.07] flex flex-col justify-between gap-3">
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-                        Diagnosis Valuasi P/E
-                      </span>
-                      <span
-                        className={`px-2.5 py-1 rounded-md border text-[11px] font-sans ${valuationDiagnosis.color}`}
-                      >
-                        {valuationDiagnosis.label}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium text-slate-100 leading-relaxed font-sans">
-                      {valuationDiagnosis.verdict}
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/[0.06] font-mono tnum">
-                    <div className="p-2.5 rounded-lg bg-[#0F131C] border border-white/[0.06]">
-                      <span className="block text-[10px] font-sans text-slate-400">
-                        Target Harga Wajar (Mean)
-                      </span>
-                      <span className="text-base font-bold text-white block mt-0.5">
-                        {formatRupiah(targetMeanPrice)}
-                      </span>
-                      <span
-                        className={`text-[11px] font-semibold ${
-                          meanUpside >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
-                        }`}
-                      >
-                        Potensi {formatPersen(meanUpside, 1, true)}
-                      </span>
-                    </div>
-
-                    <div className="p-2.5 rounded-lg bg-[#0F131C] border border-white/[0.06]">
-                      <span className="block text-[10px] font-sans text-slate-400">
-                        Nilai Intrinsik Graham
-                      </span>
-                      <span className="text-base font-bold text-white block mt-0.5">
-                        {grahamNumber > 0 ? formatRupiah(grahamNumber) : "Tidak tersedia"}
-                      </span>
-                      {grahamNumber > 0 ? (
-                        <span
-                          className={`text-[11px] font-semibold ${
-                            grahamUpside >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
-                          }`}
-                        >
-                          Potensi {formatPersen(grahamUpside, 1, true)}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-sans text-slate-500">
-                          Butuh EPS &amp; BVPS positif
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.07]">
-                <div>
-                  <span className="text-xs text-slate-400 block font-sans">
-                    {isLiveValuation
-                      ? `Diagnosis valuasi P/E pada harga live Yahoo (${formatRupiah(activePrice)})`
-                      : `Diagnosis valuasi P/E pada harga acuan ilustrasi (${formatRupiah(activePrice)})`}
-                  </span>
-                  <span className="text-sm font-semibold text-slate-100 mt-0.5 block font-sans">
-                    {valuationDiagnosis.verdict}
-                  </span>
-                </div>
-                <div className={`px-3 py-1.5 rounded-lg border text-xs font-sans shadow-sm self-start sm:self-center ${valuationDiagnosis.color}`}>
-                  {valuationDiagnosis.label}
-                </div>
-              </div>
-            )}
-
-            {/* P/E Deviation Band Table (Kurasi atau Estimasi 5Th Otomatis) + Ringkasan Valuasi */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {/* Left */}
-              {effectiveBands ? (
-                <div className="p-3.5 bg-[#0B0E15] rounded-xl border border-white/[0.07] space-y-2 text-xs">
-                  <span className="text-xs text-slate-400 block mb-1">
-                    {effectiveBands.kind === "dynamic"
-                      ? `Pita estimasi P/E 5Th (EPS TTM: ${formatRupiah(activeEps)}, ${effectiveBands.sampleCount} mgg)`
-                      : `Pita deviasi P/E (berdasarkan EPS ${isLiveValuation ? "TTM Yahoo" : "acuan"}: ${formatRupiah(activeEps)})`}
-                  </span>
-                  <div className="flex justify-between py-1 border-b border-white/[0.05] text-slate-400">
-                    <span>+2 SD (Mahal ekstrim - {formatMultiple(effectiveBands.peSd2Plus, 1)})</span>
-                    <span className="text-slate-200 font-mono tnum">{formatRupiah(targetSd2PlusPrice)}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-white/[0.05] text-slate-400">
-                    <span>+1 SD (Di atas rerata - {formatMultiple(effectiveBands.peSd1Plus, 1)})</span>
-                    <span className="text-slate-200 font-mono tnum">{formatRupiah(targetSd1PlusPrice)}</span>
-                  </div>
-                  <div className="flex justify-between py-1.5 border-b border-[#1E7B85]/35 bg-[#1E7B85]/12 px-1.5 rounded text-slate-100 font-medium">
-                    <span>Mean (Harga wajar acuan - {formatMultiple(effectiveBands.historicalPeMean, 1)})</span>
-                    <span className="font-mono tnum text-[#2DD4BF]">{formatRupiah(targetMeanPrice)}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-white/[0.05] text-slate-400">
-                    <span>-1 SD (Area undervalued - {formatMultiple(effectiveBands.peSd1Minus, 1)})</span>
-                    <span className="text-slate-200 font-mono tnum">{formatRupiah(targetSd1MinusPrice)}</span>
-                  </div>
-                  <div className="flex justify-between py-1 text-slate-400">
-                    <span>-2 SD (Diskon ekstrim - {formatMultiple(effectiveBands.peSd2Minus, 1)})</span>
-                    <span className="text-slate-200 font-mono tnum">{formatRupiah(targetSd2MinusPrice)}</span>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3.5 bg-[#0B0E15] rounded-xl border border-white/[0.07] space-y-2 text-xs">
-                  <span className="text-xs text-slate-400 block mb-1">
-                    Metrik valuasi langsung (Yahoo Finance — Emiten Kustom)
-                  </span>
-                  <div className="flex justify-between py-1 border-b border-white/[0.05] text-slate-400">
-                    <span>EPS TTM</span>
-                    <span className="text-slate-200 font-mono tnum">{activeEps > 0 ? formatRupiah(activeEps) : "-"}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-white/[0.05] text-slate-400">
-                    <span>BVPS (Nilai Buku / Saham)</span>
-                    <span className="text-slate-200 font-mono tnum">{activeBvps > 0 ? formatRupiah(activeBvps) : "-"}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-white/[0.05] text-slate-400">
-                    <span>P/E Ratio (TTM)</span>
-                    <span className="text-slate-200 font-mono tnum">{activePe > 0 ? formatMultiple(activePe, 1) : "-"}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-white/[0.05] text-slate-400">
-                    <span>PBV Ratio</span>
-                    <span className="text-slate-200 font-mono tnum">{activePbv > 0 ? formatMultiple(activePbv, 2) : "-"}</span>
-                  </div>
-                  <div className="flex justify-between py-1 text-slate-400">
-                    <span>Dividend Yield</span>
-                    <span className="text-slate-200 font-mono tnum">{activeDivYield > 0 ? formatPersen(activeDivYield, 1) : "-"}</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Right: Detail Basis Valuasi (tanpa duplikasi kartu saat Gauge aktif) */}
-              {valuationGauge && effectiveBands ? (
-                <div className="p-3.5 bg-[#0B0E15] rounded-xl border border-white/[0.07] flex flex-col justify-between space-y-3 text-xs">
-                  <div className="space-y-2">
-                    <span className="text-xs text-slate-400 block">
-                      Basis Rasio &amp; Metrik Pendukung
-                    </span>
-                    <div className="grid grid-cols-2 gap-2 font-mono tnum">
-                      <div className="p-2 rounded-lg bg-[#0F131C] border border-white/[0.06]">
-                        <span className="block text-[10px] font-sans text-slate-500">EPS TTM</span>
-                        <span className="text-xs font-semibold text-slate-100">
-                          {activeEps > 0 ? formatRupiah(activeEps) : "-"}
-                        </span>
-                      </div>
-                      <div className="p-2 rounded-lg bg-[#0F131C] border border-white/[0.06]">
-                        <span className="block text-[10px] font-sans text-slate-500">BVPS / Saham</span>
-                        <span className="text-xs font-semibold text-slate-100">
-                          {activeBvps > 0 ? formatRupiah(activeBvps) : "-"}
-                        </span>
-                      </div>
-                      <div className="p-2 rounded-lg bg-[#0F131C] border border-white/[0.06]">
-                        <span className="block text-[10px] font-sans text-slate-500">PBV Saat Ini</span>
-                        <span className="text-xs font-semibold text-slate-100">
-                          {activePbv > 0 ? formatMultiple(activePbv, 2) : "-"}
-                        </span>
-                      </div>
-                      <div className="p-2 rounded-lg bg-[#0F131C] border border-white/[0.06]">
-                        <span className="block text-[10px] font-sans text-slate-500">Dividend Yield</span>
-                        <span className="text-xs font-semibold text-[#22C55E]">
-                          {activeDivYield > 0 ? formatPersen(activeDivYield, 1) : "-"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="pt-2 border-t border-white/[0.06] text-[11px] text-slate-400 font-sans leading-relaxed space-y-1">
-                    <p>
-                      Acuan harga:{" "}
-                      <span className="text-slate-200 font-mono tnum">
-                        {formatRupiah(activePrice)}
-                      </span>{" "}
-                      ({isLiveValuation ? "live Yahoo" : "acuan ilustrasi"}
-                      {quote?.financialCurrency && quote.financialCurrency !== "IDR"
-                        ? `; BVPS dikonversi ${quote.financialCurrency}→IDR`
-                        : ""}
-                      ).
-                    </p>
-                    <p className="text-slate-500">
-                      Catatan Graham: Formula √(22,5 × EPS × BVPS) kurang relevan untuk perbankan dan saham pertumbuhan.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="p-3.5 bg-[#0B0E15] rounded-xl border border-white/[0.07]">
-                    <span className="text-xs text-slate-400 block mb-0.5">
-                      Nilai intrinsik Benjamin Graham:
-                    </span>
-                    <span className="text-lg font-bold font-mono text-slate-100 tnum">
-                      {grahamNumber > 0 ? formatRupiah(grahamNumber) : "Tidak tersedia"}
-                    </span>
-                    {grahamNumber > 0 && (
-                      <span className={`text-xs block mt-0.5 font-mono tnum ${grahamUpside >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"}`}>
-                        Potensi: {formatPersen(grahamUpside, 1, true)}{" "}
-                        <span className="text-[10px] text-slate-400 font-sans block">
-                          {isLiveValuation
-                            ? `(vs harga live ${formatRupiah(activePrice)}${quote?.financialCurrency && quote.financialCurrency !== "IDR" ? `; BVPS dikonversi ${quote.financialCurrency}→IDR` : ""})`
-                            : `(vs harga acuan ${formatRupiah(activePrice)}, bukan harga live)`}
-                        </span>
-                      </span>
-                    )}
-                    <span className="text-xs text-slate-400 block mt-2 font-sans leading-normal">
-                      Catatan: Kurang relevan untuk perbankan dan saham pertumbuhan.
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          <StockValuationTab
+            ticker={stock.ticker}
+            isLiveValuation={isLiveValuation}
+            activePrice={activePrice}
+            activeEps={activeEps}
+            activeBvps={activeBvps}
+            activePe={activePe}
+            activePbv={activePbv}
+            activeDivYield={activeDivYield}
+            financialCurrency={quote?.financialCurrency}
+            valuationGauge={valuationGauge}
+            effectiveBands={effectiveBands}
+            valuationDiagnosis={valuationDiagnosis}
+            targetMeanPrice={targetMeanPrice}
+            targetSd1PlusPrice={targetSd1PlusPrice}
+            targetSd2PlusPrice={targetSd2PlusPrice}
+            targetSd1MinusPrice={targetSd1MinusPrice}
+            targetSd2MinusPrice={targetSd2MinusPrice}
+            meanUpside={meanUpside}
+            grahamNumber={grahamNumber}
+            grahamUpside={grahamUpside}
+          />
         )}
 
         {/* TAB 2: SIMULASI STRATEGI DCA */}
         {activeTab === "simulator" && (
-          <div className="p-4 md:p-5 space-y-4">
-            {/* Notice & Pilihan Sumber Data Simulasi */}
-            <div className="bg-[#0C1017] border border-[#1E2736] rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
-              <div className="flex items-start space-x-2">
-                <Info className="w-3.5 h-3.5 text-[#1E7B85] shrink-0 mt-0.5" />
-                <div>
-                  <span className="text-slate-300 font-medium">Catatan data simulasi: </span>
-                  {useYahooSimulator
-                    ? "Backtest kuartalan (DCA & Lump-Sum) dihitung dari riwayat harga penutupan dan dividen Yahoo Finance (sudah disesuaikan stock split) dengan acuan IHSG (^JKSE)."
-                    : "Simulasi strategi investasi kuartalan (DCA & Lump-Sum 2020–2026) dihitung dari dataset historis kuartalan ilustrasi."}
-                </div>
-              </div>
-
-              {provider === "yahoo" && (
-                <div className="flex items-center bg-[#080B10] p-0.5 rounded border border-[#1E2736] shrink-0 self-end sm:self-center">
-                  <button
-                    type="button"
-                    onClick={() => setSimSourcePref("auto")}
-                    className={`px-2 py-1 rounded text-[11px] font-sans transition ${
-                      simSourcePref === "auto"
-                        ? "bg-[#1E7B85] text-white font-medium"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    Yahoo Nyata
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSimSourcePref("illustrative")}
-                    className={`px-2 py-1 rounded text-[11px] font-sans transition ${
-                      simSourcePref === "illustrative"
-                        ? "bg-[#1E7B85] text-white font-medium"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    Ilustrasi
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Input Controls with Thousand Separators */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-[#0C1017] rounded-xl border border-[#1E2736] text-xs">
-              <div>
-                <label
-                  htmlFor="dca-quarterly-input"
-                  className="text-slate-400 block mb-1"
-                >
-                  Investasi per kuartal (3 bulan):
-                </label>
-                <div className="relative">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 font-mono">Rp</span>
-                  <input
-                    id="dca-quarterly-input"
-                    name="dcaQuarterly"
-                    type="text"
-                    value={dcaInputStr}
-                    onChange={(e) => handleDcaChange(e.target.value)}
-                    className="w-full pl-8 pr-2 py-1.5 bg-[#111622] border border-[#20293A] rounded text-slate-100 font-mono tnum focus:outline-none focus:border-[#1E7B85]"
-                  />
-                </div>
-                <span className="text-[10px] text-slate-500 block mt-0.5">
-                  Setara {formatRupiah(Math.round(quarterlyDCA / 3))}/bulan
-                </span>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="dca-lumpsum-input"
-                  className="text-slate-400 block mb-1"
-                >
-                  Modal awal / lump-sum:
-                </label>
-                <div className="relative">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 font-mono">Rp</span>
-                  <input
-                    id="dca-lumpsum-input"
-                    name="dcaLumpSum"
-                    type="text"
-                    value={lumpSumInputStr}
-                    onChange={(e) => handleLumpSumChange(e.target.value)}
-                    className="w-full pl-8 pr-2 py-1.5 bg-[#111622] border border-[#20293A] rounded text-slate-100 font-mono tnum focus:outline-none focus:border-[#1E7B85]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="dca-start-year"
-                  className="text-slate-400 block mb-1"
-                >
-                  Tahun mulai simulasi:
-                </label>
-                <select
-                  id="dca-start-year"
-                  name="dcaStartYear"
-                  value={effectiveSimStartYear}
-                  onChange={(e) => setSimStartYear(e.target.value)}
-                  className="w-full bg-[#111622] border border-[#20293A] rounded px-2.5 py-1.5 text-slate-100 font-mono tnum focus:outline-none focus:border-[#1E7B85]"
-                >
-                  {simYearOptions.map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Explicit DRIP Toggle Button */}
-              <div className="flex flex-col justify-end">
-                <button
-                  type="button"
-                  onClick={() => setReinvestDividends(!reinvestDividends)}
-                  className={`w-full py-1.5 px-3 rounded-lg text-xs font-sans transition flex items-center justify-between border ${
-                    reinvestDividends
-                      ? "bg-[#1E7B85]/20 text-white border-[#1E7B85]"
-                      : "bg-[#111622] text-slate-400 border-[#20293A]"
-                  }`}
-                >
-                  <span className="truncate">Reinvestasi dividen:</span>
-                  <span
-                    className={`ml-1.5 px-2 py-0.5 rounded text-[11px] font-semibold shrink-0 ${
-                      reinvestDividends
-                        ? "bg-[#1E7B85] text-white"
-                        : "bg-slate-800 text-slate-400"
-                    }`}
-                  >
-                    {reinvestDividends ? "Ya" : "Tidak"}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* SINGLE UNIFIED SUMMARY BLOCK (Key-Value List) */}
-            {useYahooSimulator && isSimLoading ? (
-              <div className="p-6 text-center text-xs text-slate-300 bg-[#0C1017] rounded-xl border border-[#1E2736] animate-pulse">
-                Mengambil riwayat historis {selectedTicker} dan acuan IHSG (^JKSE) dari Yahoo Finance...
-              </div>
-            ) : useYahooSimulator && simYahooData.error ? (
-              <div className="p-5 text-center text-xs bg-[#0C1017] rounded-xl border border-[#1E2736] space-y-3">
-                <p className="text-amber-300 font-medium">{simYahooData.error}</p>
-                <div className="flex items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSimRetry}
-                    className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded bg-[#1E2736] hover:bg-[#2A374A] border border-[#2E3B52] text-slate-200 transition"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-[#1E7B85]" />
-                    <span>Coba Lagi</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSimSourcePref("illustrative")}
-                    className="inline-flex items-center px-3 py-1.5 rounded bg-[#0E131C] hover:bg-[#171F2C] border border-[#1E2736] text-slate-300 transition"
-                  >
-                    Pakai Skenario Ilustrasi
-                  </button>
-                </div>
-              </div>
-            ) : simulationResults ? (
-              <div className="bg-[#0C1017] rounded-xl border border-[#1E2736] overflow-hidden">
-                <div className="p-3 bg-[#0E131C] border-b border-[#1E2736] flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-slate-200">
-                    Hasil kalkulasi simulasi DCA ({useYahooSimulator ? "Yahoo Finance" : "data ilustrasi"}: {simulationResults.startLabel} – {simulationResults.endLabel}, {simulationResults.totalQuarters} kuartal)
-                  </span>
-                  <span className="text-slate-400 font-mono tnum">
-                    Durasi: {formatDesimal(simulationResults.years, 1)} tahun
-                  </span>
-                </div>
-
-                <div className="divide-y divide-[#171F2C] text-xs">
-                  {/* Total modal disetor */}
-                  <div className="flex items-center justify-between px-4 py-2.5">
-                    <span className="text-slate-400">Total modal disetor:</span>
-                    <span className="text-slate-100 font-mono tnum font-medium">
-                      {formatRupiah(simulationResults.totalInvested)}
-                    </span>
-                  </div>
-
-                  {/* Nilai portofolio akhir */}
-                  <div className="flex items-center justify-between px-4 py-2.5">
-                    <span className="text-slate-400">Nilai portofolio akhir:</span>
-                    <span className="text-slate-100 font-mono tnum font-semibold">
-                      {formatRupiah(simulationResults.finalValue)}
-                    </span>
-                  </div>
-
-                  {/* Laba / rugi bersih */}
-                  <div className="flex items-center justify-between px-4 py-2.5">
-                    <span className="text-slate-400">Hasil keuntungan bersih:</span>
-                    <div className="text-right">
-                      <span
-                        className={`font-mono tnum font-semibold ${
-                          simulationResults.netProfit >= 0 ? "text-[#2EB886]" : "text-[#DC525F]"
-                        }`}
-                      >
-                        {simulationResults.netProfit >= 0 ? "+" : ""}
-                        {formatRupiah(simulationResults.netProfit)}
-                      </span>
-                      <span
-                        className={`ml-2 text-[11px] font-mono tnum ${
-                          simulationResults.totalReturnPercent >= 0 ? "text-[#2EB886]" : "text-[#DC525F]"
-                        }`}
-                      >
-                        ({formatPersen(simulationResults.totalReturnPercent, 1, true)})
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Money-Weighted Rate of Return (IRR) */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 gap-1">
-                    <div>
-                      <span className="text-slate-400 block">Laju imbal hasil tahunan (IRR - Money-Weighted):</span>
-                      <span className="text-[10px] text-slate-500 block">
-                        Memperhitungkan waktu tiap setoran berkala (DCA), bukan modal awal sekaligus.
-                      </span>
-                    </div>
-                    <span className="text-slate-200 font-mono tnum font-semibold self-end sm:self-center">
-                      {simulationResults.irr !== null
-                        ? `${formatPersen(simulationResults.irr, 1, true)} / tahun`
-                        : simulationResults.simpleAnnualReturn !== null
-                        ? `${formatPersen(simulationResults.simpleAnnualReturn, 1, true)} / tahun (sederhana)`
-                        : "Periode < 1 tahun"}
-                    </span>
-                  </div>
-
-                  {/* Total dividen masuk */}
-                  <div className="flex items-center justify-between px-4 py-2.5">
-                    <span className="text-slate-400">Akumulasi dividen yang diterima:</span>
-                    <span className="text-slate-200 font-mono tnum">
-                      {formatRupiah(simulationResults.totalDividendsReceived)}
-                    </span>
-                  </div>
-
-                  {/* Max Drawdown */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 gap-1">
-                    <div>
-                      <span className="text-slate-400 block">Penurunan terbesar dari puncak (drawdown):</span>
-                      <span className="text-[10px] text-slate-500 block">
-                        Dihitung dari nilai portofolio yang bertambah seiring setoran modal berkala.
-                      </span>
-                    </div>
-                    <span className="text-slate-200 font-mono tnum self-end sm:self-center">
-                      -{formatDesimal(simulationResults.maxDrawdown, 2)}%
-                    </span>
-                  </div>
-
-                  {/* Alpha vs IHSG */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-2.5 gap-1">
-                    <div>
-                      <span className="text-slate-400 block">Selisih imbal hasil vs acuan IHSG (Alpha):</span>
-                      <span className="text-[10px] text-slate-500 block">
-                        {reinvestDividends
-                          ? "Saham memperhitungkan reinvestasi dividen (total return), sedangkan IHSG adalah indeks harga tanpa dividen."
-                          : "Saham dihitung tanpa dividen vs IHSG sebagai indeks harga murni."}
-                      </span>
-                    </div>
-                    <span
-                      className={`font-mono tnum font-semibold self-end sm:self-center ${
-                        simulationResults.alphaVsIhsg >= 0 ? "text-[#2EB886]" : "text-[#DC525F]"
-                      }`}
-                    >
-                      {formatDesimal(simulationResults.alphaVsIhsg, 2, true)} poin persentase{" "}
-                      <span className="font-sans font-normal text-xs text-slate-400">
-                        ({simulationResults.alphaVsIhsg >= 0 ? "mengungguli simulasi IHSG" : "di bawah simulasi IHSG"})
-                      </span>
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-2.5 bg-[#0A0D14] border-t border-[#1E2736] text-[11px] text-slate-400">
-                  {useYahooSimulator
-                    ? `Perhitungan berbasis ${simulationResults.totalQuarters + 1} titik kuartalan yang diagregasikan dari data mingguan Yahoo Finance (sudah disesuaikan stock split) dan dibandingkan dengan IHSG (^JKSE).`
-                    : "Perhitungan berbasis 29 titik kuartalan data ilustrasi. Setiap siklus mewakili penutupan 1 kuartal (3 bulan). Angka IRR dan Alpha merupakan hasil kalkulasi simulasi atas data ilustrasi ini."}
-                </div>
-              </div>
-            ) : (
-              <div className="p-4 text-center text-xs text-slate-500 bg-[#0C1017] rounded-xl border border-[#1E2736]">
-                Data tidak mencukupi untuk tahun mulai yang dipilih.
-              </div>
-            )}
-          </div>
+          <StockDcaSimulatorTab
+            selectedTicker={selectedTicker}
+            provider={provider}
+            useYahooSimulator={useYahooSimulator}
+            simSourcePref={simSourcePref}
+            onChangeSimSourcePref={setSimSourcePref}
+            dcaInputStr={dcaInputStr}
+            quarterlyDCA={quarterlyDCA}
+            onDcaChange={handleDcaChange}
+            lumpSumInputStr={lumpSumInputStr}
+            onLumpSumChange={handleLumpSumChange}
+            effectiveSimStartYear={effectiveSimStartYear}
+            simYearOptions={simYearOptions}
+            onChangeSimStartYear={setSimStartYear}
+            reinvestDividends={reinvestDividends}
+            onToggleReinvestDividends={() => setReinvestDividends(!reinvestDividends)}
+            isSimLoading={isSimLoading}
+            simError={simYahooData.error}
+            onSimRetry={handleSimRetry}
+            simulationResults={simulationResults}
+          />
         )}
 
         {/* TAB 3: TIME MACHINE 3D PROBABILITY TERRAIN */}
@@ -2264,238 +1388,27 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
 
         {/* TAB 4: PROFIL FUNDAMENTAL */}
         {activeTab === "fundamental" && (
-          <div className="p-4 md:p-5 space-y-4">
-            {/* Notice data profil */}
-            <div className="bg-[#0C1017] border border-[#1E2736] rounded-lg p-2.5 flex items-start space-x-2 text-xs text-slate-400">
-              <Info className="w-3.5 h-3.5 text-[#1E7B85] shrink-0 mt-0.5" />
-              <div>
-                <span className="text-slate-300 font-medium">Catatan data profil: </span>
-                {!hasCuratedBands
-                  ? "Emiten kustom bursa: ringkasan bisnis, PBV, ROE, DER (bila tersedia), dan Dividend Yield diambil dari profil Yahoo Finance."
-                  : isLiveValuation
-                  ? "PBV Ratio & Dividend Yield diperbarui dari Yahoo Finance, sedangkan profil bisnis, kekuatan, risiko, ROE, DER, dan Payout Ratio menggunakan ringkasan acuan riset ilustrasi."
-                  : "Profil bisnis, keunggulan kompetitif, dan rasio fundamental menggunakan data analitis ilustrasi (ringkasan contoh riset, belum diverifikasi bursa)."}
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-300 leading-relaxed">
-              {stock.description}
-            </p>
-
-            {/* Metrics Key-Value Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-              <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-                <span className="text-slate-400 block text-[11px]">ROE {hasCuratedBands && isLiveValuation ? "(ilus)" : !hasCuratedBands ? "(TTM)" : ""}</span>
-                <span className="font-mono tnum text-slate-100 font-semibold">
-                  {stock.roe !== undefined ? formatPersen(stock.roe, 1) : "-"}
-                </span>
-              </div>
-              <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-                <span className="text-slate-400 block text-[11px]">PBV Ratio {isLiveValuation && activePbv > 0 ? "(Live)" : ""}</span>
-                <span className="font-mono tnum text-slate-100 font-semibold">
-                  {activePbv > 0 ? formatMultiple(activePbv, 2) : "-"}
-                </span>
-              </div>
-              <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-                <span className="text-slate-400 block text-[11px]">DER {hasCuratedBands && isLiveValuation ? "(ilus)" : !hasCuratedBands ? "(Yahoo)" : "(Utang)"}</span>
-                <span className="font-mono tnum text-slate-100 font-semibold">
-                  {stock.der !== undefined ? formatMultiple(stock.der, 2) : "-"}
-                </span>
-              </div>
-              <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-                <span className="text-slate-400 block text-[11px]">Dividend Yield {isLiveValuation && activeDivYield > 0 ? "(Live)" : ""}</span>
-                <span className="font-mono tnum text-slate-100 font-semibold">
-                  {activeDivYield > 0 ? formatPersen(activeDivYield, 1) : "-"}
-                </span>
-              </div>
-              <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-                <span className="text-slate-400 block text-[11px]">
-                  {hasCuratedBands ? `Payout Ratio ${isLiveValuation ? "(ilus)" : ""}` : "Market Cap"}
-                </span>
-                <span className="font-mono tnum text-slate-100 font-semibold">
-                  {hasCuratedBands && stock.payoutRatio !== undefined
-                    ? formatPersen(stock.payoutRatio, 1)
-                    : !hasCuratedBands && stock.marketCapTrillion > 0
-                    ? `Rp ${formatDesimal(stock.marketCapTrillion, 1)} T`
-                    : "-"}
-                </span>
-              </div>
-            </div>
-
-            {/* Institutional Multi-Factor Quant Scorecard */}
-            <StockQuantScorecard
-              scorecard={quantScorecard}
-              isLiveData={isLiveValuation}
-            />
-
-            {/* Strengths & Risks (khusus emiten kurasi) */}
-            {(stock.strengths.length > 0 || stock.risks.length > 0) && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 text-xs">
-                <div className="p-3 bg-[#0C1017] rounded-xl border border-[#1E2736]">
-                  <span className="text-xs font-semibold text-slate-200 block mb-2">
-                    Kekuatan dan keunggulan
-                  </span>
-                  <ul className="space-y-1.5 text-slate-400 list-disc list-inside">
-                    {stock.strengths.map((s, idx) => (
-                      <li key={idx} className="leading-snug">{s}</li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="p-3 bg-[#0C1017] rounded-xl border border-[#1E2736]">
-                  <span className="text-xs font-semibold text-slate-200 block mb-2">
-                    Faktor risiko & tantangan
-                  </span>
-                  <ul className="space-y-1.5 text-slate-400 list-disc list-inside">
-                    {stock.risks.map((r, idx) => (
-                      <li key={idx} className="leading-snug">{r}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            )}
-          </div>
+          <StockFundamentalTab
+            stock={stock}
+            hasCuratedBands={hasCuratedBands}
+            isLiveValuation={isLiveValuation}
+            activePbv={activePbv}
+            activeDivYield={activeDivYield}
+            quantScorecard={quantScorecard}
+          />
         )}
 
-        {/* TAB 4: BERITA TERKAIT EMITEN */}
+        {/* TAB 5: BERITA TERKAIT EMITEN */}
         {activeTab === "news" && (
-          <div className="p-4 md:p-5 space-y-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1E2736]">
-              <div>
-                <span className="text-slate-200 font-semibold block">
-                  Warta &amp; sentimen untuk {selectedTicker}
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  {provider === "yahoo"
-                    ? "Gabungan feed pasar modal terkini dan pencarian Google News emiten."
-                    : "Berita pasar modal live aktif pada mode Yahoo Finance."}
-                </span>
-              </div>
-              {provider === "yahoo" && (
-                <button
-                  type="button"
-                  onClick={handleRefreshTickerNews}
-                  disabled={needsTickerNewsFetch}
-                  className="min-h-[34px] inline-flex items-center space-x-1.5 px-2.5 py-1 rounded bg-[#171F2C] hover:bg-[#1E2736] text-slate-200 border border-[#232F42] transition disabled:opacity-50"
-                >
-                  <RotateCcw className={`w-3 h-3 text-[#2DD4BF] ${needsTickerNewsFetch ? "animate-spin" : ""}`} />
-                  <span>Cari ulang</span>
-                </button>
-              )}
-            </div>
-
-            {provider === "yahoo" && (
-              <>
-                {needsTickerNewsFetch && combinedTickerLiveNews.length === 0 ? (
-                  <div className="space-y-2.5" aria-label={`Memuat berita terkait ${selectedTicker}`}>
-                    {[0, 1, 2].map((idx) => (
-                      <div
-                        key={idx}
-                        className="p-3.5 rounded-xl bg-[#0C1017] border border-[#1E2736] space-y-2.5 animate-pulse"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="h-3 w-36 rounded bg-[#1A2230]" />
-                          <div className="h-3 w-16 rounded bg-[#1A2230]" />
-                        </div>
-                        <div className="h-4 w-11/12 rounded bg-[#1E2736]" />
-                        <div className="h-3 w-3/4 rounded bg-[#171F2C]" />
-                        <div className="flex items-center justify-between pt-1">
-                          <div className="h-4 w-14 rounded bg-[#1A2230]" />
-                          <div className="h-3 w-24 rounded bg-[#1A2230]" />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : combinedTickerLiveNews.length === 0 ? (
-                  <div className="p-5 rounded-xl bg-[#0C1017] border border-[#1E2736] text-center text-slate-400">
-                    Belum ditemukan berita live terbaru yang menyinggung {selectedTicker}.
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {combinedTickerLiveNews.map((item) => (
-                      <div
-                        key={item.id}
-                        className="p-3 rounded-xl bg-[#0C1017] border border-[#1E2736] hover:border-[#2B384E] transition space-y-2"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-[#2DD4BF]">{item.publisher}</span>
-                            <span>&bull;</span>
-                            <span>{formatNewsCategoryLabel(item.category)}</span>
-                            {renderDarkSentimentBadge(item.sentiment || "NEUTRAL")}
-                          </div>
-                          <span>{item.publishedWib}</span>
-                        </div>
-
-                        <h4 className="text-sm font-semibold text-slate-100 leading-snug">
-                          <a
-                            href={item.link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="hover:text-[#2DD4BF] transition"
-                          >
-                            {item.title}
-                          </a>
-                        </h4>
-
-                        {item.summary && (
-                          <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
-                            {item.summary}
-                          </p>
-                        )}
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                            {item.tickers.slice(0, 4).map((t) => (
-                              <button
-                                key={t}
-                                type="button"
-                                onClick={() => onSelectTicker?.(t)}
-                                className={`px-1.5 py-0.5 rounded border transition ${
-                                  t === selectedTicker
-                                    ? "bg-[#1E7B85]/25 border-[#1E7B85]/50 text-[#2DD4BF]"
-                                    : "bg-[#171F2C] border-[#25354A] text-slate-300 hover:text-white"
-                                }`}
-                              >
-                                {t}
-                              </button>
-                            ))}
-                          </div>
-                          <div className="flex items-center gap-3">
-                            {onAskAiTerminalNews && (
-                              <button
-                                type="button"
-                                onClick={() => onAskAiTerminalNews(item)}
-                                className="inline-flex items-center space-x-1 text-[#2DD4BF] hover:underline font-medium"
-                              >
-                                <Sparkles className="w-3 h-3" />
-                                <span>Bedah AI</span>
-                              </button>
-                            )}
-                            <a
-                              href={item.link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center space-x-1 text-slate-400 hover:text-slate-200 hover:underline"
-                            >
-                              <span>Baca</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-
-            {provider !== "yahoo" && (
-              <div className="p-5 rounded-xl bg-[#0C1017] border border-[#1E2736] text-center text-slate-400">
-                Mode data ilustrasi aktif. Aktifkan mode Yahoo Finance untuk memuat berita terkini terkait {selectedTicker}.
-              </div>
-            )}
-          </div>
+          <StockNewsTab
+            selectedTicker={selectedTicker}
+            provider={provider}
+            needsTickerNewsFetch={needsTickerNewsFetch}
+            combinedTickerLiveNews={combinedTickerLiveNews}
+            onRefreshTickerNews={handleRefreshTickerNews}
+            onSelectTicker={onSelectTicker}
+            onAskAiTerminalNews={onAskAiTerminalNews}
+          />
         )}
 
         {/* TAB 5: BANDINGKAN (MULTI-SAHAM HEAD-TO-HEAD & KURVA PERFORMA %) */}
