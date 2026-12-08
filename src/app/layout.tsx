@@ -52,7 +52,7 @@ export const metadata: Metadata = {
     template: "%s | StocksSense",
   },
   description:
-    "Terminal intelijen pasar saham Indonesia (BEI/IHSG), 3D Global Market Pulse, analisis valuasi P/E band, simulator DCA & Paper Trading BEI, serta analis AI Gemini.",
+    "Platform intelijen pasar saham Indonesia (BEI/IHSG) Tri-Mode: Berita Global 3D & Video Spotlight, Terminal Valuasi/EMA-BB-MACD/Time Machine 3D/Paper Trading BEI, Research Canvas 2.5D, serta Analis AI Gemini.",
   applicationName: "StocksSense",
   keywords: [
     "StocksSense",
@@ -63,6 +63,8 @@ export const metadata: Metadata = {
     "analisis saham",
     "valuasi P/E band",
     "paper trading BEI",
+    "research canvas",
+    "time machine 3D",
     "makroekonomi global",
   ],
   authors: [
@@ -81,7 +83,7 @@ export const metadata: Metadata = {
     siteName: "StocksSense",
     title: "StocksSense — Riset Transmisi Makro & Analisis Saham IDX",
     description:
-      "Platform riset saham Indonesia (BEI/IHSG) dengan 3D Global News Scrollytelling, Terminal Valuasi & Paper Trading, serta Asisten AI Gemini.",
+      "Platform riset saham Indonesia (BEI/IHSG) Tri-Mode: 3D Global News & Spotlight Video, Terminal Valuasi/Time Machine 3D/Paper Trading, Investigation Research Canvas 2.5D, serta Asisten AI Gemini.",
     images: [
       {
         url: "/brand/og-stocksense.png",
@@ -95,7 +97,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "StocksSense — Riset Transmisi Makro & Analisis Saham IDX",
     description:
-      "Terminal intelijen saham BEI (IHSG), 3D Global Market Pulse, valuasi P/E Band, Paper Trading & analis AI Gemini.",
+      "Terminal intelijen saham BEI (IHSG) Tri-Mode: Berita 3D, Terminal Chart EMA/BB/MACD & Paper Trading, Research Canvas 2.5D, serta Analis AI Gemini.",
     images: ["/brand/og-stocksense.png"],
   },
   appleWebApp: {
