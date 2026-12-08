@@ -32,11 +32,6 @@ import {
   completeModeChunkLoading,
   type LoadingGateTarget,
 } from "@/lib/loading-gate";
-import {
-  getCanvasThemeServerSnapshot,
-  readCanvasThemeSnapshot,
-  subscribeCanvasStorage,
-} from "@/lib/research-canvas";
 
 function ChunkLoadingBeacon({
   mode,
@@ -334,6 +329,7 @@ function HomeContent() {
     addToWatchlist,
     toggleWatchlist,
     saveWatchlistMeta,
+    canvasTheme,
   } = useUserCloudData();
   const isHydrated = useSyncExternalStore(
     emptySubscribe,
@@ -728,12 +724,6 @@ function HomeContent() {
       mode: "berita",
     });
   };
-
-  const canvasTheme = useSyncExternalStore(
-    subscribeCanvasStorage,
-    readCanvasThemeSnapshot,
-    getCanvasThemeServerSnapshot
-  );
 
   const isLight =
     currentMode === "berita" || (currentMode === "canvas" && canvasTheme === "warm");
@@ -1383,6 +1373,7 @@ function HomeContent() {
               <EditorialPaperCurtain onBackToGlobe={scrollToNewsWorldHero}>
                 <NewsView
                   provider={provider}
+                  quotes={quotes}
                   macroTickers={macroTickers}
                   isMacroFallback={isMacroFallback}
                   isMacroLoading={isLoading}

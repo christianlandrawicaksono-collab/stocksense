@@ -4,6 +4,7 @@ import React, {
   useState,
   useMemo,
   useCallback,
+  useContext,
   useEffect,
   useDeferredValue,
   useRef,
@@ -15,10 +16,12 @@ import {
   MarketTickerItem,
   SentimentType,
 } from "@/types/market";
-import { MarketProvider } from "@/lib/market-data";
+import { MarketProvider, type MarketQuote } from "@/lib/market-data";
 import {
   formatNewsCategoryLabel,
   formatNewsTimestamp,
+  formatPersen,
+  formatRupiah,
   getJakartaDateKey,
 } from "@/lib/format";
 import {
@@ -60,7 +63,6 @@ import {
   Pin,
   Check,
 } from "lucide-react";
-import { pinNewsToActiveCanvasBoard } from "@/lib/research-canvas";
 import {
   CountUpNumber,
   EASE_PREMIUM,
@@ -84,6 +86,8 @@ type NewsFilterCategory = "ALL" | MacroCategory | "CORPORATE";
 type NewsFilterSentiment = "ALL" | SentimentType;
 
 const INITIAL_WIRE_VISIBLE_COUNT = 12;
+
+const NewsQuotesContext = React.createContext<Record<string, MarketQuote>>({});
 
 const PUBLISHER_PILLS: readonly { id: NewsPublisherGroup; label: string }[] = [
   { id: "ALL", label: "Semua media" },
@@ -299,11 +303,13 @@ const EditorialCardActions: React.FC<EditorialCardActionsProps> = ({
   onDark = false,
   compact = false,
 }) => {
+  const { pinNewsToCanvas } = useUserCloudData();
+  const quotesMap = useContext(NewsQuotesContext);
   const [pinned, setPinned] = useState(false);
   const maxTickers = compact ? 3 : 4;
 
   const handlePinStory = () => {
-    pinNewsToActiveCanvasBoard(story);
+    pinNewsToCanvas(story);
     setPinned(true);
     window.setTimeout(() => setPinned(false), 1800);
   };
@@ -313,28 +319,49 @@ const EditorialCardActions: React.FC<EditorialCardActionsProps> = ({
       <div className="flex flex-wrap items-center gap-1.5 font-mono tnum">
         {story.tickers.slice(0, maxTickers).map((t) => {
           const isMatchedTicker = watchlistSet.has(t);
+          const quote = quotesMap[t];
+          const hasQuote = Boolean(quote && Number.isFinite(quote.changePercent) && quote.price > 0);
+          const pct = hasQuote ? quote!.changePercent : 0;
+          const pctColorClass = onDark
+            ? pct > 0
+              ? "text-[#6EE7B7]"
+              : pct < 0
+                ? "text-[#FDA4AF]"
+                : "text-white/75"
+            : pct > 0
+              ? "text-[#0D6343] group-hover/chip:text-white"
+              : pct < 0
+                ? "text-[#990F3D] group-hover/chip:text-white"
+                : "text-[#676E7E] group-hover/chip:text-white";
+          const quoteTooltip = hasQuote
+            ? `${t} · ${formatRupiah(quote!.price)} (${formatPersen(pct, 1, true)}) • Buka di Terminal`
+            : isMatchedTicker
+              ? `${t} ada di Watchlist Anda • Buka di Terminal`
+              : `Buka ${t} di Terminal`;
+
           return (
             <button
               key={t}
               type="button"
               data-cursor-hint="Buka Terminal"
               onClick={() => onSelectStockFromNews(t, "", story.title, story)}
-              className={`px-1.5 py-0.5 border text-[11px] font-semibold transition active:scale-95 ${
+              className={`group/chip inline-flex items-center gap-1 px-1.5 py-0.5 border text-[11px] font-semibold transition active:scale-95 ${
                 onDark
                   ? isMatchedTicker
                     ? "bg-[#1E7B85] text-white border-[#2DD4BF]/60"
                     : "bg-white/10 hover:bg-[#1E7B85] text-white border-white/25"
                   : isMatchedTicker
-                  ? "bg-[#1E7B85]/12 hover:bg-[#1E7B85] text-[#1E7B85] hover:text-white border-[#1E7B85]/50"
-                  : "bg-[#F4F3EE] hover:bg-[#1E7B85] text-[#1D1F23] hover:text-white border-[#D5D7DC] hover:border-[#1E7B85]"
+                    ? "bg-[#1E7B85]/12 hover:bg-[#1E7B85] text-[#1E7B85] hover:text-white border-[#1E7B85]/50"
+                    : "bg-[#F4F3EE] hover:bg-[#1E7B85] text-[#1D1F23] hover:text-white border-[#D5D7DC] hover:border-[#1E7B85]"
               }`}
-              title={
-                isMatchedTicker
-                  ? `${t} ada di Watchlist Anda • Buka di Terminal`
-                  : `Buka ${t} di Terminal`
-              }
+              title={quoteTooltip}
             >
-              {t}
+              <span>{t}</span>
+              {hasQuote && (
+                <span className={`text-[10px] font-medium tabular-nums ${pctColorClass}`}>
+                  {formatPersen(pct, 1, true)}
+                </span>
+              )}
             </button>
           );
         })}
@@ -948,6 +975,7 @@ const EditorialWireRow: React.FC<EditorialWireRowProps> = ({
   onHoverStart,
   onHoverEnd,
 }) => {
+  const quotesMap = useContext(NewsQuotesContext);
   const isWatchlistMatch =
     watchlistSet.size > 0 && story.tickers.some((t) => watchlistSet.has(t));
   const isToday = isNewsFromToday(story, todayWibKey);
@@ -1051,19 +1079,39 @@ const EditorialWireRow: React.FC<EditorialWireRowProps> = ({
           <div className="flex flex-wrap items-center gap-1 font-mono tnum">
             {story.tickers.slice(0, 3).map((t) => {
               const isMatchedTicker = watchlistSet.has(t);
+              const quote = quotesMap[t];
+              const hasQuote = Boolean(
+                quote && Number.isFinite(quote.changePercent) && quote.price > 0
+              );
+              const pct = hasQuote ? quote!.changePercent : 0;
+              const pctClass =
+                pct > 0
+                  ? "text-[#0D6343] group-hover/wchip:text-white"
+                  : pct < 0
+                    ? "text-[#990F3D] group-hover/wchip:text-white"
+                    : "text-[#676E7E] group-hover/wchip:text-white";
               return (
                 <button
                   key={t}
                   type="button"
                   onClick={() => onSelectStockFromNews(t, "", story.title, story)}
-                  className={`px-1.5 py-0.5 border text-[10px] font-semibold transition ${
+                  className={`group/wchip inline-flex items-center gap-1 px-1.5 py-0.5 border text-[10px] font-semibold transition ${
                     isMatchedTicker
                       ? "bg-[#1E7B85]/12 hover:bg-[#1E7B85] text-[#1E7B85] hover:text-white border-[#1E7B85]/50"
                       : "bg-[#FBFBFA] hover:bg-[#1E7B85] text-[#1D1F23] hover:text-white border-[#D5D7DC]"
                   }`}
-                  title={`Buka ${t} di Terminal`}
+                  title={
+                    hasQuote
+                      ? `${t} · ${formatRupiah(quote!.price)} (${formatPersen(pct, 1, true)}) • Buka di Terminal`
+                      : `Buka ${t} di Terminal`
+                  }
                 >
-                  {t}
+                  <span>{t}</span>
+                  {hasQuote && (
+                    <span className={`text-[9.5px] font-medium tabular-nums ${pctClass}`}>
+                      {formatPersen(pct, 1, true)}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1170,6 +1218,7 @@ interface NewsViewProps {
   ) => void;
   onAskAiLiveNews?: (item: LiveMarketNewsItem) => void;
   provider?: MarketProvider;
+  quotes?: Record<string, MarketQuote>;
   macroTickers?: MarketTickerItem[];
   isMacroFallback?: boolean;
   isMacroLoading?: boolean;
@@ -1190,6 +1239,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
   onSelectStockFromNews,
   onAskAiLiveNews,
   provider = "illustrative",
+  quotes,
   macroTickers = [],
   isMacroFallback = false,
   isMacroLoading = false,
@@ -1230,6 +1280,62 @@ export const NewsView: React.FC<NewsViewProps> = ({
   const briefSectionRef = useRef<HTMLDivElement | null>(null);
 
   const { bookmarkedItems, toggleBookmark } = useUserCloudData();
+  const [extraNewsQuotes, setExtraNewsQuotes] = useState<Record<string, MarketQuote>>({});
+  const fetchedNewsTickersRef = useRef<Set<string>>(new Set());
+
+  const missingNewsTickerKey = useMemo(() => {
+    if (provider !== "yahoo" || liveNewsItems.length === 0) return "";
+    const missing: string[] = [];
+    const seen = new Set<string>();
+    for (const item of liveNewsItems) {
+      for (const raw of item.tickers) {
+        const t = raw.trim().toUpperCase();
+        if (!/^[A-Z]{4}$/.test(t) || seen.has(t)) continue;
+        seen.add(t);
+        if (!quotes?.[t]) {
+          missing.push(t);
+        }
+        if (missing.length >= 24) break;
+      }
+      if (missing.length >= 24) break;
+    }
+    return missing.join(",");
+  }, [provider, liveNewsItems, quotes]);
+
+  useEffect(() => {
+    if (!missingNewsTickerKey) return;
+    const tickersToFetch = missingNewsTickerKey
+      .split(",")
+      .filter((t) => Boolean(t) && !fetchedNewsTickersRef.current.has(t));
+    if (tickersToFetch.length === 0) return;
+
+    const controller = new AbortController();
+    void fetch(`/api/quotes?tickers=${encodeURIComponent(tickersToFetch.join(","))}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<{ quotes?: Record<string, MarketQuote> }>) : null))
+      .then((data) => {
+        if (controller.signal.aborted || !data?.quotes) return;
+        for (const t of tickersToFetch) {
+          fetchedNewsTickersRef.current.add(t);
+        }
+        setExtraNewsQuotes((prev) => ({ ...prev, ...data.quotes }));
+      })
+      .catch(() => {
+        // Fallback diam ke badge kode emiten saja jika quote ekstra gagal dimuat
+      });
+
+    return () => controller.abort();
+  }, [missingNewsTickerKey]);
+
+  const allNewsQuotes = useMemo<Record<string, MarketQuote>>(
+    () => ({
+      ...extraNewsQuotes,
+      ...(quotes ?? {}),
+    }),
+    [extraNewsQuotes, quotes]
+  );
   const bookmarkedIds = useMemo(
     () => new Set(bookmarkedItems.map((item) => item.id)),
     [bookmarkedItems]
@@ -1576,6 +1682,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
   const filterStateKey = `${selectedCategory}-${selectedSentiment}-${selectedTimeRange}-${selectedPublisherGroup}-${onlyWatchlist}-${onlyBookmarked}-${selectedTickerFilter || ""}-${deferredSearchQuery}`;
 
   return (
+    <NewsQuotesContext.Provider value={allNewsQuotes}>
     <MotionConfig reducedMotion="user">
       <NewsAmbientBackground contained={hideEmbeddedTicker} />
       <NewsScrollProgressBar />
@@ -2506,6 +2613,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
         storyIndex={activePreviewIndex}
         totalStories={orderedPreviewList.length}
         watchlistSet={watchlistSet}
+        quotes={allNewsQuotes}
         todayWibKey={todayWibKey}
         onClose={handleClosePreview}
         onNavigateStory={handleNavigatePreview}
@@ -2515,5 +2623,6 @@ export const NewsView: React.FC<NewsViewProps> = ({
         onToggleBookmark={handleToggleBookmark}
       />
     </MotionConfig>
+    </NewsQuotesContext.Provider>
   );
 };

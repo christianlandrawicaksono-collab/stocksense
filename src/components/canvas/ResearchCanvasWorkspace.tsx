@@ -6,12 +6,14 @@ import React, {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  ArrowLeftRight,
+  ArrowRight,
   Check,
   ChevronRight,
+  Cloud,
   Download,
   FilePlus2,
   FolderKanban,
@@ -24,6 +26,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Redo2,
   RotateCcw,
   SquareDashed,
   StickyNote,
@@ -34,6 +37,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { LiveMarketNewsItem } from "@/types/market";
 import {
@@ -47,19 +51,17 @@ import {
   createStarterInvestigationBoard,
   findNextPlacement,
   generateCanvasId,
-  getCanvasServerSnapshot,
   getNodePinAnchor,
+  getNodesInsideZone,
   MAX_CANVAS_BOARDS,
   MAX_CANVAS_EDGES_PER_BOARD,
   MAX_CANVAS_NODES_PER_BOARD,
   parseCanvasWorkspaceJson,
-  readCanvasStorageSnapshot,
   screenToCanvas,
-  subscribeCanvasStorage,
-  writeCanvasWorkspaceStorage,
   zoomViewportAroundPoint,
   type CanvasBoard,
   type CanvasEdge,
+  type CanvasEdgeStyle,
   type CanvasEdgeTone,
   type CanvasNode,
   type CanvasViewport,
@@ -91,6 +93,7 @@ type DragInteraction =
       lastClientY: number;
       startX: number;
       startY: number;
+      attachedChildren: Array<{ id: string; startX: number; startY: number }>;
       moved: boolean;
       beforeSnapshot: CanvasWorkspaceState;
     }
@@ -198,18 +201,14 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   liveNewsItems,
   onOpenTickerInTerminal,
 }) => {
-  const storedWorkspaceRaw = useSyncExternalStore(
-    subscribeCanvasStorage,
-    readCanvasStorageSnapshot,
-    getCanvasServerSnapshot
-  );
+  const {
+    isAuthenticated,
+    syncStatus,
+    canvasWorkspace: storedWorkspace,
+    saveCanvasWorkspace,
+  } = useUserCloudData();
 
-  const storedWorkspace = useMemo(
-    () => parseCanvasWorkspaceJson(storedWorkspaceRaw),
-    [storedWorkspaceRaw]
-  );
-
-  // Starter fallback saat belum ada data di localStorage (murni derived, tanpa setState di useEffect)
+  // Starter fallback saat belum ada data di localStorage/cloud (murni derived, tanpa setState di useEffect)
   const fallbackStarterWorkspace = useMemo<CanvasWorkspaceState>(() => {
     const starterBoard = createStarterInvestigationBoard(liveNewsItems, quotes);
     return {
@@ -258,6 +257,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [connectSourceNodeId, setConnectSourceNodeId] = useState<string | null>(null);
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
+  const [draggingZoneChildCount, setDraggingZoneChildCount] = useState<number>(0);
   const [dragTilt, setDragTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
   const [liveWire, setLiveWire] = useState<{
     fromNodeId: string;
@@ -284,6 +284,11 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   useEffect(() => {
     undoStackRef.current = undoStack;
   }, [undoStack]);
+  const [redoStack, setRedoStack] = useState<CanvasWorkspaceState[]>([]);
+  const redoStackRef = useRef<CanvasWorkspaceState[]>([]);
+  useEffect(() => {
+    redoStackRef.current = redoStack;
+  }, [redoStack]);
   const [statusToast, setStatusToast] = useState<CanvasToastState | null>(null);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 1200,
@@ -379,15 +384,15 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     const dirty = dirtyWorkspaceRef.current;
     if (!dirty) return;
     dirtyWorkspaceRef.current = null;
-    writeCanvasWorkspaceStorage(dirty);
+    saveCanvasWorkspace(dirty);
     setDraftWorkspace(null);
-  }, []);
+  }, [saveCanvasWorkspace]);
 
   // Auto-flush perubahan draft saat berpindah halaman atau menutup tab
   useEffect(() => {
     const handleBeforeUnload = () => {
       if (dirtyWorkspaceRef.current) {
-        writeCanvasWorkspaceStorage(dirtyWorkspaceRef.current);
+        saveCanvasWorkspace(dirtyWorkspaceRef.current, { immediate: true });
         dirtyWorkspaceRef.current = null;
       }
     };
@@ -399,11 +404,11 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         persistDebounceRef.current = null;
       }
       if (dirtyWorkspaceRef.current) {
-        writeCanvasWorkspaceStorage(dirtyWorkspaceRef.current);
+        saveCanvasWorkspace(dirtyWorkspaceRef.current, { immediate: true });
         dirtyWorkspaceRef.current = null;
       }
     };
-  }, []);
+  }, [saveCanvasWorkspace]);
 
   const commitWorkspace = useCallback(
     (
@@ -416,6 +421,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         const nextStack = [...undoStackRef.current.slice(-24), prev];
         undoStackRef.current = nextStack;
         setUndoStack(nextStack);
+        redoStackRef.current = [];
+        setRedoStack([]);
       }
 
       workspaceRef.current = next;
@@ -446,7 +453,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           const pending = dirtyWorkspaceRef.current;
           if (pending) {
             dirtyWorkspaceRef.current = null;
-            writeCanvasWorkspaceStorage(pending);
+            saveCanvasWorkspace(pending);
             setDraftWorkspace(null);
           }
         }, 250);
@@ -458,10 +465,10 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         persistDebounceRef.current = null;
       }
       dirtyWorkspaceRef.current = null;
-      writeCanvasWorkspaceStorage(next);
+      saveCanvasWorkspace(next);
       setDraftWorkspace(null);
     },
-    []
+    [saveCanvasWorkspace]
   );
 
   const mutateActiveBoard = useCallback(
@@ -488,12 +495,31 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const handleUndo = useCallback(() => {
     const stack = undoStackRef.current;
     if (stack.length === 0) return;
+    const current = workspaceRef.current;
     const previous = stack[stack.length - 1];
-    const nextStack = stack.slice(0, -1);
-    undoStackRef.current = nextStack;
-    setUndoStack(nextStack);
+    const nextUndo = stack.slice(0, -1);
+    const nextRedo = [...redoStackRef.current.slice(-24), current];
+    undoStackRef.current = nextUndo;
+    redoStackRef.current = nextRedo;
+    setUndoStack(nextUndo);
+    setRedoStack(nextRedo);
     commitWorkspace(previous, { persist: "immediate" });
     setStatusToast({ message: "Perubahan terakhir dibatalkan" });
+  }, [commitWorkspace]);
+
+  const handleRedo = useCallback(() => {
+    const stack = redoStackRef.current;
+    if (stack.length === 0) return;
+    const current = workspaceRef.current;
+    const restored = stack[stack.length - 1];
+    const nextRedo = stack.slice(0, -1);
+    const nextUndo = [...undoStackRef.current.slice(-24), current];
+    redoStackRef.current = nextRedo;
+    undoStackRef.current = nextUndo;
+    setRedoStack(nextRedo);
+    setUndoStack(nextUndo);
+    commitWorkspace(restored, { persist: "immediate" });
+    setStatusToast({ message: "Perubahan dikembalikan (Redo)" });
   }, [commitWorkspace]);
 
   // Buat edge baru antara dua kartu (cegah self-loop & duplikat)
@@ -528,6 +554,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         toNodeId,
         label: "Katalis → Dampak",
         tone: "red",
+        directed: true,
+        style: "solid",
       };
 
       mutateActiveBoard(
@@ -656,6 +684,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         if (!interaction.moved && (Math.abs(totalDx) > 2 || Math.abs(totalDy) > 2)) {
           interaction.moved = true;
           setDraggingNodeId(interaction.nodeId);
+          setDraggingZoneChildCount(interaction.attachedChildren.length);
         }
 
         if (interaction.moved) {
@@ -665,12 +694,31 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           });
           const nextX = Math.round(interaction.startX + totalDx);
           const nextY = Math.round(interaction.startY + totalDy);
+          const childOffsets =
+            interaction.attachedChildren.length > 0
+              ? new Map(
+                  interaction.attachedChildren.map((child) => [
+                    child.id,
+                    {
+                      x: Math.round(child.startX + totalDx),
+                      y: Math.round(child.startY + totalDy),
+                    },
+                  ])
+                )
+              : null;
           mutateActiveBoard(
             (board) => ({
               ...board,
-              nodes: board.nodes.map((n) =>
-                n.id === interaction.nodeId ? { ...n, x: nextX, y: nextY } : n
-              ),
+              nodes: board.nodes.map((n) => {
+                if (n.id === interaction.nodeId) {
+                  return { ...n, x: nextX, y: nextY };
+                }
+                const movedChild = childOffsets?.get(n.id);
+                if (movedChild) {
+                  return { ...n, x: movedChild.x, y: movedChild.y };
+                }
+                return n;
+              }),
             }),
             { persist: "memory" }
           );
@@ -744,11 +792,14 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
       if (interaction.kind === "node") {
         setDraggingNodeId(null);
+        setDraggingZoneChildCount(0);
         setDragTilt({ rx: 0, ry: 0 });
         if (interaction.moved) {
           const nextStack = [...undoStackRef.current.slice(-24), interaction.beforeSnapshot];
           undoStackRef.current = nextStack;
           setUndoStack(nextStack);
+          redoStackRef.current = [];
+          setRedoStack([]);
           mutateActiveBoard((board) => ({ ...board, updatedAt: new Date().toISOString() }), {
             persist: "immediate",
           });
@@ -763,6 +814,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           const nextStack = [...undoStackRef.current.slice(-24), interaction.beforeSnapshot];
           undoStackRef.current = nextStack;
           setUndoStack(nextStack);
+          redoStackRef.current = [];
+          setRedoStack([]);
           mutateActiveBoard((board) => ({ ...board, updatedAt: new Date().toISOString() }), {
             persist: "immediate",
           });
@@ -811,7 +864,17 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !isTyping) {
         e.preventDefault();
-        handleUndo();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y" && !isTyping) {
+        e.preventDefault();
+        handleRedo();
         return;
       }
 
@@ -858,7 +921,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleUndo, mutateActiveBoard, selectedEdgeId, selectedNodeId]);
+  }, [handleRedo, handleUndo, mutateActiveBoard, selectedEdgeId, selectedNodeId]);
 
   // Stage background pan & 2-finger pinch-to-zoom
   const handleStagePointerDown = useCallback(
@@ -948,6 +1011,14 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         }
       }
 
+      const attachedChildren =
+        node.type === "zone" && !e.altKey
+          ? getNodesInsideZone(node, activeBoardRef.current.nodes)
+              .map((childId) => activeBoardRef.current.nodes.find((n) => n.id === childId))
+              .filter((n): n is CanvasNode => Boolean(n))
+              .map((child) => ({ id: child.id, startX: child.x, startY: child.y }))
+          : [];
+
       interactionRef.current = {
         kind: "node",
         nodeId,
@@ -957,6 +1028,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         lastClientY: e.clientY,
         startX: node.x,
         startY: node.y,
+        attachedChildren,
         moved: false,
         beforeSnapshot: workspaceRef.current,
       };
@@ -1909,6 +1981,24 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
               <button
                 type="button"
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden disabled:opacity-35 ${RAIL_FOCUS_RING} ${
+                  isWarm
+                    ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                    : "text-slate-300 hover:bg-[#161F2E]"
+                }`}
+                title="Ulangi perubahan yang dibatalkan (Ctrl+Shift+Z / Ctrl+Y)"
+                aria-label="Redo"
+              >
+                <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+                  <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </span>
+                {isRailExpanded && <span className="whitespace-nowrap">Redo</span>}
+              </button>
+
+              <button
+                type="button"
                 onClick={handleToggleTheme}
                 className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
                   isWarm
@@ -1994,8 +2084,23 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                       : "bg-[#0B0F17] border-[#1C2536] text-slate-400"
                   }`}
                 >
-                  <span>
-                    Papan Lokal ({workspace.boards.length}/{MAX_CANVAS_BOARDS})
+                  <span className="inline-flex items-center gap-1.5">
+                    {isAuthenticated && (
+                      <Cloud
+                        className={`w-3 h-3 ${
+                          syncStatus === "error"
+                            ? "text-rose-500"
+                            : syncStatus === "saving"
+                              ? "text-amber-500 animate-pulse"
+                              : "text-[#1E7B85]"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>
+                      {isAuthenticated ? "Papan Cloud" : "Papan Lokal"} ({workspace.boards.length}/
+                      {MAX_CANVAS_BOARDS})
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -2162,11 +2267,27 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                     floodOpacity={isWarm ? "0.28" : "0.62"}
                   />
                 </filter>
+                {(["red", "teal", "amber"] as CanvasEdgeTone[]).map((tone) => (
+                  <marker
+                    key={`arrow-${tone}`}
+                    id={`canvas-arrow-${tone}`}
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="6.5"
+                    markerHeight="6.5"
+                    orient="auto"
+                  >
+                    <path d="M 0 1 L 10 5 L 0 9 L 2.2 5 z" fill={EDGE_TONE_META[tone].stroke} />
+                  </marker>
+                ))}
               </defs>
 
               {renderedEdges.map(({ edge, fromPt, toPt, geom }) => {
                 const meta = EDGE_TONE_META[edge.tone];
                 const isSelected = selectedEdgeId === edge.id;
+                const isDirected = edge.directed !== false;
+                const isDashed = edge.style === "dashed";
 
                 return (
                   <g key={edge.id} data-edge-ui="true">
@@ -2199,12 +2320,16 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                       fill="none"
                       stroke={meta.stroke}
                       strokeWidth={isSelected ? 3 : 2.3}
+                      strokeDasharray={isDashed ? "7 5" : undefined}
                       strokeLinecap="round"
+                      markerEnd={isDirected ? `url(#canvas-arrow-${edge.tone})` : undefined}
                       filter="url(#canvas-string-shadow)"
                     />
-                    {/* Simpul kecil di kedua ujung pin */}
+                    {/* Simpul kecil di pangkal pin (dan ujung pin saat tanpa panah) */}
                     <circle cx={fromPt.x} cy={fromPt.y} r={3.2} fill={meta.stroke} />
-                    <circle cx={toPt.x} cy={toPt.y} r={3.2} fill={meta.stroke} />
+                    {!isDirected && (
+                      <circle cx={toPt.x} cy={toPt.y} r={3.2} fill={meta.stroke} />
+                    )}
                   </g>
                 );
               })}
@@ -2319,11 +2444,28 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           </div>
         )}
 
+        {/* Zone Group-Drag Indicator */}
+        {draggingZoneChildCount > 0 && (
+          <div
+            className={`pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full border text-[11px] font-medium shadow-lg flex items-center gap-1.5 ${
+              isWarm
+                ? "bg-[#FCFBF7]/95 border-[#D8D1C2] text-[#1D1B18]"
+                : "bg-[#111622]/95 border-[#253349] text-slate-100"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-[#1E7B85]" />
+            <span>
+              Zona + {draggingZoneChildCount} kartu ikut · tahan{" "}
+              <kbd className="font-mono font-semibold">Alt</kbd> untuk bingkai saja
+            </span>
+          </div>
+        )}
+
         {/* Floating Edge Inspector saat sebuah tali diklik */}
         {selectedEdge && (
           <div
             data-edge-ui="true"
-            className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,520px)] rounded-[4px] border p-2.5 shadow-2xl flex flex-wrap sm:flex-nowrap items-center gap-2 ${
+            className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-40 w-fit max-w-[94vw] rounded-[4px] border p-2 shadow-2xl flex flex-wrap lg:flex-nowrap items-center gap-1.5 ${
               isWarm
                 ? "bg-[#FCFBF7]/98 border-[#D8D1C2] text-[#1D1B18]"
                 : "bg-[#111622]/98 border-[#253349] text-slate-100"
@@ -2349,7 +2491,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                 );
               }}
               placeholder="Label kausal (cth: Suku bunga ↑ → NIM)"
-              className={`flex-1 min-w-[170px] h-8 px-2.5 rounded-[3px] border text-xs outline-none ${
+              className={`flex-1 min-w-[150px] lg:w-[190px] lg:flex-none h-8 px-2.5 rounded-[3px] border text-xs outline-none ${
                 isWarm
                   ? "bg-white border-[#D8D1C2] focus:border-[#1E7B85]"
                   : "bg-[#0B0F17] border-[#223045] focus:border-[#2DD4BF]"
@@ -2390,6 +2532,116 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                   </button>
                 );
               })}
+            </div>
+
+            {/* Arrow & Line Style Controls */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  mutateActiveBoard(
+                    (b) => ({
+                      ...b,
+                      updatedAt: new Date().toISOString(),
+                      edges: b.edges.map((edge) =>
+                        edge.id === selectedEdge.id
+                          ? { ...edge, directed: edge.directed === false }
+                          : edge
+                      ),
+                    }),
+                    { recordUndo: true }
+                  )
+                }
+                aria-pressed={selectedEdge.directed !== false}
+                title={
+                  selectedEdge.directed !== false
+                    ? "Matikan ujung panah"
+                    : "Aktifkan panah arah sebab → akibat"
+                }
+                className={`h-8 px-2 rounded-[3px] border text-[11px] font-medium flex items-center gap-1 transition ${
+                  selectedEdge.directed !== false
+                    ? isWarm
+                      ? "bg-[#EFECE3] border-[#1D1B18]/40 text-[#1D1B18]"
+                      : "bg-[#1C2638] border-slate-400/50 text-slate-100"
+                    : "border-transparent opacity-70 hover:opacity-100"
+                }`}
+              >
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden md:inline">Panah</span>
+              </button>
+
+              {selectedEdge.directed !== false && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutateActiveBoard(
+                      (b) => ({
+                        ...b,
+                        updatedAt: new Date().toISOString(),
+                        edges: b.edges.map((edge) =>
+                          edge.id === selectedEdge.id
+                            ? {
+                                ...edge,
+                                fromNodeId: edge.toNodeId,
+                                toNodeId: edge.fromNodeId,
+                              }
+                            : edge
+                        ),
+                      }),
+                      { recordUndo: true }
+                    )
+                  }
+                  title="Balik arah panah (A ⇄ B)"
+                  aria-label="Balik arah panah"
+                  className={`h-8 px-2 rounded-[3px] border text-[11px] font-medium flex items-center gap-1 transition ${
+                    isWarm
+                      ? "border-[#D8D1C2] hover:bg-[#EFECE3]"
+                      : "border-[#253349] hover:bg-[#1C2638]"
+                  }`}
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const nextStyle: CanvasEdgeStyle =
+                    selectedEdge.style === "dashed" ? "solid" : "dashed";
+                  mutateActiveBoard(
+                    (b) => ({
+                      ...b,
+                      updatedAt: new Date().toISOString(),
+                      edges: b.edges.map((edge) =>
+                        edge.id === selectedEdge.id ? { ...edge, style: nextStyle } : edge
+                      ),
+                    }),
+                    { recordUndo: true }
+                  );
+                }}
+                aria-pressed={selectedEdge.style === "dashed"}
+                title={
+                  selectedEdge.style === "dashed"
+                    ? "Ubah ke garis Solid (Kausal)"
+                    : "Ubah ke garis Putus-putus (Hipotesis/Korelasi)"
+                }
+                className={`h-8 px-2 rounded-[3px] border text-[11px] font-medium flex items-center gap-1 transition ${
+                  selectedEdge.style === "dashed"
+                    ? isWarm
+                      ? "bg-[#EFECE3] border-[#1D1B18]/40 text-[#1D1B18]"
+                      : "bg-[#1C2638] border-slate-400/50 text-slate-100"
+                    : isWarm
+                      ? "border-[#D8D1C2] hover:bg-[#EFECE3]"
+                      : "border-[#253349] hover:bg-[#1C2638]"
+                }`}
+              >
+                <span className="font-mono text-[10px]">
+                  {selectedEdge.style === "dashed" ? "- - -" : "───"}
+                </span>
+                <span className="hidden md:inline">
+                  {selectedEdge.style === "dashed" ? "Putus" : "Solid"}
+                </span>
+              </button>
             </div>
 
             <button

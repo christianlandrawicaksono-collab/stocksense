@@ -4,6 +4,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -11,6 +12,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { DEFAULT_PAPER_CASH_RP } from "../lib/paper-trading";
+import type { CanvasWorkspaceState } from "../lib/research-canvas";
 
 // ============================================================================
 // Better Auth Core Tables (aligned with better-auth v1.7.x Drizzle adapter)
@@ -177,6 +179,32 @@ export const newsBookmarks = pgTable(
     index("news_bookmarks_user_saved_idx").on(table.userId, table.savedAt),
   ]
 );
+
+export const paperPendingOrders = pgTable(
+  "paper_pending_orders",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ticker: varchar("ticker", { length: 4 }).notNull(),
+    kind: varchar("kind", { length: 16 }).notNull(), // "LIMIT_BUY" | "TAKE_PROFIT" | "STOP_LOSS"
+    side: varchar("side", { length: 4 }).notNull(), // "BUY" | "SELL"
+    triggerPrice: integer("trigger_price").notNull(),
+    lots: integer("lots").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("paper_pending_orders_user_created_idx").on(table.userId, table.createdAt)]
+);
+
+export const researchCanvasWorkspaces = pgTable("research_canvas_workspaces", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  activeBoardId: varchar("active_board_id", { length: 80 }).notNull(),
+  workspaceJson: jsonb("workspace_json").$type<CanvasWorkspaceState>().notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
 
 // ============================================================================
 // Security: Serverless Sliding-Window Rate Limiter Storage

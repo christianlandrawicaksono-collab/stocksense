@@ -10,10 +10,12 @@ import {
   createStarterInvestigationBoard,
   getCanvasThemeServerSnapshot,
   getNodePinAnchor,
+  getNodesInsideZone,
   parseCanvasWorkspaceJson,
   screenToCanvas,
   zoomViewportAroundPoint,
   type CanvasNode,
+  type CanvasZoneNode,
 } from "../research-canvas";
 import type { LiveMarketNewsItem } from "@/types/market";
 
@@ -231,5 +233,71 @@ describe("research-canvas board mutations & untrusted JSON sanitization", () => 
     expect(maxZ).toBe(cards.length);
     expect(normalized.find((n) => n.id === targetCard.id)?.zIndex).toBe(cards.length);
     expect(getCanvasThemeServerSnapshot()).toBe("warm");
+  });
+
+  it("finds cards enclosed inside a Zone for group-drag and preserves edge directed/style options", () => {
+    const zone: CanvasZoneNode = {
+      id: "z1",
+      type: "zone",
+      x: 100,
+      y: 100,
+      width: 500,
+      height: 400,
+      zIndex: 0,
+      title: "Zona Perbankan",
+      tone: "teal",
+    };
+    const insideCard: CanvasNode = {
+      id: "s-in",
+      type: "stock",
+      x: 160,
+      y: 180,
+      width: 260,
+      zIndex: 1,
+      ticker: "BBCA",
+      name: "Bank Central Asia",
+      sector: "Financials",
+      range: "3Bl",
+    };
+    const outsideCard: CanvasNode = {
+      id: "s-out",
+      type: "stock",
+      x: 800,
+      y: 180,
+      width: 260,
+      zIndex: 2,
+      ticker: "ADRO",
+      name: "Adaro",
+      sector: "Energy",
+      range: "3Bl",
+    };
+
+    expect(getNodesInsideZone(zone, [zone, insideCard, outsideCard])).toEqual(["s-in"]);
+
+    const parsed = parseCanvasWorkspaceJson(
+      JSON.stringify({
+        id: "b-edge",
+        title: "Uji Edge",
+        theme: "obsidian",
+        viewport: { x: 0, y: 0, zoom: 1 },
+        nodes: [insideCard, outsideCard],
+        edges: [
+          {
+            id: "e1",
+            fromNodeId: "s-in",
+            toNodeId: "s-out",
+            tone: "amber",
+            label: "Hipotesis",
+            directed: false,
+            style: "dashed",
+          },
+        ],
+      })
+    );
+    expect(parsed?.boards[0].edges[0]).toMatchObject({
+      directed: false,
+      style: "dashed",
+      tone: "amber",
+    });
   });
 });

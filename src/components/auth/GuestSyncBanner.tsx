@@ -28,8 +28,14 @@ export const GuestSyncBanner: React.FC<GuestSyncBannerProps> = ({ isLight }) => 
   if (guestDataPresence.hasPaperActivity) {
     summaryParts.push("portofolio Paper Trading");
   }
+  if (guestDataPresence.pendingOrdersCount > 0) {
+    summaryParts.push(`${guestDataPresence.pendingOrdersCount} pending order`);
+  }
   if (guestDataPresence.bookmarksCount > 0) {
     summaryParts.push(`${guestDataPresence.bookmarksCount} bookmark berita`);
+  }
+  if (guestDataPresence.hasCanvasWorkspace) {
+    summaryParts.push("papan Research Canvas");
   }
 
   const handleSync = async () => {

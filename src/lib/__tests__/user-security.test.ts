@@ -9,8 +9,10 @@ import {
 import {
   aiAnalyzeRequestSchema,
   bookmarkToggleSchema,
+  canvasWorkspacePutSchema,
   guestSyncPayloadSchema,
   isSafeHttpUrl,
+  paperPendingOrdersPutSchema,
   paperTradeActionSchema,
   watchlistPutSchema,
 } from "../user-schemas";
@@ -113,6 +115,86 @@ describe("User payload validation & security schemas", () => {
     expect(
       aiAnalyzeRequestSchema.safeParse({ prompt: "Analisis valuasi BBCA saat ini" }).success
     ).toBe(true);
+  });
+
+  it("validates paper pending orders with IDX tick snapping and rejects malformed payloads", () => {
+    const parsed = paperPendingOrdersPutSchema.safeParse({
+      orders: [
+        {
+          id: "ord-1",
+          ticker: "bbca",
+          kind: "LIMIT_BUY",
+          triggerPrice: 6012,
+          lots: 5,
+          createdAt: "2026-12-08T01:00:00.000Z",
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.orders[0].ticker).toBe("BBCA");
+      expect(parsed.data.orders[0].side).toBe("BUY");
+      // >= 5000 tick fraction is Rp 25 -> 6012 snaps to 6000
+      expect(parsed.data.orders[0].triggerPrice).toBe(6000);
+    }
+
+    const bad = paperPendingOrdersPutSchema.safeParse({
+      orders: [
+        {
+          id: "ord-bad",
+          ticker: "BBCA",
+          kind: "LIMIT_BUY",
+          triggerPrice: 10, // below Rp 50 IDX floor
+          lots: 5,
+        },
+      ],
+    });
+    expect(bad.success).toBe(false);
+  });
+
+  it("sanitizes Research Canvas workspace payloads on cloud PUT", () => {
+    const ok = canvasWorkspacePutSchema.safeParse({
+      workspace: {
+        version: 1,
+        activeBoardId: "b1",
+        boards: [
+          {
+            id: "b1",
+            title: "Riset Cloud",
+            theme: "warm",
+            viewport: { x: 0, y: 0, zoom: 1 },
+            nodes: [
+              {
+                id: "n1",
+                type: "news",
+                x: 10,
+                y: 20,
+                width: 280,
+                zIndex: 1,
+                articleId: "a1",
+                title: "Berita Uji",
+                publisher: "CNBC",
+                publishedWib: "Hari ini",
+                summary: "Ringkas",
+                link: "javascript:alert(1)",
+                sentiment: "BULLISH",
+                tickers: ["BBCA"],
+              },
+            ],
+            edges: [],
+            updatedAt: "2026-12-08T01:00:00.000Z",
+          },
+        ],
+      },
+    });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      const node = ok.data.workspace.boards[0].nodes[0];
+      expect(node.type === "news" && node.link).toBe("");
+    }
+
+    const invalid = canvasWorkspacePutSchema.safeParse({ workspace: { boards: [] } });
+    expect(invalid.success).toBe(false);
   });
 });
 

@@ -1,17 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { STOCKS_DATA } from "@/data/stocksData";
 import { formatRupiah } from "@/lib/format";
 import type { MarketQuote } from "@/lib/market-data";
-import {
-  findTriggeredPendingOrders,
-  getPendingOrdersServerSnapshot,
-  parsePendingOrdersJson,
-  readPendingOrdersSnapshot,
-  savePendingOrders,
-  subscribePendingOrders,
-} from "@/lib/paper-orders";
+import { findTriggeredPendingOrders } from "@/lib/paper-orders";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 
 export interface PendingOrderExecutionToast {
@@ -31,17 +24,18 @@ export function usePaperPendingOrderWatcher(
   toast: PendingOrderExecutionToast | null;
   dismissToast: () => void;
 } {
-  const { isPaperBusy, executePaperOrder } = useUserCloudData();
+  const {
+    isPaperBusy,
+    executePaperOrder,
+    paperPendingOrders: pendingOrders,
+    savePaperPendingOrders,
+  } = useUserCloudData();
   const [toast, setToast] = useState<PendingOrderExecutionToast | null>(null);
   const processingIdsRef = useRef<Set<string>>(new Set());
-
-  const pendingJson = useSyncExternalStore(
-    subscribePendingOrders,
-    readPendingOrdersSnapshot,
-    getPendingOrdersServerSnapshot
-  );
-
-  const pendingOrders = useMemo(() => parsePendingOrdersJson(pendingJson), [pendingJson]);
+  const pendingOrdersRef = useRef(pendingOrders);
+  useEffect(() => {
+    pendingOrdersRef.current = pendingOrders;
+  }, [pendingOrders]);
 
   const livePriceMap = useMemo(() => {
     const map: Record<string, number> = {};
@@ -82,10 +76,8 @@ export function usePaperPendingOrderWatcher(
       price: livePx,
       lots: first.lots,
     }).then((res) => {
-      const remaining = parsePendingOrdersJson(readPendingOrdersSnapshot()).filter(
-        (o) => o.id !== first.id
-      );
-      savePendingOrders(remaining);
+      const remaining = pendingOrdersRef.current.filter((o) => o.id !== first.id);
+      savePaperPendingOrders(remaining);
       processingIdsRef.current.delete(first.id);
 
       if (res.ok) {
@@ -106,7 +98,7 @@ export function usePaperPendingOrderWatcher(
         });
       }
     });
-  }, [enabled, isPaperBusy, pendingOrders, livePriceMap, executePaperOrder]);
+  }, [enabled, isPaperBusy, pendingOrders, livePriceMap, executePaperOrder, savePaperPendingOrders]);
 
   return { toast, dismissToast };
 }

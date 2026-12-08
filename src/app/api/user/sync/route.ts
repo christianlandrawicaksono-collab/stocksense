@@ -2,7 +2,9 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
 import {
   getUserNewsBookmarks,
+  getUserPaperPendingOrders,
   getUserPaperPortfolio,
+  getUserResearchCanvas,
   getUserWatchlist,
   mergeGuestDataIntoUserAccount,
 } from "@/lib/user-data-server";
@@ -40,11 +42,14 @@ export async function POST(request: NextRequest) {
 
   try {
     const summary = await mergeGuestDataIntoUserAccount(auth.user.id, parsed.data);
-    const [watchlist, paperPortfolio, bookmarks] = await Promise.all([
-      getUserWatchlist(auth.user.id),
-      getUserPaperPortfolio(auth.user.id),
-      getUserNewsBookmarks(auth.user.id),
-    ]);
+    const [watchlist, paperPortfolio, pendingOrders, bookmarks, canvasWorkspace] =
+      await Promise.all([
+        getUserWatchlist(auth.user.id),
+        getUserPaperPortfolio(auth.user.id),
+        getUserPaperPendingOrders(auth.user.id),
+        getUserNewsBookmarks(auth.user.id),
+        getUserResearchCanvas(auth.user.id),
+      ]);
 
     return NextResponse.json(
       {
@@ -52,7 +57,9 @@ export async function POST(request: NextRequest) {
         summary,
         watchlist,
         paperPortfolio,
+        pendingOrders,
         bookmarks,
+        canvasWorkspace,
       },
       { headers: NO_STORE_HEADERS }
     );

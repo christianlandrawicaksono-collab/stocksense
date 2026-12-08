@@ -7,7 +7,10 @@ export interface ChartPreferences {
   showVolume: boolean;
   showMa20: boolean;
   showMa50: boolean;
+  showEma20: boolean;
+  showBollinger: boolean;
   showRsi: boolean;
+  showMacd: boolean;
   showFairValue: boolean;
   showTargetBuy: boolean;
   timeframe: HistoryRange | null;
@@ -20,7 +23,10 @@ export const DEFAULT_CHART_PREFS: ChartPreferences = {
   showVolume: true,
   showMa20: false,
   showMa50: false,
+  showEma20: false,
+  showBollinger: false,
   showRsi: false,
+  showMacd: false,
   showFairValue: false,
   showTargetBuy: true,
   timeframe: null,
@@ -35,7 +41,15 @@ export function sanitizeChartPreferences(raw: unknown): ChartPreferences {
   const showVolume = typeof obj.showVolume === "boolean" ? obj.showVolume : DEFAULT_CHART_PREFS.showVolume;
   const showMa20 = typeof obj.showMa20 === "boolean" ? obj.showMa20 : DEFAULT_CHART_PREFS.showMa20;
   const showMa50 = typeof obj.showMa50 === "boolean" ? obj.showMa50 : DEFAULT_CHART_PREFS.showMa50;
+  const showEma20 =
+    typeof obj.showEma20 === "boolean" ? obj.showEma20 : DEFAULT_CHART_PREFS.showEma20;
+  const showBollinger =
+    typeof obj.showBollinger === "boolean"
+      ? obj.showBollinger
+      : DEFAULT_CHART_PREFS.showBollinger;
   const showRsi = typeof obj.showRsi === "boolean" ? obj.showRsi : DEFAULT_CHART_PREFS.showRsi;
+  const showMacd =
+    typeof obj.showMacd === "boolean" ? obj.showMacd : DEFAULT_CHART_PREFS.showMacd;
   const showFairValue =
     typeof obj.showFairValue === "boolean" ? obj.showFairValue : DEFAULT_CHART_PREFS.showFairValue;
   const showTargetBuy =
@@ -48,7 +62,10 @@ export function sanitizeChartPreferences(raw: unknown): ChartPreferences {
     showVolume,
     showMa20,
     showMa50,
+    showEma20,
+    showBollinger,
     showRsi,
+    showMacd,
     showFairValue,
     showTargetBuy,
     timeframe:

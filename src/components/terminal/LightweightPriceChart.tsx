@@ -34,7 +34,13 @@ import {
   formatPersen,
   formatCompactVolume,
 } from "@/lib/format";
-import { computeRSI } from "@/lib/technical-indicators";
+import {
+  computeBollingerBands,
+  computeEMA,
+  computeMACD,
+  computeRSI,
+  type MacdPoint,
+} from "@/lib/technical-indicators";
 import { TrendingUp, BarChart2, AlertCircle, AlertTriangle, RotateCcw, Maximize2, Minimize2 } from "lucide-react";
 
 interface LightweightPriceChartProps {
@@ -104,7 +110,14 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const ma20SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const ma50SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const ema20SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const bbUpperSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const bbMiddleSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const bbLowerSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const rsiSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const macdLineSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const macdSignalSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const macdHistSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const markersApiRef = useRef<ReturnType<typeof createSeriesMarkers<Time>> | null>(null);
   const mainSeriesModeRef = useRef<"candle" | "line">("line");
   const activeViewKeyRef = useRef<string>("");
@@ -124,7 +137,18 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     () => parseChartPreferencesJson(chartPrefsJson),
     [chartPrefsJson]
   );
-  const { chartType, showVolume, showMa20, showMa50, showRsi, showFairValue, showTargetBuy } = chartPrefs;
+  const {
+    chartType,
+    showVolume,
+    showMa20,
+    showMa50,
+    showEma20,
+    showBollinger,
+    showRsi,
+    showMacd,
+    showFairValue,
+    showTargetBuy,
+  } = chartPrefs;
   const isWeeklyTimeframe = timeframe === "5Th" || timeframe === "Semua";
   const [isExpanded, setIsExpanded] = useState(false);
   const [hoverData, setHoverData] = useState<{
@@ -199,7 +223,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     isFallback,
   ]);
 
+  const ema20Points = useMemo(() => computeEMA(sortedPoints, 20), [sortedPoints]);
+  const bbPoints = useMemo(() => computeBollingerBands(sortedPoints, 20, 2), [sortedPoints]);
   const rsiPoints = useMemo(() => computeRSI(sortedPoints, 14), [sortedPoints]);
+  const macdPoints = useMemo(() => computeMACD(sortedPoints, 12, 26, 9), [sortedPoints]);
   const rsiByTime = useMemo(() => {
     const map = new Map<string, number>();
     for (const p of rsiPoints) {
@@ -207,7 +234,16 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     }
     return map;
   }, [rsiPoints]);
+  const macdByTime = useMemo(() => {
+    const map = new Map<string, MacdPoint>();
+    for (const p of macdPoints) {
+      map.set(String(p.time), p);
+    }
+    return map;
+  }, [macdPoints]);
   const hasRsiPane = showRsi && rsiPoints.length > 0;
+  const hasMacdPane = showMacd && macdPoints.length > 0;
+  const oscillatorCount = (hasRsiPane ? 1 : 0) + (hasMacdPane ? 1 : 0);
 
   // Pemeriksaan konsistensi harga antara bar terakhir riwayat dan quote live di header
   const priceConsistency = useMemo(() => {
@@ -239,7 +275,14 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       volumeSeriesRef.current = null;
       ma20SeriesRef.current = null;
       ma50SeriesRef.current = null;
+      ema20SeriesRef.current = null;
+      bbUpperSeriesRef.current = null;
+      bbMiddleSeriesRef.current = null;
+      bbLowerSeriesRef.current = null;
       rsiSeriesRef.current = null;
+      macdLineSeriesRef.current = null;
+      macdSignalSeriesRef.current = null;
+      macdHistSeriesRef.current = null;
       markersApiRef.current = null;
       activeStructureKeyRef.current = "";
       activeViewKeyRef.current = "";
@@ -258,7 +301,14 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       volumeSeriesRef.current = null;
       ma20SeriesRef.current = null;
       ma50SeriesRef.current = null;
+      ema20SeriesRef.current = null;
+      bbUpperSeriesRef.current = null;
+      bbMiddleSeriesRef.current = null;
+      bbLowerSeriesRef.current = null;
       rsiSeriesRef.current = null;
+      macdLineSeriesRef.current = null;
+      macdSignalSeriesRef.current = null;
+      macdHistSeriesRef.current = null;
       markersApiRef.current = null;
       activeStructureKeyRef.current = "";
       if (chartRef.current) {
@@ -286,7 +336,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       showVolumeSeries ? "vol1" : "vol0",
       showMa20 ? "ma20" : "no20",
       showMa50 ? "ma50" : "no50",
+      showEma20 && ema20Points.length > 0 ? "ema20" : "noema20",
+      showBollinger && bbPoints.length > 0 ? "bb1" : "bb0",
       hasRsiPane ? "rsi1" : "rsi0",
+      hasMacdPane ? "macd1" : "macd0",
       showFairValue && fairValuePrice ? `fv:${fairValuePrice}` : "fv0",
       showTargetBuy && targetBuyPrice ? `tb:${targetBuyPrice}` : "tb0",
       isIntradaySeries ? "intra" : "daily",
@@ -354,9 +407,40 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       if (ma50SeriesRef.current) {
         ma50SeriesRef.current.setData(computeSMA(sortedPoints, 50));
       }
+      if (ema20SeriesRef.current) {
+        ema20SeriesRef.current.setData(
+          ema20Points.map((p) => ({ time: p.time as Time, value: p.value }))
+        );
+      }
+      if (bbUpperSeriesRef.current && bbMiddleSeriesRef.current && bbLowerSeriesRef.current) {
+        bbUpperSeriesRef.current.setData(
+          bbPoints.map((p) => ({ time: p.time as Time, value: p.upper }))
+        );
+        bbMiddleSeriesRef.current.setData(
+          bbPoints.map((p) => ({ time: p.time as Time, value: p.middle }))
+        );
+        bbLowerSeriesRef.current.setData(
+          bbPoints.map((p) => ({ time: p.time as Time, value: p.lower }))
+        );
+      }
       if (rsiSeriesRef.current) {
         rsiSeriesRef.current.setData(
           rsiPoints.map((p) => ({ time: p.time as Time, value: p.value }))
+        );
+      }
+      if (macdHistSeriesRef.current && macdLineSeriesRef.current && macdSignalSeriesRef.current) {
+        macdHistSeriesRef.current.setData(
+          macdPoints.map((p) => ({
+            time: p.time as Time,
+            value: p.histogram,
+            color: p.histogram >= 0 ? "rgba(46, 184, 134, 0.55)" : "rgba(220, 82, 95, 0.55)",
+          }))
+        );
+        macdLineSeriesRef.current.setData(
+          macdPoints.map((p) => ({ time: p.time as Time, value: p.macd }))
+        );
+        macdSignalSeriesRef.current.setData(
+          macdPoints.map((p) => ({ time: p.time as Time, value: p.signal }))
         );
       }
 
@@ -570,6 +654,49 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         ma50SeriesRef.current = ma50Series;
       }
     }
+    if (showEma20 && ema20Points.length > 0) {
+      const ema20Series = chart.addSeries(LineSeries, {
+        color: "#2DD4BF",
+        lineWidth: 1,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      ema20Series.setData(ema20Points.map((p) => ({ time: p.time as Time, value: p.value })));
+      ema20SeriesRef.current = ema20Series;
+    }
+    if (showBollinger && bbPoints.length > 0) {
+      const bbUpper = chart.addSeries(LineSeries, {
+        color: "rgba(148, 163, 184, 0.72)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      const bbMiddle = chart.addSeries(LineSeries, {
+        color: "rgba(148, 163, 184, 0.38)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dotted,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      const bbLower = chart.addSeries(LineSeries, {
+        color: "rgba(148, 163, 184, 0.72)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        crosshairMarkerVisible: false,
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      bbUpper.setData(bbPoints.map((p) => ({ time: p.time as Time, value: p.upper })));
+      bbMiddle.setData(bbPoints.map((p) => ({ time: p.time as Time, value: p.middle })));
+      bbLower.setData(bbPoints.map((p) => ({ time: p.time as Time, value: p.lower })));
+      bbUpperSeriesRef.current = bbUpper;
+      bbMiddleSeriesRef.current = bbMiddle;
+      bbLowerSeriesRef.current = bbLower;
+    }
 
     // Garis horizontal Target Harga Wajar (P/E Mean)
     if (showFairValue && fairValuePrice && fairValuePrice > 0) {
@@ -601,8 +728,11 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       markersApiRef.current = createSeriesMarkers(series, dividendMarkers);
     }
 
-    // Sub-pane indikator RSI (14) pada pane ke-2 bawaan lightweight-charts v5
+    // Sub-pane indikator RSI (14) & MACD (12, 26, 9) pada pane bawaan lightweight-charts v5
+    let nextPaneIndex = 1;
     if (hasRsiPane) {
+      const rsiPaneIdx = nextPaneIndex;
+      nextPaneIndex += 1;
       const rsiSeries = chart.addSeries(
         LineSeries,
         {
@@ -620,7 +750,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
             priceRange: { minValue: 0, maxValue: 100 },
           }),
         },
-        1
+        rsiPaneIdx
       );
       rsiSeries.setData(rsiPoints.map((p) => ({ time: p.time as Time, value: p.value })));
       rsiSeriesRef.current = rsiSeries;
@@ -640,13 +770,97 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         axisLabelVisible: true,
         title: "OS 30",
       });
-      chart.priceScale("right", 1).applyOptions({
+      chart.priceScale("right", rsiPaneIdx).applyOptions({
         borderColor: "#1E2736",
         scaleMargins: { top: 0.12, bottom: 0.12 },
       });
+    }
+
+    if (hasMacdPane) {
+      const macdPaneIdx = nextPaneIndex;
+      nextPaneIndex += 1;
+      const macdHistSeries = chart.addSeries(
+        HistogramSeries,
+        {
+          priceLineVisible: false,
+          lastValueVisible: false,
+          priceFormat: {
+            type: "custom",
+            formatter: (val: number) => formatDesimal(val, 1),
+          },
+        },
+        macdPaneIdx
+      );
+      const macdLineSeries = chart.addSeries(
+        LineSeries,
+        {
+          color: "#38BDF8",
+          lineWidth: 2,
+          crosshairMarkerVisible: true,
+          crosshairMarkerRadius: 3,
+          lastValueVisible: true,
+          priceLineVisible: false,
+          priceFormat: {
+            type: "custom",
+            formatter: (val: number) => formatDesimal(val, 1),
+          },
+        },
+        macdPaneIdx
+      );
+      const macdSignalSeries = chart.addSeries(
+        LineSeries,
+        {
+          color: "#F59E0B",
+          lineWidth: 1,
+          crosshairMarkerVisible: false,
+          lastValueVisible: false,
+          priceLineVisible: false,
+          priceFormat: {
+            type: "custom",
+            formatter: (val: number) => formatDesimal(val, 1),
+          },
+        },
+        macdPaneIdx
+      );
+
+      macdHistSeries.setData(
+        macdPoints.map((p) => ({
+          time: p.time as Time,
+          value: p.histogram,
+          color: p.histogram >= 0 ? "rgba(46, 184, 134, 0.55)" : "rgba(220, 82, 95, 0.55)",
+        }))
+      );
+      macdLineSeries.setData(macdPoints.map((p) => ({ time: p.time as Time, value: p.macd })));
+      macdSignalSeries.setData(macdPoints.map((p) => ({ time: p.time as Time, value: p.signal })));
+      macdLineSeries.createPriceLine({
+        price: 0,
+        color: "rgba(148, 163, 184, 0.45)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: false,
+        title: "",
+      });
+
+      macdHistSeriesRef.current = macdHistSeries;
+      macdLineSeriesRef.current = macdLineSeries;
+      macdSignalSeriesRef.current = macdSignalSeries;
+
+      chart.priceScale("right", macdPaneIdx).applyOptions({
+        borderColor: "#1E2736",
+        scaleMargins: { top: 0.14, bottom: 0.14 },
+      });
+    }
+
+    if (oscillatorCount > 0) {
       const panes = chart.panes();
-      panes[0]?.setStretchFactor(0.73);
-      panes[1]?.setStretchFactor(0.27);
+      if (oscillatorCount === 1) {
+        panes[0]?.setStretchFactor(0.73);
+        panes[1]?.setStretchFactor(0.27);
+      } else {
+        panes[0]?.setStretchFactor(0.56);
+        panes[1]?.setStretchFactor(0.22);
+        panes[2]?.setStretchFactor(0.22);
+      }
     }
 
     activeViewKeyRef.current = viewKey;
@@ -719,8 +933,15 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     showVolume,
     showMa20,
     showMa50,
+    showEma20,
+    showBollinger,
+    ema20Points,
+    bbPoints,
     hasRsiPane,
+    hasMacdPane,
+    oscillatorCount,
     rsiPoints,
+    macdPoints,
     showFairValue,
     showTargetBuy,
     fairValuePrice,
@@ -872,6 +1093,34 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
             >
               <span>MA50</span>
             </button>
+            {ema20Points.length > 0 && (
+              <button
+                type="button"
+                onClick={() => updateChartPreferencesStorage({ showEma20: !showEma20 })}
+                className={`px-2 py-1 rounded text-[11px] font-mono border transition flex items-center space-x-1 ${
+                  showEma20
+                    ? "bg-[#2DD4BF]/15 border-[#2DD4BF]/60 text-[#5EEAD4]"
+                    : "bg-[#080B10] border-[#1E2736] text-slate-400 hover:text-slate-200"
+                }`}
+                title="Exponential Moving Average 20 bar (lebih responsif terhadap momentum)"
+              >
+                <span>EMA20</span>
+              </button>
+            )}
+            {bbPoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => updateChartPreferencesStorage({ showBollinger: !showBollinger })}
+                className={`px-2 py-1 rounded text-[11px] font-mono border transition flex items-center space-x-1 ${
+                  showBollinger
+                    ? "bg-slate-400/15 border-slate-400/60 text-slate-100"
+                    : "bg-[#080B10] border-[#1E2736] text-slate-400 hover:text-slate-200"
+                }`}
+                title="Bollinger Bands (20, 2σ) — mengukur volatilitas & rentang deviasi harga"
+              >
+                <span>BB</span>
+              </button>
+            )}
             {rsiPoints.length > 0 && (
               <button
                 type="button"
@@ -884,6 +1133,20 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                 title="Relative Strength Index (14 bar) di sub-panel bawah grafik"
               >
                 <span>RSI</span>
+              </button>
+            )}
+            {macdPoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => updateChartPreferencesStorage({ showMacd: !showMacd })}
+                className={`px-2 py-1 rounded text-[11px] font-mono border transition flex items-center space-x-1 ${
+                  showMacd
+                    ? "bg-[#38BDF8]/15 border-[#F59E0B]/60 text-[#FCD34D]"
+                    : "bg-[#080B10] border-[#1E2736] text-slate-400 hover:text-slate-200"
+                }`}
+                title="MACD (12, 26, 9) — momentum tren & histogram di sub-panel bawah grafik"
+              >
+                <span>MACD</span>
               </button>
             )}
             {fairValuePrice && fairValuePrice > 0 && (
@@ -1030,6 +1293,23 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                 </span>
               </span>
             )}
+            {hasMacdPane && macdByTime.has(String(activeBar.time)) && (() => {
+              const m = macdByTime.get(String(activeBar.time))!;
+              return (
+                <span className="text-[11px] text-slate-400">
+                  MACD:{" "}
+                  <span className="text-[#7DD3FC] font-semibold">{formatDesimal(m.macd, 1)}</span>
+                  <span className="text-slate-500"> / </span>
+                  <span className="text-[#FCD34D]">{formatDesimal(m.signal, 1)}</span>
+                  <span className="text-slate-500"> (</span>
+                  <span className={m.histogram >= 0 ? "text-[#2EB886]" : "text-[#DC525F]"}>
+                    {m.histogram >= 0 ? "+" : ""}
+                    {formatDesimal(m.histogram, 1)}
+                  </span>
+                  <span className="text-slate-500">)</span>
+                </span>
+              );
+            })()}
             {activeBar.dividend !== undefined && activeBar.dividend > 0 && (
               <span className="px-1.5 py-0.5 rounded bg-[#F59E0B]/20 text-[#F59E0B] font-semibold text-[11px]">
                 Dividen: {formatRupiah(activeBar.dividend)} per lembar
@@ -1064,7 +1344,11 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       {/* Area Kanvas Lightweight Chart */}
       <div
         className={`relative w-full ${
-          hasRsiPane
+          oscillatorCount >= 2
+            ? isExpanded
+              ? "h-[540px] sm:h-[600px]"
+              : "h-[440px] sm:h-[500px]"
+            : oscillatorCount === 1
             ? isExpanded
               ? "h-[460px] sm:h-[520px]"
               : "h-[360px] sm:h-[420px]"
