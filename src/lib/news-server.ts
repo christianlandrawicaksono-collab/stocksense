@@ -300,6 +300,12 @@ export function categorizeNewsItem(title: string, summary: string): LiveNewsCate
   return "CORPORATE";
 }
 
+const MACRO_ADVERSE_PHRASE_PATTERN =
+  /\b(inflasi\s+(?:naik|meningkat|melonjak|meroket|memanas|tinggi)|suku\s+bunga\s+(?:naik|meningkat|dikerek|melonjak|tinggi)|npl\s+(?:naik|meningkat|melonjak|membengkak)|beban\s+(?:naik|meningkat|melonjak|membengkak)|biaya\s+(?:naik|meningkat|melonjak|membengkak)|utang\s+(?:naik|meningkat|melonjak|membengkak)|defisit\s+(?:naik|meningkat|melebar|membengkak)|risiko\s+(?:naik|meningkat|membesar))\b/g;
+
+const NEGATED_POSITIVE_PATTERN =
+  /\b(?:tidak|tak|gagal|batal|belum|bukan|sulit)\s+(?:mampu\s+|berhasil\s+|bisa\s+)?(?:menguat|rebound|melesat|melonjak|meroket|menanjak|reli|rally|naik|meningkat|tumbuh|ekspansi|membaik|bullish|positif|cetak laba)\b/g;
+
 const POSITIVE_SENTIMENT_PATTERN =
   /\b(menguat|rebound|melesat|melonjak|meroket|menanjak|reli|rally|naik|meningkat|tumbuh|ekspansi|surplus|cetak laba|laba naik|laba bersih naik|dividen|akumulasi|net buy|beli bersih|rekor|tertinggi|optimis|bullish|positif|menggeliat|membaik|ditopang|mendorong)\b/g;
 
@@ -311,16 +317,32 @@ function countSentimentHits(text: string, pattern: RegExp): number {
   return matches ? matches.length : 0;
 }
 
-export function analyzeNewsSentiment(title: string, summary: string): SentimentType {
-  const titleLower = title.toLowerCase();
-  const summaryLower = summary.toLowerCase();
+function scoreSentimentSegment(rawText: string, weight: number): { pos: number; neg: number } {
+  const lower = rawText.toLowerCase();
+  const adverseHits = countSentimentHits(lower, MACRO_ADVERSE_PHRASE_PATTERN);
+  const negatedPosHits = countSentimentHits(lower, NEGATED_POSITIVE_PATTERN);
 
-  const posScore =
-    countSentimentHits(titleLower, POSITIVE_SENTIMENT_PATTERN) * 2 +
-    countSentimentHits(summaryLower, POSITIVE_SENTIMENT_PATTERN);
-  const negScore =
-    countSentimentHits(titleLower, NEGATIVE_SENTIMENT_PATTERN) * 2 +
-    countSentimentHits(summaryLower, NEGATIVE_SENTIMENT_PATTERN);
+  // Hapus frasa makro-negatif & negasi positif sebelum menghitung kata positif
+  // agar "inflasi naik", "NPL meningkat", atau "gagal rebound" tidak ikut terhitung positif.
+  const cleanedForPositive = lower
+    .replace(MACRO_ADVERSE_PHRASE_PATTERN, " ")
+    .replace(NEGATED_POSITIVE_PATTERN, " ");
+
+  const posHits = countSentimentHits(cleanedForPositive, POSITIVE_SENTIMENT_PATTERN);
+  const negHits = countSentimentHits(cleanedForPositive, NEGATIVE_SENTIMENT_PATTERN);
+
+  return {
+    pos: posHits * weight,
+    neg: (negHits + adverseHits + negatedPosHits) * weight,
+  };
+}
+
+export function analyzeNewsSentiment(title: string, summary: string): SentimentType {
+  const titleScore = scoreSentimentSegment(title, 2);
+  const summaryScore = scoreSentimentSegment(summary, 1);
+
+  const posScore = titleScore.pos + summaryScore.pos;
+  const negScore = titleScore.neg + summaryScore.neg;
 
   if (posScore > negScore) return "BULLISH";
   if (negScore > posScore) return "BEARISH";

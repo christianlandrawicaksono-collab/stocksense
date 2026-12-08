@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowDownRight,
@@ -23,7 +23,6 @@ import {
   evaluatePaperPortfolio,
 } from "@/lib/paper-trading";
 import {
-  findTriggeredPendingOrders,
   getPendingOrdersServerSnapshot,
   parsePendingOrdersJson,
   readPendingOrdersSnapshot,
@@ -222,7 +221,6 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     kind: "ok" | "err";
     text: string;
   } | null>(null);
-  const processingOrderIdsRef = useRef<Set<string>>(new Set());
 
   const activeHolding = paperState.positions[ticker];
   const paperLots = Math.max(0, parseNumericInput(paperLotsStr));
@@ -260,47 +258,8 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     }, 3400);
   }, []);
 
-  // Auto-trigger pending Limit/TP/SL orders whenever live prices cross triggerPrice
-  useEffect(() => {
-    if (isPaperBusy || pendingOrders.length === 0) return;
-    const triggered = findTriggeredPendingOrders(pendingOrders, livePriceMap).filter(
-      (o) => !processingOrderIdsRef.current.has(o.id)
-    );
-    if (triggered.length === 0) return;
-
-    const first = triggered[0];
-    processingOrderIdsRef.current.add(first.id);
-    const livePx = livePriceMap[first.ticker] || first.triggerPrice;
-
-    void executePaperOrder({
-      side: first.side,
-      ticker: first.ticker,
-      price: livePx,
-      lots: first.lots,
-    }).then((res) => {
-      // Remove order whether filled or invalidated so it never loops endlessly
-      const remaining = parsePendingOrdersJson(readPendingOrdersSnapshot()).filter(
-        (o) => o.id !== first.id
-      );
-      savePendingOrders(remaining);
-      processingOrderIdsRef.current.delete(first.id);
-
-      if (res.ok) {
-        const label =
-          first.kind === "LIMIT_BUY"
-            ? "Limit Beli"
-            : first.kind === "TAKE_PROFIT"
-            ? "Take Profit"
-            : "Stop Loss";
-        showToast(
-          "ok",
-          `${label} ${first.ticker} terpicu (${first.lots} lot @ ${formatRupiah(livePx)})`
-        );
-      } else {
-        showToast("err", `Order ${first.ticker} dibatalkan: ${res.error || "syarat tidak terpenuhi"}`);
-      }
-    });
-  }, [pendingOrders, livePriceMap, isPaperBusy, executePaperOrder, showToast]);
+  // Auto-trigger pending Limit/TP/SL orders dijalankan oleh hook headless usePaperPendingOrderWatcher
+  // di level page.tsx agar tetap mengeksekusi order meski dock kanan tertutup atau pada layar <1280px.
 
   const handlePaperBuy = async () => {
     const res = await executePaperOrder({

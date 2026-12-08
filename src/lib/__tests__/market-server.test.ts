@@ -8,7 +8,7 @@ vi.mock("@/lib/yahoo-cache", () => ({
 }));
 
 import { localizeYahooSector } from "@/lib/market-data";
-import { getBatchQuotesServer } from "@/lib/market-server";
+import { getBatchQuotesServer, normalizeYahooDividendYield } from "@/lib/market-server";
 import { fetchYahooProfileCached, fetchYahooQuotesCached } from "@/lib/yahoo-cache";
 
 describe("market-server sector localization & custom quote enrichment", () => {
@@ -64,5 +64,49 @@ describe("market-server sector localization & custom quote enrichment", () => {
     expect(quotes.MAPI.price).toBe(1420);
     expect(quotes.MAPI.roe).toBeUndefined();
     expect(quotes.MAPI.der).toBeUndefined();
+  });
+
+  it("enriches curated IDX stocks with live Yahoo ROE/DER instead of freezing static illustrative values", async () => {
+    vi.mocked(fetchYahooQuotesCached).mockResolvedValueOnce([
+      {
+        symbol: "BBCA.JK",
+        shortName: "Bank Central Asia Tbk",
+        regularMarketPrice: 9100,
+        regularMarketChange: 50,
+        regularMarketChangePercent: 0.55,
+        regularMarketPreviousClose: 9050,
+        trailingPE: 19.5,
+        priceToBook: 4.1,
+        dividendYield: 3.1,
+      },
+    ]);
+
+    vi.mocked(fetchYahooProfileCached).mockResolvedValueOnce({
+      sector: "Financial Services",
+      roe: 24.6,
+      der: 5.15,
+    });
+
+    const quotes = await getBatchQuotesServer(["BBCA"]);
+    expect(quotes.BBCA).toBeDefined();
+    expect(quotes.BBCA.roe).toBe(24.6);
+    expect(quotes.BBCA.der).toBe(5.15);
+    expect(quotes.BBCA.sector).toBe("Financials");
+  });
+
+  it("normalizes Yahoo dividendYield consistently across percent vs decimal scales", () => {
+    expect(normalizeYahooDividendYield({ dividendYield: 5.9 }, 6000)).toBe(5.9);
+    expect(
+      normalizeYahooDividendYield(
+        { dividendYield: 0.059, trailingAnnualDividendRate: 354 },
+        6000
+      )
+    ).toBe(5.9);
+    expect(
+      normalizeYahooDividendYield({ trailingAnnualDividendYield: 0.048 }, 5000)
+    ).toBe(4.8);
+    expect(
+      normalizeYahooDividendYield({ trailingAnnualDividendRate: 250 }, 5000)
+    ).toBe(5);
   });
 });

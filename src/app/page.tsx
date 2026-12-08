@@ -179,12 +179,13 @@ const ResearchCanvasWorkspace = withChunkReadySignal(
     </div>
   )
 );
-import { ArrowUp, Search } from "lucide-react";
+import { ArrowUp, Search, X } from "lucide-react";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useGlobalMarkets } from "@/hooks/useGlobalMarkets";
 import { useGlobalNews } from "@/hooks/useGlobalNews";
 import { useLiveNews } from "@/hooks/useLiveNews";
 import { useAiChat } from "@/hooks/useAiChat";
+import { usePaperPendingOrderWatcher } from "@/hooks/usePaperPendingOrderWatcher";
 import {
   GlobalMarketHubSnapshot,
   formatGlobalCurrency,
@@ -225,6 +226,44 @@ function buildLiveNewsArticleContext(item: LiveMarketNewsItem): AiArticleContext
 
 const emptySubscribe = () => () => {};
 
+const MOBILE_DESK_SPRING = {
+  type: "spring" as const,
+  stiffness: 380,
+  damping: 34,
+  mass: 0.8,
+};
+
+const MOBILE_DESK_DRAWER_VARIANTS = {
+  hidden: { x: "100%", opacity: 0.92 },
+  visible: { x: 0, opacity: 1 },
+  exit: { x: "100%", opacity: 0.92 },
+};
+
+function subscribeMediaQuery(query: string, listener: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mql = window.matchMedia(query);
+  mql.addEventListener("change", listener);
+  return () => mql.removeEventListener("change", listener);
+}
+
+const subscribeMobileViewport = (listener: () => void) =>
+  subscribeMediaQuery("(max-width: 767px)", listener);
+const getMobileViewportSnapshot = () =>
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(max-width: 767px)").matches
+    : false;
+const getFalseServerSnapshot = () => false;
+
+const subscribeXlViewport = (listener: () => void) =>
+  subscribeMediaQuery("(min-width: 1280px)", listener);
+const getXlViewportSnapshot = () =>
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(min-width: 1280px)").matches
+    : true;
+const getTrueServerSnapshot = () => true;
+
 function HomeContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -243,10 +282,26 @@ function HomeContent() {
   const preferBeiOverviewTab = rawView === "pasar";
   const selectedTicker = rawSaham || "BBCA";
 
+  const isMobileViewport = useSyncExternalStore(
+    subscribeMobileViewport,
+    getMobileViewportSnapshot,
+    getFalseServerSnapshot
+  );
+  const isXlDesktop = useSyncExternalStore(
+    subscribeXlViewport,
+    getXlViewportSnapshot,
+    getTrueServerSnapshot
+  );
+
   const [isAiModalOpen, setIsAiModalOpen] = useState<boolean>(false);
-  const [isGlobalDeckOpen, setIsGlobalDeckOpen] = useState<boolean>(true);
+  const [globalDeckPref, setGlobalDeckPref] = useState<boolean | null>(null);
+  const isGlobalDeckOpen = globalDeckPref ?? !isMobileViewport;
+  const toggleGlobalDeck = useCallback(() => {
+    setGlobalDeckPref((prev) => !(prev ?? !isMobileViewport));
+  }, [isMobileViewport]);
   const [isWatchlistCollapsed, setIsWatchlistCollapsed] = useState<boolean>(false);
   const [isQuickRailOpen, setIsQuickRailOpen] = useState<boolean>(true);
+  const [isMobileDeskDrawerOpen, setIsMobileDeskDrawerOpen] = useState<boolean>(false);
   const [isCommandSearchOpen, setIsCommandSearchOpen] = useState<boolean>(false);
   const [newsChapterJump, setNewsChapterJump] = useState<NewsChapterJumpRequest | null>(null);
   const [activeLiveNewsForAi, setActiveLiveNewsForAi] = useState<LiveMarketNewsItem | null>(null);
@@ -313,6 +368,9 @@ function HomeContent() {
   const globalNews = useGlobalNews(provider, currentMode === "berita");
 
   const liveNews = useLiveNews(provider, customWatchlist, isHydrated);
+
+  const { toast: pendingOrderToast, dismissToast: dismissPendingOrderToast } =
+    usePaperPendingOrderWatcher(quotes, currentMode === "terminal");
 
   const handleAddToWatchlist = (ticker: string) => {
     addToWatchlist(ticker);
@@ -538,7 +596,7 @@ function HomeContent() {
 
   const scrollToGlobalDeck = useCallback(() => {
     if (!isGlobalDeckOpen) {
-      setIsGlobalDeckOpen(true);
+      setGlobalDeckPref(true);
       setTimeout(() => {
         document
           .getElementById("terminal-global-deck")
@@ -770,18 +828,28 @@ function HomeContent() {
         return;
       }
 
+      if (key === "escape" && isMobileDeskDrawerOpen) {
+        event.preventDefault();
+        setIsMobileDeskDrawerOpen(false);
+        return;
+      }
+
       if (key === "s") {
         event.preventDefault();
         setIsCommandSearchOpen(true);
       } else if (key === "g") {
         event.preventDefault();
-        setIsGlobalDeckOpen((prev) => !prev);
+        toggleGlobalDeck();
       } else if (key === "[") {
         event.preventDefault();
         setIsWatchlistCollapsed((prev) => !prev);
       } else if (key === "]") {
         event.preventDefault();
-        setIsQuickRailOpen((prev) => !prev);
+        if (isXlDesktop) {
+          setIsQuickRailOpen((prev) => !prev);
+        } else {
+          setIsMobileDeskDrawerOpen((prev) => !prev);
+        }
       } else if (key === "f") {
         event.preventDefault();
         if (isWatchlistCollapsed && !isQuickRailOpen) {
@@ -796,7 +864,15 @@ function HomeContent() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [currentMode, isCommandSearchOpen, isWatchlistCollapsed, isQuickRailOpen]);
+  }, [
+    currentMode,
+    isCommandSearchOpen,
+    isWatchlistCollapsed,
+    isQuickRailOpen,
+    isMobileDeskDrawerOpen,
+    isXlDesktop,
+    toggleGlobalDeck,
+  ]);
 
   return (
     <div
@@ -890,7 +966,7 @@ function HomeContent() {
               {/* Top Sub-Bar: Toggle Radar Global 3D (G) + Command Search (⌘K / S) + Workspace Layout Presets */}
               <TerminalTopBar
                 isGlobalDeckOpen={isGlobalDeckOpen}
-                onToggleGlobalDeck={() => setIsGlobalDeckOpen((prev) => !prev)}
+                onToggleGlobalDeck={toggleGlobalDeck}
                 onJumpToResearch={scrollToResearchWorkstation}
                 workspacePreset={workspacePreset}
                 onSelectWorkspacePreset={handleSelectWorkspacePreset}
@@ -958,8 +1034,8 @@ function HomeContent() {
                   {/* Kolom Kiri: Watchlist + LeftIntelligenceDock (Snowflake, Teknikal, Pivot, ARA/ARB) */}
                   <div
                     id="terminal-watchlist-section"
-                    className={`w-full shrink-0 flex flex-col gap-1 ${
-                      isWatchlistCollapsed ? "lg:hidden" : "lg:w-[276px]"
+                    className={`order-2 lg:order-1 w-full shrink-0 flex flex-col gap-1 ${
+                      isWatchlistCollapsed ? "hidden" : "lg:w-[276px]"
                     }`}
                   >
                     <div className="w-full h-[480px] lg:h-[510px]">
@@ -994,8 +1070,11 @@ function HomeContent() {
                     />
                   </div>
 
-                  {/* Kolom Utama: Grafik + Health Ribbon + Panel Tab Analisis */}
-                  <div id="terminal-chart-section" className="scroll-mt-16 flex-1 min-w-0 w-full min-h-[760px]">
+                  {/* Kolom Utama: Grafik + Health Ribbon + Panel Tab Analisis (tampil paling atas di HP) */}
+                  <div
+                    id="terminal-chart-section"
+                    className="order-1 lg:order-2 scroll-mt-16 flex-1 min-w-0 w-full min-h-[760px]"
+                  >
                     {/* Tombol cepat ganti emiten di HP (langsung buka Command Search) */}
                     <div className="lg:hidden mb-1.5">
                       <button
@@ -1068,15 +1147,19 @@ function HomeContent() {
                       syncedTradeSetup={deskToTimeMachineSetup}
                       onApplySetupToRiskDesk={(setup) => {
                         setTimeMachineToDeskSetup(setup);
-                        setIsQuickRailOpen(true);
+                        if (isXlDesktop) {
+                          setIsQuickRailOpen(true);
+                        } else {
+                          setIsMobileDeskDrawerOpen(true);
+                        }
                       }}
                       tabJumpSignal={terminalTabJump}
                     />
                   </div>
 
-                  {/* Kolom Kanan: Quick Research Rail + RightTradingDeskDock (Risk/Reward & Paper Trading) */}
-                  {isQuickRailOpen && !isAiModalOpen && (
-                    <div className="hidden xl:flex flex-col gap-1 w-[264px] shrink-0">
+                  {/* Kolom Kanan: Quick Research Rail + RightTradingDeskDock (hanya di-mount pada xl >=1280px agar 0 duplikat ID saat drawer mobile terbuka) */}
+                  {isXlDesktop && isQuickRailOpen && !isAiModalOpen && (
+                    <div className="hidden xl:flex lg:order-3 flex-col gap-1 w-[264px] shrink-0">
                       <QuickResearchRail
                         ticker={selectedTicker}
                         companyName={quickRailStockMeta.companyName}
@@ -1112,6 +1195,126 @@ function HomeContent() {
               </section>
             </div>
 
+            {/* Headless Pending Order Execution Toast (berjalan di semua ukuran layar & preset) */}
+            <AnimatePresence>
+              {pendingOrderToast && (
+                <motion.div
+                  key="headless-paper-order-toast"
+                  role="status"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={{ duration: 0.2 }}
+                  className={`fixed bottom-12 right-3 sm:right-5 z-50 max-w-sm px-3.5 py-2 rounded-[6px] border shadow-2xl text-xs font-sans flex items-center gap-2.5 ${
+                    pendingOrderToast.kind === "ok"
+                      ? "bg-[#0D1E1B]/95 border-[#22C55E]/45 text-[#86EFAC]"
+                      : "bg-[#221015]/95 border-[#EF4444]/45 text-[#FCA5A5]"
+                  }`}
+                >
+                  <span className="leading-snug">{pendingOrderToast.text}</span>
+                  <button
+                    type="button"
+                    onClick={dismissPendingOrderToast}
+                    aria-label="Tutup notifikasi order"
+                    className="p-0.5 rounded hover:bg-white/10 shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Slide-Over Trading Desk & Lot Drawer untuk layar <1280px (Mobile, Tablet, Laptop) */}
+            <AnimatePresence>
+              {!isXlDesktop && isMobileDeskDrawerOpen && (
+                <div
+                  className="fixed inset-0 z-50 xl:hidden flex justify-end"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Desk Trading, Kalkulator Lot dan Paper Trading"
+                >
+                  <motion.div
+                    key="mobile-desk-backdrop"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.2 }}
+                    onClick={() => setIsMobileDeskDrawerOpen(false)}
+                    className="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
+                  />
+                  <motion.aside
+                    key="mobile-desk-panel"
+                    variants={MOBILE_DESK_DRAWER_VARIANTS}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    transition={MOBILE_DESK_SPRING}
+                    className="relative z-10 w-[min(92vw,340px)] h-full bg-[#080A0F] border-l border-[#1B2230] shadow-2xl flex flex-col overflow-hidden"
+                  >
+                    <div className="px-3.5 py-2.5 border-b border-[#1B2230] bg-[#0C1017] flex items-center justify-between shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono text-xs font-bold text-[#2DD4BF]">
+                          {selectedTicker}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-100 truncate">
+                          Desk Trading &amp; Kalkulator Lot
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsMobileDeskDrawerOpen(false)}
+                        aria-label="Tutup drawer Desk Trading"
+                        className="h-8 w-8 rounded-[4px] border border-[#1E2736] bg-[#111622] hover:bg-[#1A2232] text-slate-300 hover:text-white flex items-center justify-center transition"
+                      >
+                        <X className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div
+                      className="flex-1 overflow-y-auto p-2.5 space-y-2.5 pb-12"
+                      style={{ colorScheme: "dark" }}
+                    >
+                      <QuickResearchRail
+                        ticker={selectedTicker}
+                        companyName={quickRailStockMeta.companyName}
+                        currentPrice={quickRailStockMeta.price}
+                        dividendYield={quickRailStockMeta.dividendYield}
+                        fairValuePrice={quickRailStockMeta.targetMeanPrice}
+                        targetBuyPrice={watchlistNotes[selectedTicker]?.targetBuyPrice}
+                        note={watchlistNotes[selectedTicker]?.note}
+                        watchlistBuySummary={watchlistBuySummary}
+                        liveNewsItems={liveNews.items}
+                        onSaveWatchlistMeta={handleSaveWatchlistMeta}
+                        onSelectTicker={(t) => {
+                          handleSelectTicker(t);
+                          setIsMobileDeskDrawerOpen(false);
+                        }}
+                        onClose={() => setIsMobileDeskDrawerOpen(false)}
+                      />
+                      <RightTradingDeskDock
+                        ticker={selectedTicker}
+                        currentPrice={quickRailStockMeta.price}
+                        fairValuePrice={quickRailStockMeta.targetMeanPrice}
+                        quotes={quotes}
+                        onSelectTicker={(t) => {
+                          handleSelectTicker(t);
+                          setIsMobileDeskDrawerOpen(false);
+                        }}
+                        syncedTradeSetup={timeMachineToDeskSetup}
+                        onOpenTimeMachine={(setup) => {
+                          setDeskToTimeMachineSetup(setup);
+                          setTerminalTabJump({ tab: "timemachine", seq: Date.now() });
+                          setIsMobileDeskDrawerOpen(false);
+                          document
+                            .getElementById("terminal-tabs-deck")
+                            ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                        }}
+                      />
+                    </div>
+                  </motion.aside>
+                </div>
+              )}
+            </AnimatePresence>
+
             {/* Persistent Bottom Utility Dock ala Rax Trade */}
             <TerminalBottomDock
               selectedTicker={selectedTicker}
@@ -1120,13 +1323,19 @@ function HomeContent() {
               provider={provider}
               isGlobalDeckOpen={isGlobalDeckOpen}
               isWatchlistVisible={!isWatchlistCollapsed}
-              isQuickRailVisible={isQuickRailOpen && !isAiModalOpen}
+              isQuickRailVisible={
+                isXlDesktop ? isQuickRailOpen && !isAiModalOpen : isMobileDeskDrawerOpen
+              }
               isAiModalOpen={isAiModalOpen}
               watchlistCount={customWatchlist.length}
               actionableSignalCount={watchlistBuySummary.totalActionable}
-              onToggleGlobalDeck={() => setIsGlobalDeckOpen((prev) => !prev)}
+              onToggleGlobalDeck={toggleGlobalDeck}
               onToggleWatchlistPane={() => setIsWatchlistCollapsed((prev) => !prev)}
               onToggleQuickRail={() => {
+                if (!isXlDesktop) {
+                  setIsMobileDeskDrawerOpen((prev) => !prev);
+                  return;
+                }
                 if (isAiModalOpen) {
                   setIsAiModalOpen(false);
                   setIsQuickRailOpen(true);

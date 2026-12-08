@@ -349,4 +349,16 @@ describe("news-server RSS helpers", () => {
     expect(items[0].title).toBe("Berita Saham BBCA Aman");
     expect(items[0].link).toBe("https://www.cnbcindonesia.com/market/bbca-aman");
   });
+
+  it("handles negation and adverse macro phrases accurately in analyzeNewsSentiment", () => {
+    expect(
+      analyzeNewsSentiment("Inflasi Naik Tajam dan Suku Bunga Dikerek BI", "NPL meningkat di sektor kredit")
+    ).toBe("BEARISH");
+    expect(
+      analyzeNewsSentiment("IHSG Gagal Rebound dan Tidak Menguat di Sesi II", "Investor asing net sell")
+    ).toBe("BEARISH");
+    expect(
+      analyzeNewsSentiment("BBCA Cetak Laba Bersih Naik 12%, Saham Menguat", "Aksi net buy asing berlanjut")
+    ).toBe("BULLISH");
+  });
 });
