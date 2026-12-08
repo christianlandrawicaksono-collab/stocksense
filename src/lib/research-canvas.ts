@@ -10,6 +10,7 @@ import type { MarketQuote } from "@/lib/market-data";
 export type CanvasTheme = "obsidian" | "warm";
 export type CanvasNodeType = "news" | "stock" | "note" | "zone";
 export type CanvasEdgeTone = "red" | "teal" | "amber";
+export type CanvasEdgeStyle = "solid" | "dashed";
 export type CanvasNoteTone = "slate" | "ivory" | "emerald" | "crimson";
 export type CanvasZoneTone = "teal" | "amber" | "crimson";
 export type CanvasStockRange = "1Bl" | "3Bl" | "1Th";
@@ -82,6 +83,8 @@ export interface CanvasEdge {
   toNodeId: string;
   tone: CanvasEdgeTone;
   label: string;
+  directed?: boolean;
+  style?: CanvasEdgeStyle;
 }
 
 export interface CanvasBoard {
@@ -558,12 +561,16 @@ export function sanitizeCanvasBoard(raw: unknown): CanvasBoard | null {
 
       const tone: CanvasEdgeTone =
         er.tone === "teal" || er.tone === "amber" ? er.tone : "red";
+      const style: CanvasEdgeStyle = er.style === "dashed" ? "dashed" : "solid";
+      const directed = typeof er.directed === "boolean" ? er.directed : true;
       edges.push({
         id: readCleanStr(er.id, 80) || generateCanvasId("edge"),
         fromNodeId,
         toNodeId,
         tone,
         label: readCleanStr(er.label, 80, ""),
+        directed,
+        style,
       });
     }
   }
@@ -580,46 +587,76 @@ export function sanitizeCanvasBoard(raw: unknown): CanvasBoard | null {
   };
 }
 
+export function sanitizeCanvasWorkspace(raw: unknown): CanvasWorkspaceState | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const parsed = raw as Record<string, unknown>;
+
+  // Mendukung format single-board maupun multi-board workspace
+  if (Array.isArray(parsed.nodes) && !Array.isArray(parsed.boards)) {
+    const single = sanitizeCanvasBoard(parsed);
+    if (!single) return null;
+    return {
+      version: 1,
+      activeBoardId: single.id,
+      boards: [single],
+    };
+  }
+
+  if (!Array.isArray(parsed.boards)) return null;
+  const boards: CanvasBoard[] = [];
+  const seenIds = new Set<string>();
+  for (const b of parsed.boards) {
+    if (boards.length >= MAX_CANVAS_BOARDS) break;
+    const clean = sanitizeCanvasBoard(b);
+    if (clean && !seenIds.has(clean.id)) {
+      seenIds.add(clean.id);
+      boards.push(clean);
+    }
+  }
+  if (boards.length === 0) return null;
+
+  const rawActive = typeof parsed.activeBoardId === "string" ? parsed.activeBoardId : "";
+  const activeBoardId = seenIds.has(rawActive) ? rawActive : boards[0].id;
+  return {
+    version: 1,
+    activeBoardId,
+    boards,
+  };
+}
+
 export function parseCanvasWorkspaceJson(rawJson: string | null | undefined): CanvasWorkspaceState | null {
   if (!rawJson) return null;
   try {
-    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object") return null;
-
-    // Mendukung format single-board JSON (saat impor 1 papan) maupun multi-board workspace
-    if (Array.isArray(parsed.nodes) && !Array.isArray(parsed.boards)) {
-      const single = sanitizeCanvasBoard(parsed);
-      if (!single) return null;
-      return {
-        version: 1,
-        activeBoardId: single.id,
-        boards: [single],
-      };
-    }
-
-    if (!Array.isArray(parsed.boards)) return null;
-    const boards: CanvasBoard[] = [];
-    const seenIds = new Set<string>();
-    for (const b of parsed.boards) {
-      if (boards.length >= MAX_CANVAS_BOARDS) break;
-      const clean = sanitizeCanvasBoard(b);
-      if (clean && !seenIds.has(clean.id)) {
-        seenIds.add(clean.id);
-        boards.push(clean);
-      }
-    }
-    if (boards.length === 0) return null;
-
-    const rawActive = typeof parsed.activeBoardId === "string" ? parsed.activeBoardId : "";
-    const activeBoardId = seenIds.has(rawActive) ? rawActive : boards[0].id;
-    return {
-      version: 1,
-      activeBoardId,
-      boards,
-    };
+    return sanitizeCanvasWorkspace(JSON.parse(rawJson));
   } catch {
     return null;
   }
+}
+
+/**
+ * Mengembalikan daftar ID kartu non-zona yang titik pusatnya berada di dalam bingkai sebuah Zona.
+ * Dipakai saat drag Zona agar seluruh kartu di dalamnya ikut berpindah serentak (Miro/Heptabase UX).
+ */
+export function getNodesInsideZone(
+  zone: CanvasZoneNode,
+  nodes: readonly CanvasNode[]
+): string[] {
+  const minX = zone.x;
+  const maxX = zone.x + zone.width;
+  const minY = zone.y;
+  const maxY = zone.y + zone.height;
+
+  const inside: string[] = [];
+  for (const node of nodes) {
+    if (node.type === "zone" || node.id === zone.id) continue;
+    const estH = node.height ?? (node.type === "stock" ? 230 : node.type === "news" ? 210 : 180);
+    const cx = node.x + node.width / 2;
+    const cy = node.y + estH / 2;
+    if (cx >= minX && cx <= maxX && cy >= minY && cy <= maxY) {
+      inside.push(node.id);
+    }
+  }
+  return inside;
 }
 
 // --- Pure Board Mutation Helpers (untuk Pin dari Berita / Terminal) ---

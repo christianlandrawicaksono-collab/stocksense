@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowDownRight,
@@ -23,11 +23,6 @@ import {
   evaluatePaperPortfolio,
 } from "@/lib/paper-trading";
 import {
-  getPendingOrdersServerSnapshot,
-  parsePendingOrdersJson,
-  readPendingOrdersSnapshot,
-  savePendingOrders,
-  subscribePendingOrders,
   validateAndBuildPendingOrder,
   type PendingOrderKind,
 } from "@/lib/paper-orders";
@@ -166,6 +161,8 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     isPaperBusy,
     executePaperOrder,
     resetPaperPortfolio,
+    paperPendingOrders: pendingOrders,
+    savePaperPendingOrders,
   } = useUserCloudData();
 
   const livePriceMap = useMemo(() => {
@@ -196,16 +193,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     [paperState, evaluatedPortfolio, sectorByTicker]
   );
 
-  // --- 3. Pending Limit / TP / SL Orders (IDX Tick Snapped) ---
-  const pendingOrdersJson = useSyncExternalStore(
-    subscribePendingOrders,
-    readPendingOrdersSnapshot,
-    getPendingOrdersServerSnapshot
-  );
-  const pendingOrders = useMemo(
-    () => parsePendingOrdersJson(pendingOrdersJson),
-    [pendingOrdersJson]
-  );
+  // --- 3. Pending Limit / TP / SL Orders (IDX Tick Snapped, Cloud + Guest Sync) ---
 
   const [paperLotsStr, setPaperLotsStr] = useState("5");
   const [orderMode, setOrderMode] = useState<"market" | "conditional">("market");
@@ -307,7 +295,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
       showToast("err", result.error || "Order pending tidak valid.");
       return;
     }
-    savePendingOrders([result.order, ...pendingOrders]);
+    savePaperPendingOrders([result.order, ...pendingOrders]);
     setPaperTab("orders");
     const kindLabel =
       pendingKind === "LIMIT_BUY"
@@ -324,7 +312,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
   };
 
   const handleCancelPendingOrder = (id: string) => {
-    savePendingOrders(pendingOrders.filter((o) => o.id !== id));
+    savePaperPendingOrders(pendingOrders.filter((o) => o.id !== id));
     showToast("ok", "Order pending dibatalkan.");
   };
 
@@ -334,7 +322,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
       showToast("err", res.error || "Gagal mereset portofolio.");
       return;
     }
-    savePendingOrders([]);
+    savePaperPendingOrders([]);
     showToast("ok", "Saldo virtual & pending order di-reset ke Rp 100.000.000");
   };
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeRSI } from "@/lib/technical-indicators";
+import {
+  computeBollingerBands,
+  computeEMA,
+  computeMACD,
+  computeRSI,
+} from "@/lib/technical-indicators";
 
 describe("technical-indicators (computeRSI)", () => {
   it("returns empty array when insufficient points exist for period + 1", () => {
@@ -48,5 +53,67 @@ describe("technical-indicators (computeRSI)", () => {
     expect(rsi).toHaveLength(closes.length - 14);
     expect(rsi[0].value).toBeCloseTo(70.46, 1);
     expect(rsi.every((p) => p.value >= 0 && p.value <= 100)).toBe(true);
+  });
+});
+
+describe("technical-indicators (EMA, Bollinger Bands, MACD)", () => {
+  it("computes EMA seeded by initial SMA and responds faster than flat mean on jump", () => {
+    const pts = Array.from({ length: 25 }, (_, i) => ({
+      time: `2026-03-${String(i + 1).padStart(2, "0")}`,
+      close: i < 20 ? 1000 : 1200,
+    }));
+    expect(computeEMA(pts.slice(0, 10), 20)).toEqual([]);
+
+    const ema = computeEMA(pts, 20);
+    expect(ema).toHaveLength(6);
+    expect(ema[0].value).toBe(1000);
+    // First bar after jump: 1000 + (1200 - 1000) * (2 / 21) = 1019.05
+    expect(ema[1].value).toBeCloseTo(1019.05, 1);
+    expect(ema[ema.length - 1].value).toBeGreaterThan(ema[1].value);
+  });
+
+  it("computes Bollinger Bands with upper > middle > lower on volatile series and equal on flat series", () => {
+    const flat = Array.from({ length: 22 }, (_, i) => ({
+      time: `2026-04-${String(i + 1).padStart(2, "0")}`,
+      close: 5000,
+    }));
+    const flatBb = computeBollingerBands(flat, 20, 2);
+    expect(flatBb).toHaveLength(3);
+    expect(flatBb[0]).toEqual({ time: "2026-04-20", middle: 5000, upper: 5000, lower: 5000 });
+
+    const swing = Array.from({ length: 25 }, (_, i) => ({
+      time: `2026-05-${String(i + 1).padStart(2, "0")}`,
+      close: 5000 + (i % 2 === 0 ? 150 : -150),
+    }));
+    const swingBb = computeBollingerBands(swing, 20, 2);
+    expect(swingBb).toHaveLength(6);
+    expect(swingBb[0].middle).toBe(5000);
+    expect(swingBb[0].upper).toBeCloseTo(5300, 1);
+    expect(swingBb[0].lower).toBeCloseTo(4700, 1);
+  });
+
+  it("computes MACD (12, 26, 9) with positive momentum on steady uptrend", () => {
+    expect(
+      computeMACD(
+        Array.from({ length: 30 }, (_, i) => ({ time: i + 1, close: 1000 + i * 10 })),
+        12,
+        26,
+        9
+      )
+    ).toEqual([]);
+
+    const uptrend = Array.from({ length: 50 }, (_, i) => ({
+      time: i + 1,
+      close: 4000 + i * 35,
+    }));
+    const macd = computeMACD(uptrend, 12, 26, 9);
+    // slow(26) + signal(9) - 1 = 34 minimum points -> 50 - 33 = 17 points
+    expect(macd).toHaveLength(17);
+    expect(macd[macd.length - 1].macd).toBeGreaterThan(0);
+    expect(macd[macd.length - 1].signal).toBeGreaterThan(0);
+    expect(macd[macd.length - 1].histogram).toBeCloseTo(
+      macd[macd.length - 1].macd - macd[macd.length - 1].signal,
+      1
+    );
   });
 });

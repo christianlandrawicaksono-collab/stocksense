@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { MAX_BOOKMARKED_NEWS } from "./news-bookmarks";
+import { MAX_PENDING_ORDERS } from "./paper-orders";
 import { MAX_PAPER_HISTORY } from "./paper-trading";
+import { sanitizeCanvasWorkspace, type CanvasWorkspaceState } from "./research-canvas";
+import { snapToIdxTick } from "./trading-tools";
 import { MAX_CUSTOM_WATCHLIST, MAX_WATCHLIST_NOTE_LENGTH } from "./watchlist";
 
 export function isSafeHttpUrl(raw: string): boolean {
@@ -119,11 +122,53 @@ export const guestPaperPortfolioSchema = z.object({
   history: z.array(guestPaperTradeSchema).max(MAX_PAPER_HISTORY).default([]),
 });
 
+export const paperPendingOrderSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  ticker: idxTickerSchema,
+  kind: z.enum(["LIMIT_BUY", "TAKE_PROFIT", "STOP_LOSS"]),
+  side: z.enum(["BUY", "SELL"]).optional(),
+  triggerPrice: z
+    .number()
+    .finite()
+    .min(50, "Harga pemicu minimal Rp 50.")
+    .max(10_000_000)
+    .transform((val) => snapToIdxTick(val, "nearest")),
+  lots: z.number().int().min(1, "Minimal 1 lot.").max(1_000_000),
+  createdAt: z.string().max(64).optional().default(""),
+}).transform((o) => ({
+  ...o,
+  side: (o.kind === "LIMIT_BUY" ? "BUY" : "SELL") as "BUY" | "SELL",
+}));
+
+export const paperPendingOrdersPutSchema = z.object({
+  orders: z
+    .array(paperPendingOrderSchema)
+    .max(MAX_PENDING_ORDERS, `Maksimum ${MAX_PENDING_ORDERS} order pending aktif.`),
+});
+
+export const canvasWorkspaceSchema = z.unknown().transform((raw, ctx): CanvasWorkspaceState => {
+  const sanitized = sanitizeCanvasWorkspace(raw);
+  if (!sanitized) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Struktur papan Research Canvas tidak valid.",
+    });
+    return z.NEVER;
+  }
+  return sanitized;
+});
+
+export const canvasWorkspacePutSchema = z.object({
+  workspace: canvasWorkspaceSchema,
+});
+
 export const guestSyncPayloadSchema = z.object({
   watchlist: z.array(idxTickerSchema).max(MAX_CUSTOM_WATCHLIST).optional().default([]),
   watchlistNotes: z.record(z.string(), watchlistEntryMetaSchema).optional().default({}),
   paperPortfolio: guestPaperPortfolioSchema.optional(),
+  pendingOrders: z.array(paperPendingOrderSchema).max(MAX_PENDING_ORDERS).optional().default([]),
   bookmarks: z.array(newsBookmarkItemSchema).max(MAX_BOOKMARKED_NEWS).optional().default([]),
+  canvasWorkspace: canvasWorkspaceSchema.optional(),
 });
 
 export const aiAnalyzeRequestSchema = z.object({
@@ -146,4 +191,5 @@ export const aiAnalyzeRequestSchema = z.object({
 });
 
 export type PaperTradeActionInput = z.infer<typeof paperTradeActionSchema>;
+export type PaperPendingOrderInput = z.infer<typeof paperPendingOrderSchema>;
 export type GuestSyncPayloadInput = z.infer<typeof guestSyncPayloadSchema>;

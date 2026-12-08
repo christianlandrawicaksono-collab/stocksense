@@ -15,9 +15,10 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { pinNewsToActiveCanvasBoard } from "@/lib/research-canvas";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import type { LiveMarketNewsItem } from "@/types/market";
-import { formatNewsCategoryLabel, formatNewsTimestamp } from "@/lib/format";
+import type { MarketQuote } from "@/lib/market-data";
+import { formatNewsCategoryLabel, formatNewsTimestamp, formatPersen, formatRupiah } from "@/lib/format";
 import { isNewsFromToday } from "@/lib/news-brief";
 import { EASE_DRAWER, EASE_PREMIUM, MagneticButton } from "./newsMotion";
 
@@ -26,6 +27,7 @@ interface NewsReaderDrawerProps {
   storyIndex: number;
   totalStories: number;
   watchlistSet: ReadonlySet<string>;
+  quotes?: Record<string, MarketQuote>;
   todayWibKey?: string;
   onClose: () => void;
   onNavigateStory: (direction: "prev" | "next") => void;
@@ -72,6 +74,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   storyIndex,
   totalStories,
   watchlistSet,
+  quotes,
   todayWibKey,
   onClose,
   onNavigateStory,
@@ -87,6 +90,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   );
   const shouldReduceMotion = useReducedMotion();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const { pinNewsToCanvas } = useUserCloudData();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
@@ -125,7 +129,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
 
   const handlePinToCanvas = () => {
     if (!story) return;
-    pinNewsToActiveCanvasBoard(story);
+    pinNewsToCanvas(story);
     setPinnedId(story.id);
     window.setTimeout(() => {
       setPinnedId((prev) => (prev === story.id ? null : prev));
@@ -357,6 +361,22 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                       <div className="flex flex-wrap items-center gap-2 font-mono tnum">
                         {story.tickers.map((ticker) => {
                           const isMatched = watchlistSet.has(ticker);
+                          const quote = quotes?.[ticker];
+                          const hasQuote = Boolean(
+                            quote && Number.isFinite(quote.changePercent) && quote.price > 0
+                          );
+                          const pct = hasQuote ? quote!.changePercent : 0;
+                          const pctClass = isMatched
+                            ? pct > 0
+                              ? "text-[#A7F3D0]"
+                              : pct < 0
+                                ? "text-[#FECDD3]"
+                                : "text-white/80"
+                            : pct > 0
+                              ? "text-[#0D6343] group-hover/rchip:text-white"
+                              : pct < 0
+                                ? "text-[#990F3D] group-hover/rchip:text-white"
+                                : "text-[#676E7E] group-hover/rchip:text-white";
                           return (
                             <button
                               key={ticker}
@@ -365,13 +385,23 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                                 onClose();
                                 onSelectStockFromNews(ticker, "", story.title, story);
                               }}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 border text-xs font-semibold transition ${
+                              title={
+                                hasQuote
+                                  ? `${ticker} · ${formatRupiah(quote!.price)} (${formatPersen(pct, 1, true)}) • Buka di Terminal`
+                                  : `Buka ${ticker} di Terminal`
+                              }
+                              className={`group/rchip inline-flex items-center gap-1.5 px-2.5 py-1.5 border text-xs font-semibold transition ${
                                 isMatched
                                   ? "bg-[#1E7B85] text-white border-[#1E7B85] hover:bg-[#166068]"
                                   : "bg-[#F4F3EE] hover:bg-[#1E7B85] text-[#1D1F23] hover:text-white border-[#D5D7DC] hover:border-[#1E7B85]"
                               }`}
                             >
                               <span>{ticker}</span>
+                              {hasQuote && (
+                                <span className={`text-[11px] font-medium tabular-nums ${pctClass}`}>
+                                  {formatPersen(pct, 1, true)}
+                                </span>
+                              )}
                               <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
                             </button>
                           );

@@ -3,12 +3,15 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   newsBookmarks,
+  paperPendingOrders,
   paperPortfolios,
   paperPositions,
   paperTrades,
+  researchCanvasWorkspaces,
   watchlistItems,
 } from "@/db/schema";
 import { MAX_BOOKMARKED_NEWS } from "./news-bookmarks";
+import { MAX_PENDING_ORDERS, type PaperPendingOrder, type PendingOrderKind } from "./paper-orders";
 import {
   DEFAULT_PAPER_CASH_RP,
   MAX_PAPER_HISTORY,
@@ -20,6 +23,12 @@ import {
   type PaperTradeOutcome,
   type PaperTradeRecord,
 } from "./paper-trading";
+import {
+  MAX_CANVAS_BOARDS,
+  sanitizeCanvasWorkspace,
+  type CanvasWorkspaceState,
+} from "./research-canvas";
+import { snapToIdxTick } from "./trading-tools";
 import {
   MAX_CUSTOM_WATCHLIST,
   normalizeIdxTicker,
@@ -366,6 +375,137 @@ export async function toggleUserNewsBookmark(
 }
 
 // ============================================================================
+// Paper Pending Orders DAL
+// ============================================================================
+
+export async function getUserPaperPendingOrders(userId: string): Promise<PaperPendingOrder[]> {
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(paperPendingOrders)
+    .where(eq(paperPendingOrders.userId, userId))
+    .orderBy(desc(paperPendingOrders.createdAt))
+    .limit(MAX_PENDING_ORDERS);
+
+  return rows.map((row) => {
+    const kind: PendingOrderKind =
+      row.kind === "TAKE_PROFIT" || row.kind === "STOP_LOSS" ? row.kind : "LIMIT_BUY";
+    return {
+      id: row.id,
+      ticker: row.ticker,
+      kind,
+      side: kind === "LIMIT_BUY" ? "BUY" : "SELL",
+      triggerPrice: snapToIdxTick(row.triggerPrice, "nearest"),
+      lots: row.lots,
+      createdAt: row.createdAt.toISOString(),
+    };
+  });
+}
+
+export async function replaceUserPaperPendingOrders(
+  userId: string,
+  orders: PaperPendingOrder[]
+): Promise<PaperPendingOrder[]> {
+  const db = getDb();
+  const deduped: PaperPendingOrder[] = [];
+  const seenIds = new Set<string>();
+  const now = new Date();
+
+  for (const item of orders) {
+    if (deduped.length >= MAX_PENDING_ORDERS) break;
+    const id = item.id.trim() || randomUUID();
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    const kind: PendingOrderKind =
+      item.kind === "TAKE_PROFIT" || item.kind === "STOP_LOSS" ? item.kind : "LIMIT_BUY";
+    const parsedDate = item.createdAt ? new Date(item.createdAt) : now;
+    const validDate = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
+    deduped.push({
+      id,
+      ticker: item.ticker,
+      kind,
+      side: kind === "LIMIT_BUY" ? "BUY" : "SELL",
+      triggerPrice: snapToIdxTick(item.triggerPrice, "nearest"),
+      lots: Math.max(1, Math.floor(item.lots)),
+      createdAt: validDate.toISOString(),
+    });
+  }
+
+  if (deduped.length === 0) {
+    await db.delete(paperPendingOrders).where(eq(paperPendingOrders.userId, userId));
+    return [];
+  }
+
+  await db.batch([
+    db.delete(paperPendingOrders).where(eq(paperPendingOrders.userId, userId)),
+    db.insert(paperPendingOrders).values(
+      deduped.map((o) => ({
+        id: o.id,
+        userId,
+        ticker: o.ticker,
+        kind: o.kind,
+        side: o.side,
+        triggerPrice: o.triggerPrice,
+        lots: o.lots,
+        createdAt: new Date(o.createdAt),
+      }))
+    ),
+  ]);
+
+  return deduped;
+}
+
+// ============================================================================
+// Research Canvas Workspace DAL
+// ============================================================================
+
+export async function getUserResearchCanvas(
+  userId: string
+): Promise<CanvasWorkspaceState | null> {
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(researchCanvasWorkspaces)
+    .where(eq(researchCanvasWorkspaces.userId, userId))
+    .limit(1);
+
+  const row = rows[0];
+  if (!row) return null;
+  return sanitizeCanvasWorkspace(row.workspaceJson);
+}
+
+export async function upsertUserResearchCanvas(
+  userId: string,
+  workspace: CanvasWorkspaceState
+): Promise<CanvasWorkspaceState> {
+  const sanitized = sanitizeCanvasWorkspace(workspace);
+  if (!sanitized) {
+    throw new Error("Struktur papan Research Canvas tidak valid.");
+  }
+
+  const db = getDb();
+  const now = new Date();
+  await db
+    .insert(researchCanvasWorkspaces)
+    .values({
+      userId,
+      activeBoardId: sanitized.activeBoardId,
+      workspaceJson: sanitized,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: researchCanvasWorkspaces.userId,
+      set: {
+        activeBoardId: sanitized.activeBoardId,
+        workspaceJson: sanitized,
+        updatedAt: now,
+      },
+    });
+
+  return sanitized;
+}
+
+// ============================================================================
 // One-time Guest -> Cloud Merge (Idempotent)
 // ============================================================================
 
@@ -373,17 +513,22 @@ export interface GuestSyncSummary {
   watchlistCount: number;
   bookmarksCount: number;
   paperImported: boolean;
+  pendingOrdersCount: number;
+  canvasSynced: boolean;
 }
 
 export async function mergeGuestDataIntoUserAccount(
   userId: string,
   payload: GuestSyncPayloadInput
 ): Promise<GuestSyncSummary> {
-  const [cloudWatchlist, cloudPaper, cloudBookmarks] = await Promise.all([
-    getUserWatchlist(userId),
-    getUserPaperPortfolio(userId),
-    getUserNewsBookmarks(userId),
-  ]);
+  const [cloudWatchlist, cloudPaper, cloudBookmarks, cloudPendingOrders, cloudCanvas] =
+    await Promise.all([
+      getUserWatchlist(userId),
+      getUserPaperPortfolio(userId),
+      getUserNewsBookmarks(userId),
+      getUserPaperPendingOrders(userId),
+      getUserResearchCanvas(userId),
+    ]);
 
   // 1. Merge Watchlist + Notes (preserve existing cloud data, fill missing from guest)
   const mergedTickers = Array.from(
@@ -508,9 +653,59 @@ export async function mergeGuestDataIntoUserAccount(
     paperImported = true;
   }
 
+  // 4. Merge Paper Pending Orders without duplicate IDs
+  const existingOrderIds = new Set(cloudPendingOrders.map((o) => o.id));
+  const mergedPendingOrders: PaperPendingOrder[] = [
+    ...cloudPendingOrders,
+    ...payload.pendingOrders
+      .filter((o) => !existingOrderIds.has(o.id))
+      .map((o) => ({
+        id: o.id,
+        ticker: o.ticker,
+        kind: o.kind,
+        side: o.side,
+        triggerPrice: o.triggerPrice,
+        lots: o.lots,
+        createdAt: o.createdAt || new Date().toISOString(),
+      })),
+  ].slice(0, MAX_PENDING_ORDERS);
+
+  const finalPendingOrders =
+    mergedPendingOrders.length !== cloudPendingOrders.length
+      ? await replaceUserPaperPendingOrders(userId, mergedPendingOrders)
+      : cloudPendingOrders;
+
+  // 5. Merge Guest Research Canvas boards into Cloud workspace (preserve cloud boards, append unique guest boards up to limit)
+  let canvasSynced = false;
+  if (payload.canvasWorkspace) {
+    if (!cloudCanvas) {
+      await upsertUserResearchCanvas(userId, payload.canvasWorkspace);
+      canvasSynced = true;
+    } else {
+      const existingIds = new Set(cloudCanvas.boards.map((b) => b.id));
+      const extraGuestBoards = payload.canvasWorkspace.boards.filter(
+        (b) => !existingIds.has(b.id)
+      );
+      if (extraGuestBoards.length > 0 && cloudCanvas.boards.length < MAX_CANVAS_BOARDS) {
+        const mergedBoards = [...cloudCanvas.boards, ...extraGuestBoards].slice(
+          0,
+          MAX_CANVAS_BOARDS
+        );
+        await upsertUserResearchCanvas(userId, {
+          version: 1,
+          activeBoardId: cloudCanvas.activeBoardId,
+          boards: mergedBoards,
+        });
+        canvasSynced = true;
+      }
+    }
+  }
+
   return {
     watchlistCount: finalWatchlist.tickers.length,
     bookmarksCount: cloudBookmarks.length + toInsertBookmarks.length,
     paperImported,
+    pendingOrdersCount: finalPendingOrders.length,
+    canvasSynced,
   };
 }

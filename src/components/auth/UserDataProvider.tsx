@@ -20,6 +20,14 @@ import {
   writeNewsBookmarksStorage,
 } from "@/lib/news-bookmarks";
 import {
+  getPendingOrdersServerSnapshot,
+  parsePendingOrdersJson,
+  readPendingOrdersSnapshot,
+  savePendingOrders,
+  subscribePendingOrders,
+  type PaperPendingOrder,
+} from "@/lib/paper-orders";
+import {
   DEFAULT_PAPER_CASH_RP,
   createDefaultPaperPortfolio,
   executePaperBuy,
@@ -32,6 +40,20 @@ import {
   type PaperPortfolioState,
   type PaperTradeOutcome,
 } from "@/lib/paper-trading";
+import {
+  addNewsNodeToBoard,
+  addStockNodeToBoard,
+  createStarterInvestigationBoard,
+  getCanvasServerSnapshot,
+  parseCanvasWorkspaceJson,
+  pinNewsToActiveCanvasBoard,
+  pinStockToActiveCanvasBoard,
+  readCanvasStorageSnapshot,
+  subscribeCanvasStorage,
+  writeCanvasWorkspaceStorage,
+  type CanvasTheme,
+  type CanvasWorkspaceState,
+} from "@/lib/research-canvas";
 import {
   addTickerToWatchlist,
   getWatchlistNotesServerSnapshot,
@@ -63,6 +85,8 @@ export interface GuestDataPresence {
   watchlistCount: number;
   bookmarksCount: number;
   hasPaperActivity: boolean;
+  pendingOrdersCount: number;
+  hasCanvasWorkspace: boolean;
 }
 
 interface CloudDataSlice {
@@ -70,7 +94,9 @@ interface CloudDataSlice {
   watchlist: string[];
   notes: Record<string, WatchlistEntryMeta>;
   paper: PaperPortfolioState;
+  pendingOrders: PaperPendingOrder[];
   bookmarks: LiveMarketNewsItem[];
+  canvas: CanvasWorkspaceState | null;
   status: CloudSyncStatus;
   error: string | null;
 }
@@ -100,9 +126,22 @@ interface UserCloudDataContextValue {
     price: number;
   }) => Promise<PaperTradeOutcome>;
   resetPaperPortfolio: () => Promise<{ ok: boolean; error?: string }>;
+  // Paper pending orders
+  paperPendingOrders: PaperPendingOrder[];
+  savePaperPendingOrders: (orders: PaperPendingOrder[]) => void;
   // News bookmarks
   bookmarkedItems: LiveMarketNewsItem[];
   toggleBookmark: (story: LiveMarketNewsItem) => void;
+  // Research Canvas
+  canvasWorkspace: CanvasWorkspaceState | null;
+  canvasTheme: CanvasTheme;
+  saveCanvasWorkspace: (next: CanvasWorkspaceState, opts?: { immediate?: boolean }) => void;
+  pinNewsToCanvas: (story: LiveMarketNewsItem) => { boardTitle: string; alreadyPinned: boolean };
+  pinStockToCanvas: (stock: {
+    ticker: string;
+    name?: string;
+    sector?: string;
+  }) => { boardTitle: string; alreadyPinned: boolean };
   // Sync & Auth actions
   syncGuestDataToCloud: () => Promise<{ ok: boolean; message: string }>;
   dismissGuestSyncBanner: () => void;
@@ -159,7 +198,9 @@ function createEmptyCloudSlice(): CloudDataSlice {
     watchlist: [],
     notes: {},
     paper: createDefaultPaperPortfolio(),
+    pendingOrders: [],
     bookmarks: [],
+    canvas: null,
     status: "guest",
     error: null,
   };
@@ -202,6 +243,16 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     readNewsBookmarksStorageSnapshot,
     getNewsBookmarksServerSnapshot
   );
+  const guestPendingOrdersJson = useSyncExternalStore(
+    subscribePendingOrders,
+    readPendingOrdersSnapshot,
+    getPendingOrdersServerSnapshot
+  );
+  const guestCanvasJson = useSyncExternalStore(
+    subscribeCanvasStorage,
+    readCanvasStorageSnapshot,
+    getCanvasServerSnapshot
+  );
   const dismissedSyncJson = useSyncExternalStore(
     subscribeDismissedSync,
     readDismissedSyncSnapshot,
@@ -224,6 +275,14 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     () => parseNewsBookmarksJson(guestBookmarksJson),
     [guestBookmarksJson]
   );
+  const guestPendingOrders = useMemo(
+    () => parsePendingOrdersJson(guestPendingOrdersJson),
+    [guestPendingOrdersJson]
+  );
+  const guestCanvas = useMemo(
+    () => parseCanvasWorkspaceJson(guestCanvasJson),
+    [guestCanvasJson]
+  );
   const dismissedUserIds = useMemo(() => {
     try {
       const parsed = JSON.parse(dismissedSyncJson);
@@ -241,6 +300,10 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
   const [isSyncingGuest, setIsSyncingGuest] = useState<boolean>(false);
 
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const canvasSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCanvasSaveRef = useRef<{ userId: string; workspace: CanvasWorkspaceState } | null>(
+    null
+  );
 
   const guestDataPresence: GuestDataPresence = useMemo(() => {
     const hasPaperActivity =
@@ -249,17 +312,30 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       guestPaper.cashRp !== DEFAULT_PAPER_CASH_RP;
     const watchlistCount = guestWatchlist.length;
     const bookmarksCount = guestBookmarks.length;
+    const pendingOrdersCount = guestPendingOrders.length;
+    const hasCanvasWorkspace = Boolean(guestCanvas);
     return {
       hasAny:
         watchlistCount > 0 ||
         Object.keys(guestWatchlistNotes).length > 0 ||
         bookmarksCount > 0 ||
-        hasPaperActivity,
+        hasPaperActivity ||
+        pendingOrdersCount > 0 ||
+        hasCanvasWorkspace,
       watchlistCount,
       bookmarksCount,
       hasPaperActivity,
+      pendingOrdersCount,
+      hasCanvasWorkspace,
     };
-  }, [guestWatchlist, guestWatchlistNotes, guestBookmarks, guestPaper]);
+  }, [
+    guestWatchlist,
+    guestWatchlistNotes,
+    guestBookmarks,
+    guestPaper,
+    guestPendingOrders,
+    guestCanvas,
+  ]);
 
   const fetchCloudForUser = useCallback(async (targetUserId: string) => {
     fetchAbortRef.current?.abort();
@@ -267,22 +343,26 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     fetchAbortRef.current = controller;
 
     try {
-      const [wlRes, paperRes, bmRes] = await Promise.all([
+      const [wlRes, paperRes, bmRes, poRes, canvasRes] = await Promise.all([
         fetch("/api/user/watchlist", { signal: controller.signal, cache: "no-store" }),
         fetch("/api/user/paper-trading", { signal: controller.signal, cache: "no-store" }),
         fetch("/api/user/bookmarks", { signal: controller.signal, cache: "no-store" }),
+        fetch("/api/user/paper-orders", { signal: controller.signal, cache: "no-store" }),
+        fetch("/api/user/canvas", { signal: controller.signal, cache: "no-store" }),
       ]);
 
       if (controller.signal.aborted) return;
 
-      if (!wlRes.ok || !paperRes.ok || !bmRes.ok) {
+      if (!wlRes.ok || !paperRes.ok || !bmRes.ok || !poRes.ok || !canvasRes.ok) {
         throw new Error("Sebagian data cloud gagal dimuat.");
       }
 
-      const [wlData, paperData, bmData] = await Promise.all([
+      const [wlData, paperData, bmData, poData, canvasData] = await Promise.all([
         wlRes.json() as Promise<{ tickers: string[]; notes: Record<string, WatchlistEntryMeta> }>,
         paperRes.json() as Promise<{ state: PaperPortfolioState }>,
         bmRes.json() as Promise<{ items: LiveMarketNewsItem[] }>,
+        poRes.json() as Promise<{ orders: PaperPendingOrder[] }>,
+        canvasRes.json() as Promise<{ workspace: CanvasWorkspaceState | null }>,
       ]);
 
       if (controller.signal.aborted) return;
@@ -292,7 +372,9 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         watchlist: Array.isArray(wlData.tickers) ? wlData.tickers : [],
         notes: wlData.notes ?? {},
         paper: paperData.state ?? createDefaultPaperPortfolio(),
+        pendingOrders: Array.isArray(poData.orders) ? poData.orders : [],
         bookmarks: Array.isArray(bmData.items) ? bmData.items : [],
+        canvas: canvasData.workspace ?? null,
         status: "synced",
         error: null,
       });
@@ -343,7 +425,16 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
   const customWatchlist = isAuthenticated ? activeCloud.watchlist : guestWatchlist;
   const watchlistNotes = isAuthenticated ? activeCloud.notes : guestWatchlistNotes;
   const paperPortfolio = isAuthenticated ? activeCloud.paper : guestPaper;
+  const paperPendingOrders = isAuthenticated ? activeCloud.pendingOrders : guestPendingOrders;
   const bookmarkedItems = isAuthenticated ? activeCloud.bookmarks : guestBookmarks;
+  const canvasWorkspace = isAuthenticated ? activeCloud.canvas : guestCanvas;
+  const canvasTheme: CanvasTheme = useMemo(() => {
+    if (!canvasWorkspace || canvasWorkspace.boards.length === 0) return "warm";
+    const active =
+      canvasWorkspace.boards.find((b) => b.id === canvasWorkspace.activeBoardId) ??
+      canvasWorkspace.boards[0];
+    return active.theme === "obsidian" ? "obsidian" : "warm";
+  }, [canvasWorkspace]);
 
   // --- Watchlist Mutations ---
   const persistCloudWatchlist = useCallback(
@@ -565,6 +656,198 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     }
   }, [userId]);
 
+  // --- Paper Pending Orders Mutations ---
+  const savePaperPendingOrders = useCallback(
+    (nextOrders: PaperPendingOrder[]) => {
+      if (!userId) {
+        savePendingOrders(nextOrders);
+        return;
+      }
+
+      const prevOrders = activeCloud.pendingOrders;
+      setCloud((prev) => ({
+        ...prev,
+        ownerId: userId,
+        pendingOrders: nextOrders,
+        status: "saving",
+        error: null,
+      }));
+
+      void (async () => {
+        try {
+          const res = await fetch("/api/user/paper-orders", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ orders: nextOrders }),
+          });
+          const data = (await res.json()) as {
+            orders?: PaperPendingOrder[];
+            error?: string;
+          };
+          if (!res.ok) {
+            throw new Error(data.error || "Gagal menyimpan order pending ke cloud.");
+          }
+          setCloud((prev) => ({
+            ...prev,
+            ownerId: userId,
+            pendingOrders: Array.isArray(data.orders) ? data.orders : nextOrders,
+            status: "synced",
+            error: null,
+          }));
+        } catch (err: unknown) {
+          setCloud((prev) => ({
+            ...prev,
+            ownerId: userId,
+            pendingOrders: prevOrders,
+            status: "error",
+            error: err instanceof Error ? err.message : "Gagal menyimpan order pending.",
+          }));
+        }
+      })();
+    },
+    [userId, activeCloud.pendingOrders]
+  );
+
+  // --- Research Canvas Mutations (Debounced Cloud PUT for 60 FPS editing) ---
+  const flushCloudCanvasSave = useCallback(async (targetUserId: string, next: CanvasWorkspaceState) => {
+    setCloud((prev) =>
+      prev.ownerId === targetUserId ? { ...prev, status: "saving", error: null } : prev
+    );
+    try {
+      const res = await fetch("/api/user/canvas", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace: next }),
+      });
+      const data = (await res.json()) as { workspace?: CanvasWorkspaceState; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal menyimpan papan Research Canvas ke cloud.");
+      }
+      setCloud((prev) =>
+        prev.ownerId === targetUserId
+          ? {
+              ...prev,
+              status: "synced",
+              error: null,
+            }
+          : prev
+      );
+    } catch (err: unknown) {
+      setCloud((prev) =>
+        prev.ownerId === targetUserId
+          ? {
+              ...prev,
+              status: "error",
+              error: err instanceof Error ? err.message : "Gagal menyimpan papan Research Canvas.",
+            }
+          : prev
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (canvasSaveTimerRef.current) {
+        clearTimeout(canvasSaveTimerRef.current);
+        canvasSaveTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const saveCanvasWorkspace = useCallback(
+    (next: CanvasWorkspaceState, opts?: { immediate?: boolean }) => {
+      if (!userId) {
+        writeCanvasWorkspaceStorage(next);
+        return;
+      }
+
+      setCloud((prev) => ({
+        ...prev,
+        ownerId: userId,
+        canvas: next,
+      }));
+
+      pendingCanvasSaveRef.current = { userId, workspace: next };
+      if (canvasSaveTimerRef.current) {
+        clearTimeout(canvasSaveTimerRef.current);
+        canvasSaveTimerRef.current = null;
+      }
+
+      if (opts?.immediate) {
+        pendingCanvasSaveRef.current = null;
+        void flushCloudCanvasSave(userId, next);
+        return;
+      }
+
+      canvasSaveTimerRef.current = setTimeout(() => {
+        canvasSaveTimerRef.current = null;
+        const pending = pendingCanvasSaveRef.current;
+        if (!pending) return;
+        pendingCanvasSaveRef.current = null;
+        void flushCloudCanvasSave(pending.userId, pending.workspace);
+      }, 750);
+    },
+    [userId, flushCloudCanvasSave]
+  );
+
+  const pinNewsToCanvas = useCallback(
+    (story: LiveMarketNewsItem): { boardTitle: string; alreadyPinned: boolean } => {
+      if (!userId) {
+        return pinNewsToActiveCanvasBoard(story);
+      }
+      const baseWs: CanvasWorkspaceState = activeCloud.canvas ?? (() => {
+        const starter = createStarterInvestigationBoard();
+        return { version: 1, activeBoardId: starter.id, boards: [starter] };
+      })();
+      const active =
+        baseWs.boards.find((b) => b.id === baseWs.activeBoardId) ?? baseWs.boards[0];
+      const alreadyPinned = active.nodes.some(
+        (n) => n.type === "news" && n.articleId === story.id
+      );
+      if (alreadyPinned) {
+        return { boardTitle: active.title, alreadyPinned: true };
+      }
+      const updatedBoard = addNewsNodeToBoard(active, story);
+      const nextWs: CanvasWorkspaceState = {
+        ...baseWs,
+        boards: baseWs.boards.map((b) => (b.id === active.id ? updatedBoard : b)),
+      };
+      saveCanvasWorkspace(nextWs, { immediate: true });
+      return { boardTitle: active.title, alreadyPinned: false };
+    },
+    [userId, activeCloud.canvas, saveCanvasWorkspace]
+  );
+
+  const pinStockToCanvas = useCallback(
+    (stock: { ticker: string; name?: string; sector?: string }): {
+      boardTitle: string;
+      alreadyPinned: boolean;
+    } => {
+      if (!userId) {
+        return pinStockToActiveCanvasBoard(stock);
+      }
+      const baseWs: CanvasWorkspaceState = activeCloud.canvas ?? (() => {
+        const starter = createStarterInvestigationBoard();
+        return { version: 1, activeBoardId: starter.id, boards: [starter] };
+      })();
+      const active =
+        baseWs.boards.find((b) => b.id === baseWs.activeBoardId) ?? baseWs.boards[0];
+      const upper = stock.ticker.trim().toUpperCase();
+      const alreadyPinned = active.nodes.some((n) => n.type === "stock" && n.ticker === upper);
+      if (alreadyPinned) {
+        return { boardTitle: active.title, alreadyPinned: true };
+      }
+      const updatedBoard = addStockNodeToBoard(active, stock);
+      const nextWs: CanvasWorkspaceState = {
+        ...baseWs,
+        boards: baseWs.boards.map((b) => (b.id === active.id ? updatedBoard : b)),
+      };
+      saveCanvasWorkspace(nextWs, { immediate: true });
+      return { boardTitle: active.title, alreadyPinned: false };
+    },
+    [userId, activeCloud.canvas, saveCanvasWorkspace]
+  );
+
   // --- News Bookmark Mutations ---
   const toggleBookmark = useCallback(
     (story: LiveMarketNewsItem) => {
@@ -638,7 +921,9 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
           watchlist: guestWatchlist,
           watchlistNotes: guestWatchlistNotes,
           paperPortfolio: guestDataPresence.hasPaperActivity ? guestPaper : undefined,
+          pendingOrders: guestPendingOrders,
           bookmarks: guestBookmarks,
+          canvasWorkspace: guestCanvas ?? undefined,
         }),
       });
       const data = (await res.json()) as {
@@ -646,7 +931,9 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         error?: string;
         watchlist?: { tickers: string[]; notes: Record<string, WatchlistEntryMeta> };
         paperPortfolio?: PaperPortfolioState;
+        pendingOrders?: PaperPendingOrder[];
         bookmarks?: LiveMarketNewsItem[];
+        canvasWorkspace?: CanvasWorkspaceState | null;
       };
 
       if (!res.ok || !data.ok) {
@@ -658,7 +945,11 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         watchlist: data.watchlist?.tickers ?? prev.watchlist,
         notes: data.watchlist?.notes ?? prev.notes,
         paper: data.paperPortfolio ?? prev.paper,
+        pendingOrders: Array.isArray(data.pendingOrders)
+          ? data.pendingOrders
+          : prev.pendingOrders,
         bookmarks: Array.isArray(data.bookmarks) ? data.bookmarks : prev.bookmarks,
+        canvas: data.canvasWorkspace !== undefined ? data.canvasWorkspace : prev.canvas,
         status: "synced",
         error: null,
       }));
@@ -681,10 +972,17 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     guestWatchlistNotes,
     guestDataPresence.hasPaperActivity,
     guestPaper,
+    guestPendingOrders,
     guestBookmarks,
+    guestCanvas,
   ]);
 
   const signOutAccount = useCallback(async () => {
+    if (canvasSaveTimerRef.current) {
+      clearTimeout(canvasSaveTimerRef.current);
+      canvasSaveTimerRef.current = null;
+    }
+    pendingCanvasSaveRef.current = null;
     try {
       await authClient.signOut();
     } finally {
@@ -720,8 +1018,15 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       isPaperBusy,
       executePaperOrder,
       resetPaperPortfolio,
+      paperPendingOrders,
+      savePaperPendingOrders,
       bookmarkedItems,
       toggleBookmark,
+      canvasWorkspace,
+      canvasTheme,
+      saveCanvasWorkspace,
+      pinNewsToCanvas,
+      pinStockToCanvas,
       syncGuestDataToCloud,
       dismissGuestSyncBanner,
       refreshCloudData,
@@ -745,8 +1050,15 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       isPaperBusy,
       executePaperOrder,
       resetPaperPortfolio,
+      paperPendingOrders,
+      savePaperPendingOrders,
       bookmarkedItems,
       toggleBookmark,
+      canvasWorkspace,
+      canvasTheme,
+      saveCanvasWorkspace,
+      pinNewsToCanvas,
+      pinStockToCanvas,
       syncGuestDataToCloud,
       dismissGuestSyncBanner,
       refreshCloudData,

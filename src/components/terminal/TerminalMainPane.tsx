@@ -51,13 +51,7 @@ import {
   PanelRight,
   Pin,
 } from "lucide-react";
-import {
-  getCanvasServerSnapshot,
-  parseCanvasWorkspaceJson,
-  pinStockToActiveCanvasBoard,
-  readCanvasStorageSnapshot,
-  subscribeCanvasStorage,
-} from "@/lib/research-canvas";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { buildStockResearchMarkdown } from "@/lib/research-export";
 import {
   computeValuationGaugePosition,
@@ -880,25 +874,22 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
     }
   };
 
-  const canvasStorageRaw = useSyncExternalStore(
-    subscribeCanvasStorage,
-    readCanvasStorageSnapshot,
-    getCanvasServerSnapshot
-  );
+  const { canvasWorkspace, pinStockToCanvas } = useUserCloudData();
 
   const isPinnedInCanvas = useMemo(() => {
-    const ws = parseCanvasWorkspaceJson(canvasStorageRaw);
-    if (!ws || ws.boards.length === 0) return false;
-    const active = ws.boards.find((b) => b.id === ws.activeBoardId) ?? ws.boards[0];
+    if (!canvasWorkspace || canvasWorkspace.boards.length === 0) return false;
+    const active =
+      canvasWorkspace.boards.find((b) => b.id === canvasWorkspace.activeBoardId) ??
+      canvasWorkspace.boards[0];
     return active.nodes.some((n) => n.type === "stock" && n.ticker === stock.ticker);
-  }, [canvasStorageRaw, stock.ticker]);
+  }, [canvasWorkspace, stock.ticker]);
 
   const [pinnedCanvasTicker, setPinnedCanvasTicker] = useState<string | null>(null);
   const showPinnedCanvasState = isPinnedInCanvas || pinnedCanvasTicker === stock.ticker;
 
   const handlePinStockToCanvas = useCallback(() => {
     const targetTicker = stock.ticker;
-    pinStockToActiveCanvasBoard({
+    pinStockToCanvas({
       ticker: targetTicker,
       name: stock.name,
       sector: stock.sector,
@@ -907,7 +898,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
     setTimeout(() => {
       setPinnedCanvasTicker((cur) => (cur === targetTicker ? null : cur));
     }, 2000);
-  }, [stock.name, stock.sector, stock.ticker]);
+  }, [pinStockToCanvas, stock.name, stock.sector, stock.ticker]);
 
   // Handle Money Inputs with Thousand Separator
   const handleDcaChange = (valStr: string) => {
