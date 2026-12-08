@@ -1,0 +1,636 @@
+"use client";
+
+import React from "react";
+import { AnimatePresence, motion, type Transition } from "framer-motion";
+import {
+  Check,
+  ChevronRight,
+  Cloud,
+  Download,
+  FilePlus2,
+  FolderKanban,
+  GitBranch,
+  Moon,
+  MousePointer2,
+  Newspaper,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Redo2,
+  RotateCcw,
+  SquareDashed,
+  StickyNote,
+  Sun,
+  Trash2,
+  TrendingUp,
+  Undo2,
+  Upload,
+} from "lucide-react";
+import type { CloudSyncStatus } from "@/components/auth/UserDataProvider";
+import { MAX_CANVAS_BOARDS, type CanvasBoard } from "@/lib/research-canvas";
+import { FLYOUT_VARIANTS, LABEL_VARIANTS, RAIL_FOCUS_RING } from "./canvasConstants";
+
+interface CanvasLeftRailProps {
+  isWarm: boolean;
+  isAuthenticated: boolean;
+  syncStatus: CloudSyncStatus;
+  boards: CanvasBoard[];
+  activeBoard: CanvasBoard;
+  isRailExpanded: boolean;
+  isRailPinned: boolean;
+  railTransition: Transition;
+  flyoutTransition: Transition;
+  isBoardMenuOpen: boolean;
+  isRenamingBoard: boolean;
+  boardTitleDraft: string;
+  toolMode: "select" | "connect";
+  insertDrawer: { open: boolean; tab: "stock" | "news" };
+  canUndo: boolean;
+  canRedo: boolean;
+  onRailMouseEnter: () => void;
+  onRailMouseLeave: () => void;
+  onRailFocusCapture: () => void;
+  onRailBlurCapture: (e: React.FocusEvent<HTMLElement>) => void;
+  onToggleBoardMenu: () => void;
+  onStartRenameBoard: () => void;
+  onChangeBoardTitleDraft: (val: string) => void;
+  onCommitRenameBoard: () => void;
+  onCancelRenameBoard: () => void;
+  onTogglePinRail: () => void;
+  onSelectTool: (mode: "select" | "connect") => void;
+  onToggleInsertDrawer: (tab: "stock" | "news") => void;
+  onAddNoteNode: () => void;
+  onAddZoneNode: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onToggleTheme: () => void;
+  onExportJson: () => void;
+  onRequestImportJson: () => void;
+  onSelectBoard: (boardId: string) => void;
+  onCreateNewBoard: () => void;
+  onLoadStarterTemplate: () => void;
+  onDeleteCurrentBoard: () => void;
+}
+
+export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
+  isWarm,
+  isAuthenticated,
+  syncStatus,
+  boards,
+  activeBoard,
+  isRailExpanded,
+  isRailPinned,
+  railTransition,
+  flyoutTransition,
+  isBoardMenuOpen,
+  isRenamingBoard,
+  boardTitleDraft,
+  toolMode,
+  insertDrawer,
+  canUndo,
+  canRedo,
+  onRailMouseEnter,
+  onRailMouseLeave,
+  onRailFocusCapture,
+  onRailBlurCapture,
+  onToggleBoardMenu,
+  onStartRenameBoard,
+  onChangeBoardTitleDraft,
+  onCommitRenameBoard,
+  onCancelRenameBoard,
+  onTogglePinRail,
+  onSelectTool,
+  onToggleInsertDrawer,
+  onAddNoteNode,
+  onAddZoneNode,
+  onUndo,
+  onRedo,
+  onToggleTheme,
+  onExportJson,
+  onRequestImportJson,
+  onSelectBoard,
+  onCreateNewBoard,
+  onLoadStarterTemplate,
+  onDeleteCurrentBoard,
+}) => {
+  return (
+    <div
+      className="absolute left-3 top-3 z-40 flex items-start gap-2.5 pointer-events-none"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <motion.aside
+        layout
+        layoutDependency={isRailExpanded}
+        transition={railTransition}
+        aria-label="Alat Canvas Investigasi"
+        data-canvas-scrollable="true"
+        onMouseEnter={onRailMouseEnter}
+        onMouseLeave={onRailMouseLeave}
+        onFocusCapture={onRailFocusCapture}
+        onBlurCapture={onRailBlurCapture}
+        className={`pointer-events-auto rounded-[10px] border backdrop-blur-md flex flex-col py-2 px-1.5 select-none overflow-hidden ${
+          isRailExpanded ? "w-[216px]" : "w-[52px]"
+        } ${
+          isWarm
+            ? "bg-[#FCFBF7]/94 border-[#D8D1C2] text-[#1D1B18] shadow-[0_12px_32px_rgba(24,22,18,0.12)]"
+            : "bg-[#0D121C]/94 border-[#1F2B3E] text-slate-100 shadow-[0_16px_40px_rgba(0,0,0,0.55)]"
+        }`}
+      >
+        {/* 1. Header Papan + Tombol Lock/Minimize Rail */}
+        <div className="flex flex-col gap-1">
+          {isRenamingBoard ? (
+            <div className="flex items-center gap-1 px-0.5">
+              <input
+                id="canvas-board-title-input"
+                name="canvas-board-title"
+                type="text"
+                autoFocus
+                value={boardTitleDraft}
+                onChange={(e) => onChangeBoardTitleDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") onCommitRenameBoard();
+                  if (e.key === "Escape") onCancelRenameBoard();
+                }}
+                onBlur={onCommitRenameBoard}
+                className={`h-8 flex-1 min-w-0 px-2 rounded-[6px] border text-xs font-medium ${RAIL_FOCUS_RING} ${
+                  isWarm
+                    ? "bg-white border-[#1E7B85] text-[#1D1B18]"
+                    : "bg-[#111622] border-[#2DD4BF] text-slate-100"
+                }`}
+              />
+              <button
+                type="button"
+                onClick={onCommitRenameBoard}
+                className={`h-8 w-8 shrink-0 rounded-[6px] bg-[#1E7B85] text-white flex items-center justify-center ${RAIL_FOCUS_RING}`}
+                title="Simpan nama papan"
+                aria-label="Simpan nama papan"
+              >
+                <Check className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onToggleBoardMenu}
+                className={`relative h-9 flex-1 min-w-0 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-semibold transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+                  isBoardMenuOpen
+                    ? isWarm
+                      ? "bg-[#1E7B85]/14 text-[#115E59]"
+                      : "bg-[#1E7B85]/22 text-[#2DD4BF]"
+                    : isWarm
+                      ? "hover:bg-[#EFECE3] text-[#1D1B18]"
+                      : "hover:bg-[#161F2E] text-slate-100"
+                }`}
+                title={`Kelola papan: ${activeBoard.title} (${activeBoard.nodes.length} item)`}
+                aria-expanded={isBoardMenuOpen}
+                aria-haspopup="dialog"
+                aria-label={`Kelola papan ${activeBoard.title}`}
+              >
+                <span className="relative w-5 h-5 shrink-0 flex items-center justify-center">
+                  <FolderKanban className="w-4 h-4 text-[#1E7B85]" aria-hidden="true" />
+                  {!isRailExpanded && (
+                    <span
+                      className={`absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full text-[9px] font-mono font-bold flex items-center justify-center tnum ${
+                        isWarm
+                          ? "bg-[#1E7B85] text-white"
+                          : "bg-[#2DD4BF] text-[#080A0F]"
+                      }`}
+                    >
+                      {activeBoard.nodes.length}
+                    </span>
+                  )}
+                </span>
+
+                <AnimatePresence initial={false}>
+                  {isRailExpanded && (
+                    <motion.span
+                      key="rail-board-label"
+                      variants={LABEL_VARIANTS}
+                      initial="hidden"
+                      animate="visible"
+                      exit="exit"
+                      transition={flyoutTransition}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-1.5"
+                    >
+                      <span className="truncate text-left">{activeBoard.title}</span>
+                      <span className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`font-mono text-[10px] tnum px-1.5 py-0.5 rounded-[4px] ${
+                            isWarm
+                              ? "bg-[#EFECE3] text-[#5C564C]"
+                              : "bg-[#172030] text-slate-300"
+                          }`}
+                        >
+                          {activeBoard.nodes.length}
+                        </span>
+                        <ChevronRight
+                          className={`w-3.5 h-3.5 opacity-60 transition-transform ${
+                            isBoardMenuOpen ? "rotate-90" : ""
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </button>
+
+              {isRailExpanded && (
+                <button
+                  type="button"
+                  onClick={onTogglePinRail}
+                  className={`h-8 w-7 shrink-0 rounded-[6px] flex items-center justify-center transition-colors ${RAIL_FOCUS_RING} ${
+                    isRailPinned
+                      ? isWarm
+                        ? "bg-[#1E7B85]/14 text-[#1E7B85]"
+                        : "bg-[#1E7B85]/22 text-[#2DD4BF]"
+                      : isWarm
+                        ? "text-[#787165] hover:bg-[#EFECE3] hover:text-[#1D1B18]"
+                        : "text-slate-400 hover:bg-[#161F2E] hover:text-slate-100"
+                  }`}
+                  title={
+                    isRailPinned
+                      ? "Lepas kunci panel samping (otomatis mengecil)"
+                      : "Kunci panel samping tetap terbuka"
+                  }
+                  aria-label={isRailPinned ? "Lepas kunci panel samping" : "Kunci panel samping"}
+                >
+                  {isRailPinned ? (
+                    <PanelLeftClose className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <PanelLeftOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`} />
+
+        {/* 2. Mode Alat: Geser & Tali Merah */}
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={() => onSelectTool("select")}
+            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              toolMode === "select"
+                ? "bg-[#1E7B85] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#4D473E] hover:bg-[#EFECE3] hover:text-[#1D1B18]"
+                  : "text-slate-300 hover:bg-[#161F2E] hover:text-white"
+            }`}
+            title="Mode Geser & Pilih Kartu"
+            aria-label="Geser"
+            aria-pressed={toolMode === "select"}
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <MousePointer2 className="w-4 h-4" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Geser</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTool("connect")}
+            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              toolMode === "connect"
+                ? "bg-[#E11D48] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#4D473E] hover:bg-[#EFECE3] hover:text-[#1D1B18]"
+                  : "text-slate-300 hover:bg-[#161F2E] hover:text-white"
+            }`}
+            title="Mode Tali Merah: hubungkan dua kartu"
+            aria-label="Tali Merah"
+            aria-pressed={toolMode === "connect"}
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <GitBranch className="w-4 h-4" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Tali Merah</span>}
+          </button>
+        </div>
+
+        <div className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`} />
+
+        {/* 3. Tambah Kartu: Chart, Berita, Catatan, Zona */}
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={() => onToggleInsertDrawer("stock")}
+            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              insertDrawer.open && insertDrawer.tab === "stock"
+                ? "bg-[#1E7B85] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#2A2723] hover:bg-[#EFECE3]"
+                  : "text-slate-200 hover:bg-[#161F2E]"
+            }`}
+            title="Tambah Mini-Chart Saham BEI"
+            aria-label="Tambah Chart"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <TrendingUp
+                className={`w-4 h-4 ${
+                  insertDrawer.open && insertDrawer.tab === "stock"
+                    ? "text-white"
+                    : "text-[#1E7B85]"
+                }`}
+                aria-hidden="true"
+              />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">+ Chart</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onToggleInsertDrawer("news")}
+            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              insertDrawer.open && insertDrawer.tab === "news"
+                ? "bg-[#1E7B85] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#2A2723] hover:bg-[#EFECE3]"
+                  : "text-slate-200 hover:bg-[#161F2E]"
+            }`}
+            title="Tambah Kliping Berita Live"
+            aria-label="Tambah Berita"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <Newspaper
+                className={`w-4 h-4 ${
+                  insertDrawer.open && insertDrawer.tab === "news"
+                    ? "text-white"
+                    : "text-amber-600"
+                }`}
+                aria-hidden="true"
+              />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">+ Berita</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={onAddNoteNode}
+            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "text-[#2A2723] hover:bg-[#EFECE3]"
+                : "text-slate-200 hover:bg-[#161F2E]"
+            }`}
+            title="Tambah Catatan Tesis"
+            aria-label="Tambah Catatan"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <StickyNote className="w-4 h-4 text-amber-500" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">+ Catatan</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={onAddZoneNode}
+            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "text-[#2A2723] hover:bg-[#EFECE3]"
+                : "text-slate-200 hover:bg-[#161F2E]"
+            }`}
+            title="Tambah Zona Pengelompokan"
+            aria-label="Tambah Zona"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <SquareDashed className="w-4 h-4 text-slate-500" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">+ Zona</span>}
+          </button>
+        </div>
+
+        <div className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`} />
+
+        {/* 4. Utilitas Meja: Undo, Redo, Tema (Warm Desk <-> Obsidian), Ekspor & Impor JSON */}
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={onUndo}
+            disabled={!canUndo}
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden disabled:opacity-35 ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Batalkan perubahan terakhir (Ctrl+Z)"
+            aria-label="Undo"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Undo</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={onRedo}
+            disabled={!canRedo}
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden disabled:opacity-35 ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Ulangi perubahan yang dibatalkan (Ctrl+Shift+Z / Ctrl+Y)"
+            aria-label="Redo"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Redo</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Ganti tema meja Canvas (Warm Desk / Obsidian)"
+            aria-label={isWarm ? "Ganti ke tema Obsidian" : "Ganti ke tema Warm Desk"}
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              {isWarm ? (
+                <Moon className="w-3.5 h-3.5 text-slate-700" aria-hidden="true" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              )}
+            </span>
+            {isRailExpanded && (
+              <span className="whitespace-nowrap">{isWarm ? "Obsidian" : "Warm Desk"}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportJson}
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Ekspor papan ke file .json"
+            aria-label="Ekspor JSON"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Ekspor JSON</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={onRequestImportJson}
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Impor papan dari file .json"
+            aria-label="Impor JSON"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Impor JSON</span>}
+          </button>
+        </div>
+      </motion.aside>
+
+      {/* BOARD MANAGER FLYOUT — Sibling di samping kanan rail, 100% bebas clipping & scrollbar terisolasi */}
+      <AnimatePresence>
+        {isBoardMenuOpen && (
+          <motion.div
+            key="board-manager-flyout"
+            role="dialog"
+            aria-label="Kelola Papan Investigasi"
+            data-canvas-scrollable="true"
+            variants={FLYOUT_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            transition={flyoutTransition}
+            className={`pointer-events-auto w-[min(272px,calc(100vw-88px))] max-h-[calc(100vh-92px)] rounded-[10px] border shadow-2xl overflow-hidden flex flex-col text-xs ${
+              isWarm
+                ? "bg-[#FCFBF7] border-[#D8D1C2] text-[#1D1B18]"
+                : "bg-[#111622] border-[#233044] text-slate-100"
+            }`}
+          >
+            <div
+              className={`px-3 py-2.5 border-b flex items-center justify-between text-[10px] font-mono uppercase tracking-wider shrink-0 ${
+                isWarm
+                  ? "bg-[#F4F0E6] border-[#E4DEC9] text-[#6B6456]"
+                  : "bg-[#0B0F17] border-[#1C2536] text-slate-400"
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {isAuthenticated && (
+                  <Cloud
+                    className={`w-3 h-3 ${
+                      syncStatus === "error"
+                        ? "text-rose-500"
+                        : syncStatus === "saving"
+                          ? "text-amber-500 animate-pulse"
+                          : "text-[#1E7B85]"
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {isAuthenticated ? "Papan Cloud" : "Papan Lokal"} ({boards.length}/
+                  {MAX_CANVAS_BOARDS})
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={onStartRenameBoard}
+                className={`text-[#1E7B85] hover:underline font-sans normal-case font-semibold rounded px-1 ${RAIL_FOCUS_RING}`}
+              >
+                Ubah Nama
+              </button>
+            </div>
+
+            <div
+              className="max-h-52 overflow-y-auto py-1"
+              style={{ colorScheme: isWarm ? "light" : "dark" }}
+            >
+              {boards.map((board) => {
+                const isActive = board.id === activeBoard.id;
+                return (
+                  <button
+                    key={board.id}
+                    type="button"
+                    onClick={() => onSelectBoard(board.id)}
+                    title={board.title}
+                    className={`w-full px-3 py-2 flex items-center justify-between text-left transition-colors ${RAIL_FOCUS_RING} ${
+                      isActive
+                        ? isWarm
+                          ? "bg-[#1E7B85]/12 text-[#115E59] font-semibold"
+                          : "bg-[#1E7B85]/20 text-[#2DD4BF] font-semibold"
+                        : isWarm
+                          ? "hover:bg-[#F3EFE4]"
+                          : "hover:bg-[#172030]"
+                    }`}
+                  >
+                    <span className="truncate pr-2">{board.title}</span>
+                    <span className="font-mono text-[10px] opacity-70 shrink-0 tnum">
+                      {board.nodes.length} item
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className={`p-1.5 border-t space-y-1 shrink-0 ${
+                isWarm ? "border-[#E4DEC9] bg-[#F8F5EC]" : "border-[#1C2536] bg-[#0B0F17]"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={onCreateNewBoard}
+                disabled={boards.length >= MAX_CANVAS_BOARDS}
+                className={`w-full px-2.5 py-2 rounded-[6px] flex items-center gap-2 transition-colors disabled:opacity-40 ${RAIL_FOCUS_RING} ${
+                  isWarm ? "hover:bg-[#ECE7DA]" : "hover:bg-[#172030]"
+                }`}
+              >
+                <FilePlus2 className="w-3.5 h-3.5 text-[#1E7B85] shrink-0" aria-hidden="true" />
+                <span>
+                  {boards.length >= MAX_CANVAS_BOARDS
+                    ? "Slot Papan Penuh (5/5)"
+                    : "+ Papan Investigasi Baru"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={onLoadStarterTemplate}
+                className={`w-full px-2.5 py-2 rounded-[6px] flex items-center gap-2 transition-colors ${RAIL_FOCUS_RING} ${
+                  isWarm ? "hover:bg-[#ECE7DA]" : "hover:bg-[#172030]"
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
+                <span>Muat Template Contoh</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDeleteCurrentBoard}
+                className={`w-full px-2.5 py-2 rounded-[6px] flex items-center gap-2 transition-colors ${RAIL_FOCUS_RING} ${
+                  isWarm
+                    ? "text-rose-700 hover:bg-rose-50"
+                    : "text-rose-400 hover:bg-rose-950/40"
+                }`}
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{boards.length > 1 ? "Hapus Papan Ini" : "Bersihkan Papan"}</span>
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
