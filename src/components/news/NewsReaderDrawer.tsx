@@ -10,6 +10,7 @@ import {
   Bookmark,
   Check,
   Copy,
+  Network,
   Pin,
   Sparkles,
   Star,
@@ -38,6 +39,7 @@ interface NewsReaderDrawerProps {
     liveItem?: LiveMarketNewsItem
   ) => void;
   onAskAiLiveNews?: (item: LiveMarketNewsItem) => void;
+  onBuildThesisBoard?: (item: LiveMarketNewsItem) => void;
   isBookmarked?: boolean;
   onToggleBookmark?: (item: LiveMarketNewsItem) => void;
 }
@@ -80,6 +82,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   onNavigateStory,
   onSelectStockFromNews,
   onAskAiLiveNews,
+  onBuildThesisBoard,
   isBookmarked = false,
   onToggleBookmark,
 }) => {
@@ -482,6 +485,21 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                   </>
                 )}
               </button>
+
+              {onBuildThesisBoard && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onBuildThesisBoard(story);
+                  }}
+                  title="Buat papan investigasi Canvas lengkap (berita + makro + saham terdampak + 3 catatan tesis)"
+                  className="h-[38px] px-3 inline-flex items-center justify-center gap-1.5 border border-[#1E7B85] bg-[#1E7B85]/10 hover:bg-[#1E7B85] text-[#0D7680] hover:text-white text-xs font-semibold transition"
+                >
+                  <Network className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Bangun Papan Tesis</span>
+                </button>
+              )}
 
               <button
                 type="button"

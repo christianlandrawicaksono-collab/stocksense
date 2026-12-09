@@ -5,14 +5,17 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   Clock,
   ExternalLink,
   Pause,
+  Pin,
   Play,
   Radio,
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import type { LiveMarketNewsItem } from "@/types/market";
 import type { MarketProvider } from "@/lib/market-data";
 import type { NewsPublisherGroup } from "@/lib/news-brief";
@@ -77,6 +80,8 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
   onSelectStockFromNews,
 }) => {
   const shouldReduceMotion = useReducedMotion() ?? false;
+  const { canvasWorkspace, pinVideoToCanvas } = useUserCloudData();
+  const [pinnedVideoId, setPinnedVideoId] = useState<string | null>(null);
   const containerRef = useRef<HTMLElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const isIframeLoadedRef = useRef<boolean>(false);
@@ -715,6 +720,72 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
                       ))}
                   </div>
                 )}
+
+                {stageVideoId && (() => {
+                  const activeBoard =
+                    canvasWorkspace?.boards.find((b) => b.id === canvasWorkspace.activeBoardId) ??
+                    canvasWorkspace?.boards[0];
+                  const isStageVideoPinned =
+                    pinnedVideoId === stageVideoId ||
+                    Boolean(
+                      activeBoard?.nodes.some(
+                        (n) => n.type === "video" && n.videoId === stageVideoId
+                      )
+                    );
+                  return (
+                    <div className="pt-1.5 flex lg:justify-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          pinVideoToCanvas({
+                            id: stageVideoId,
+                            channelId: activeClip?.channelId ?? activeChannel?.channelId ?? "",
+                            channelSlug:
+                              activeClip?.channelSlug ??
+                              activeChannel?.channelSlug ??
+                              "cnbc-indonesia",
+                            channelName: stageChannelName,
+                            title: stageTitle,
+                            description: stageDescription,
+                            publishedAt: activeClip?.publishedAt ?? new Date().toISOString(),
+                            publishedWib: stagePublishedLabel,
+                            thumbnailUrl:
+                              activeClip?.thumbnailUrl ??
+                              `https://i.ytimg.com/vi/${stageVideoId}/hqdefault.jpg`,
+                            watchUrl: stageWatchUrl,
+                            durationSeconds: stageDurationSeconds,
+                            durationLabel: activeClip?.durationLabel ?? stageDurationBadge,
+                            isLive: stageIsLive,
+                            matchedTickers: activeClip?.matchedTickers ?? [],
+                          });
+                          setPinnedVideoId(stageVideoId);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium border transition ${
+                          isStageVideoPinned
+                            ? "bg-[#2EB886]/15 border-[#2EB886] text-[#0D6343]"
+                            : "bg-[#FBFBFA] hover:bg-[#EFECE4] border-[#D5D7DC] text-[#4E5563] hover:text-[#1D1F23]"
+                        }`}
+                        title={
+                          isStageVideoPinned
+                            ? "Video ini sudah disematkan di papan Canvas aktif"
+                            : "Sematkan video ini sebagai kartu di papan investigasi Canvas"
+                        }
+                      >
+                        {isStageVideoPinned ? (
+                          <>
+                            <Check className="w-3 h-3 text-[#0D6343]" aria-hidden="true" />
+                            <span>Disematkan ke Canvas</span>
+                          </>
+                        ) : (
+                          <>
+                            <Pin className="w-3 h-3 text-[#E11D48]" aria-hidden="true" />
+                            <span>Pin ke Canvas</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })()}
               </motion.div>
             </AnimatePresence>
           </div>
