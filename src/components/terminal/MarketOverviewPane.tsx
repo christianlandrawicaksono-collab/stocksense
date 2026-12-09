@@ -21,6 +21,7 @@ import {
 import {
   getHistory,
   getIllustrativeHistoryPoints,
+  getScreenerUniverse,
   HistoryRange,
   MarketHistoryPoint,
   MarketProvider,
@@ -32,7 +33,9 @@ import {
   buildSectorHeatmap,
   buildTopMovers,
   type MoverFilterMode,
+  type OverviewUniverseScope,
 } from "@/lib/market-overview";
+import type { ScreenerStockRow } from "@/lib/stock-screener";
 import type { WatchlistEntryMeta } from "@/lib/watchlist";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import {
@@ -43,6 +46,7 @@ import {
   Globe,
   LayoutGrid,
   Newspaper,
+  SlidersHorizontal,
   Target,
   TrendingDown,
   TrendingUp,
@@ -59,8 +63,17 @@ interface MarketOverviewPaneProps {
   liveNewsItems: LiveMarketNewsItem[];
   onSelectStock: (ticker: string) => void;
   onSwitchToNews?: () => void;
+  onOpenScreener?: () => void;
   compact?: boolean;
 }
+
+const UNIVERSE_SCOPE_OPTIONS: { id: OverviewUniverseScope; label: string }[] = [
+  { id: "idx30", label: "IDX30" },
+  { id: "lq45", label: "LQ45" },
+  { id: "watchlist", label: "Pantauan" },
+];
+
+const overviewScreenerCache = new Map<string, ScreenerStockRow[]>();
 
 const BENCHMARK_LINE_COLORS = ["#2DD4BF", "#F59E0B", "#A855F7", "#38BDF8"] as const;
 const OVERVIEW_RANGES: ("3Bl" | "6Bl" | "1Th")[] = ["3Bl", "6Bl", "1Th"];
@@ -116,19 +129,55 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
   liveNewsItems,
   onSelectStock,
   onSwitchToNews,
+  onOpenScreener,
   compact = false,
 }) => {
   const [chartRange, setChartRange] = useState<"3Bl" | "6Bl" | "1Th">("3Bl");
+  const [universeScope, setUniverseScope] = useState<OverviewUniverseScope>("idx30");
   const [selectedSector, setSelectedSector] = useState<string>("ALL");
   const [heatmapViewMode, setHeatmapViewMode] = useState<"treemap" | "grid">("treemap");
   const [moverMode, setMoverMode] = useState<MoverFilterMode>("gainers");
   const [compactSubTab, setCompactSubTab] = useState<
     "heatmap" | "macro" | "movers" | "benchmark"
   >("heatmap");
+  const [universeRowsByKey, setUniverseRowsByKey] = useState<Record<string, ScreenerStockRow[]>>(
+    () => {
+      const initial: Record<string, ScreenerStockRow[]> = {};
+      overviewScreenerCache.forEach((rows, k) => {
+        initial[k] = rows;
+      });
+      return initial;
+    }
+  );
   const [benchmarkHistState, setBenchmarkHistState] = useState<{
     key: string;
     data: Record<string, MarketHistoryPoint[]>;
   }>({ key: "", data: {} });
+
+  const universeCacheKey = `${provider}:${universeScope}`;
+  const activeUniverseRows =
+    universeScope === "watchlist"
+      ? undefined
+      : universeRowsByKey[universeCacheKey] ?? overviewScreenerCache.get(universeCacheKey);
+
+  useEffect(() => {
+    if (universeScope === "watchlist") return;
+    if (overviewScreenerCache.has(universeCacheKey)) return;
+
+    const controller = new AbortController();
+    getScreenerUniverse(universeScope, controller.signal).then((res) => {
+      if (controller.signal.aborted || !res || res.rows.length === 0) return;
+      overviewScreenerCache.set(universeCacheKey, res.rows);
+      setUniverseRowsByKey((prev) => ({
+        ...prev,
+        [universeCacheKey]: res.rows,
+      }));
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [universeScope, universeCacheKey]);
 
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -257,8 +306,10 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
         quotes,
         provider,
         watchlistNotes,
+        universeScope,
+        universeRows: activeUniverseRows,
       }),
-    [customWatchlist, quotes, provider, watchlistNotes]
+    [customWatchlist, quotes, provider, watchlistNotes, universeScope, activeUniverseRows]
   );
 
   const sectorHeatmap = useMemo(() => buildSectorHeatmap(stockPool), [stockPool]);
@@ -336,7 +387,30 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
           </div>
 
           {compactSubTab === "heatmap" && (
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
+              <div
+                className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]"
+                role="group"
+                aria-label="Semesta saham treemap"
+              >
+                {UNIVERSE_SCOPE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setUniverseScope(opt.id);
+                      setSelectedSector("ALL");
+                    }}
+                    className={`px-1.5 py-0.5 rounded transition ${
+                      universeScope === opt.id
+                        ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
               <div className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]">
                 <button
                   type="button"
@@ -363,6 +437,17 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   Grid
                 </button>
               </div>
+              {onOpenScreener && (
+                <button
+                  type="button"
+                  onClick={onOpenScreener}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1E7B85]/20 hover:bg-[#1E7B85] border border-[#2DD4BF]/35 text-[#2DD4BF] hover:text-white text-[10px] font-medium transition"
+                  title="Buka Screener Kuantitatif IDX30/LQ45"
+                >
+                  <SlidersHorizontal className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Screener</span>
+                </button>
+              )}
               {sectorNames.length > 1 && (
                 <select
                   id="compact-overview-sector"
@@ -751,9 +836,49 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
           <div className="px-3.5 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-slate-200 flex items-center space-x-1.5">
               <Flame className="w-3.5 h-3.5 text-[#F59E0B]" />
-              <span>Treemap Sektor &amp; Watchlist BEI</span>
+              <span>
+                Treemap Sektor{" "}
+                {universeScope === "idx30"
+                  ? "IDX30"
+                  : universeScope === "lq45"
+                  ? "LQ45"
+                  : "Pantauan"}
+              </span>
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                className="inline-flex bg-[#080B10] p-0.5 rounded border border-[#20293A] text-[10.5px]"
+                role="group"
+                aria-label="Semesta saham treemap"
+              >
+                {UNIVERSE_SCOPE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setUniverseScope(opt.id);
+                      setSelectedSector("ALL");
+                    }}
+                    className={`px-2 py-0.5 rounded transition ${
+                      universeScope === opt.id
+                        ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {onOpenScreener && (
+                <button
+                  type="button"
+                  onClick={onOpenScreener}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1E7B85]/20 hover:bg-[#1E7B85] border border-[#2DD4BF]/35 text-[#2DD4BF] hover:text-white text-[10.5px] font-medium transition"
+                >
+                  <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
+                  <span>Screener BEI</span>
+                </button>
+              )}
               <div className="inline-flex bg-[#080B10] p-0.5 rounded border border-[#20293A] text-[10.5px]">
                 <button
                   type="button"

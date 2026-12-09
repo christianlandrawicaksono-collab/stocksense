@@ -13,6 +13,8 @@ import { LIVE_MARKET_TICKERS } from "@/data/macroData";
 import { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import { getIdxMarketStatus, MarketStatus } from "./market-hours";
 import { MAX_NEWS_WATCHLIST_ENRICHMENT, sanitizeWatchlistTickers } from "./watchlist";
+import type { IdxUniverseId } from "./idx-universe";
+import type { ScreenerApiResponse } from "./stock-screener";
 
 export type MarketProvider = "illustrative" | "yahoo";
 export const HISTORY_RANGES = ["15m", "1Bl", "3Bl", "6Bl", "1Th", "3Th", "5Th", "Semua"] as const;
@@ -121,6 +123,32 @@ export interface StockSearchItem {
   isDefaultWatchlist: boolean;
 }
 
+export interface StockFinancialPeriodItem {
+  periodLabel: string;
+  revenue: number;
+  netIncome: number;
+  netMarginPct: number;
+}
+
+export interface StockAnalystConsensus {
+  targetLow?: number;
+  targetMean?: number;
+  targetHigh?: number;
+  analystCount?: number;
+  recommendationKey?: string;
+  strongBuy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strongSell: number;
+}
+
+export interface StockCalendarEvents {
+  nextEarningsDate?: string;
+  exDividendDate?: string;
+  dividendDate?: string;
+}
+
 export interface StockProfileData {
   ticker: string;
   name: string;
@@ -140,6 +168,9 @@ export interface StockProfileData {
   roe?: number;
   der?: number;
   payoutRatio?: number;
+  hasLiveRoe?: boolean;
+  hasLiveDer?: boolean;
+  hasLivePayout?: boolean;
   historicalPeMean?: number;
   peSd1Plus?: number;
   peSd1Minus?: number;
@@ -148,6 +179,10 @@ export interface StockProfileData {
   description: string;
   strengths: string[];
   risks: string[];
+  financialHistoryAnnual?: StockFinancialPeriodItem[];
+  financialHistoryQuarterly?: StockFinancialPeriodItem[];
+  analystConsensus?: StockAnalystConsensus;
+  calendarEvents?: StockCalendarEvents;
 }
 
 export interface HistoryResponse {
@@ -441,6 +476,24 @@ export interface LiveMarketBriefResponse {
     model?: string | null;
   } | null;
   warning?: string;
+}
+
+export async function getScreenerUniverse(
+  universe: IdxUniverseId = "idx30",
+  signal?: AbortSignal
+): Promise<ScreenerApiResponse | null> {
+  try {
+    const res = await fetch(`/api/screener?universe=${encodeURIComponent(universe)}`, {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as ScreenerApiResponse;
+    return Array.isArray(data.rows) ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getLiveMarketBriefAi(

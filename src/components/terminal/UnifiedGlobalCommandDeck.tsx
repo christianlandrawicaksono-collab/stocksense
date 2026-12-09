@@ -61,6 +61,7 @@ interface UnifiedGlobalCommandDeckProps {
   onAskAiGlobalHub: (hub: GlobalMarketHubSnapshot) => void;
   onJumpToResearch: () => void;
   onSwitchToNews?: () => void;
+  onOpenScreener?: () => void;
   defaultRightTab?: "country" | "bei";
 }
 
@@ -94,6 +95,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
   onAskAiGlobalHub,
   onJumpToResearch,
   onSwitchToNews,
+  onOpenScreener,
   defaultRightTab = "country",
 }) => {
   const shouldReduceMotion = useReducedMotion();
@@ -582,6 +584,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                           onJumpToResearch();
                         }}
                         onSwitchToNews={onSwitchToNews}
+                        onOpenScreener={onOpenScreener}
                       />
                     </motion.div>
                   )}

@@ -112,4 +112,39 @@ describe("quant-scoring institutional engine", () => {
     expect(partial.graham).toBeNull();
     expect(partial.justifiedPbv).toBeNull();
   });
+
+  it("recalculates Cost of Equity, Justified PBV, and Earnings Yield Spread when riskFreeRatePct changes", () => {
+    const lowRate = evaluateQuantScorecard({
+      ticker: "BBCA",
+      sector: "Financials",
+      currentPrice: 10000,
+      peRatio: 20,
+      pbvRatio: 4.5,
+      roe: 21.8,
+      der: 4.8,
+      dividendYield: 2.8,
+      payoutRatio: 65,
+      riskFreeRatePct: 5.5,
+    });
+
+    const highRate = evaluateQuantScorecard({
+      ticker: "BBCA",
+      sector: "Financials",
+      currentPrice: 10000,
+      peRatio: 20,
+      pbvRatio: 4.5,
+      roe: 21.8,
+      der: 4.8,
+      dividendYield: 2.8,
+      payoutRatio: 65,
+      riskFreeRatePct: 8.5,
+    });
+
+    expect(lowRate.justifiedPbv!.costOfEquityPct).toBeCloseTo(10.75, 2);
+    expect(highRate.justifiedPbv!.costOfEquityPct).toBeCloseTo(13.75, 2);
+    expect(lowRate.justifiedPbv!.justifiedPbv).toBeGreaterThan(highRate.justifiedPbv!.justifiedPbv);
+    expect(lowRate.earningsYieldSpread!.spreadPct).toBeGreaterThan(
+      highRate.earningsYieldSpread!.spreadPct
+    );
+  });
 });

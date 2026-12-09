@@ -37,6 +37,7 @@ import {
   GitCompareArrows,
   Compass,
   PieChart,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { buildStockResearchMarkdown } from "@/lib/research-export";
@@ -45,7 +46,10 @@ import {
   evaluateStockHealthPillars,
   type StockHealthPillar,
 } from "@/lib/stock-health";
-import { evaluateQuantScorecard } from "@/lib/quant-scoring";
+import {
+  INDONESIA_RISK_FREE_RATE_PCT,
+  evaluateQuantScorecard,
+} from "@/lib/quant-scoring";
 import type { TimeMachineTradeSetup } from "@/lib/time-machine";
 import { LightweightPriceChart } from "./LightweightPriceChart";
 import { StockCompareTab } from "./StockCompareTab";
@@ -55,6 +59,7 @@ import { StockValuationTab } from "./StockValuationTab";
 import { StockDcaSimulatorTab } from "./StockDcaSimulatorTab";
 import { StockFundamentalTab } from "./StockFundamentalTab";
 import { StockNewsTab } from "./StockNewsTab";
+import { IdxScreenerPane } from "./IdxScreenerPane";
 
 const TimeMachine3DPane = dynamic(
   () => import("./TimeMachine3DPane").then((m) => m.TimeMachine3DPane),
@@ -127,6 +132,7 @@ interface TerminalMainPaneProps {
   syncedTradeSetup?: TimeMachineTradeSetup | null;
   onApplySetupToRiskDesk?: (setup: TimeMachineTradeSetup) => void;
   tabJumpSignal?: { tab: TerminalTab; seq: number } | null;
+  onOpenCanvas?: () => void;
 }
 
 export type TerminalTab =
@@ -134,6 +140,7 @@ export type TerminalTab =
   | "simulator"
   | "timemachine"
   | "fundamental"
+  | "screener"
   | "news"
   | "compare"
   | "allocation";
@@ -166,7 +173,9 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   syncedTradeSetup = null,
   onApplySetupToRiskDesk,
   tabJumpSignal = null,
+  onOpenCanvas,
 }) => {
+  const [riskFreeRatePct, setRiskFreeRatePct] = useState<number>(INDONESIA_RISK_FREE_RATE_PCT);
   const [manualTabState, setManualTabState] = useState<{
     tab: TerminalTab;
     forJumpSeq: number;
@@ -429,19 +438,22 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   }>({ ticker: "", profile: null, bandPoints: [] });
 
   useEffect(() => {
-    if (curatedStock || provider !== "yahoo") return;
+    if (provider !== "yahoo") return;
     let cancelled = false;
 
-    Promise.allSettled([
+    const tasks: [
+      Promise<StockProfileData | null>,
+      Promise<{ points: MarketHistoryPoint[]; isFallback: boolean } | null>
+    ] = [
       getStockProfile(selectedTicker),
-      getHistory(selectedTicker, "5Th"),
-    ]).then(([profileRes, histRes]) => {
+      curatedStock ? Promise.resolve(null) : getHistory(selectedTicker, "5Th"),
+    ];
+
+    Promise.allSettled(tasks).then(([profileRes, histRes]) => {
       if (cancelled) return;
       const profile = profileRes.status === "fulfilled" ? profileRes.value : null;
-      const bandPoints =
-        histRes.status === "fulfilled" && !histRes.value.isFallback
-          ? histRes.value.points
-          : [];
+      const histVal = histRes.status === "fulfilled" ? histRes.value : null;
+      const bandPoints = histVal && !histVal.isFallback ? histVal.points : [];
 
       setCustomAnalysisState({
         ticker: selectedTicker,
@@ -449,20 +461,22 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
         bandPoints,
       });
 
-      const resolvedEps =
-        (quote?.eps && quote.eps > 0 ? quote.eps : undefined) ??
-        (profile?.eps && profile.eps > 0 ? profile.eps : undefined) ??
-        0;
-      const bands = computeHistoricalPeBands(bandPoints, resolvedEps);
+      if (!curatedStock) {
+        const resolvedEps =
+          (quote?.eps && quote.eps > 0 ? quote.eps : undefined) ??
+          (profile?.eps && profile.eps > 0 ? profile.eps : undefined) ??
+          0;
+        const bands = computeHistoricalPeBands(bandPoints, resolvedEps);
 
-      onCustomAiMetrics?.({
-        ticker: selectedTicker,
-        sector: profile?.sector,
-        roe: profile?.roe,
-        der: profile?.der,
-        historicalPeMean: bands?.historicalPeMean,
-        targetMeanPrice: bands?.targetMeanPrice,
-      });
+        onCustomAiMetrics?.({
+          ticker: selectedTicker,
+          sector: profile?.sector,
+          roe: profile?.roe,
+          der: profile?.der,
+          historicalPeMean: bands?.historicalPeMean,
+          targetMeanPrice: bands?.targetMeanPrice,
+        });
+      }
     });
 
     return () => {
@@ -470,10 +484,9 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
     };
   }, [curatedStock, provider, selectedTicker, quote?.eps, onCustomAiMetrics]);
 
-  const customProfile =
-    !curatedStock && customAnalysisState.ticker === selectedTicker
-      ? customAnalysisState.profile
-      : null;
+  const liveProfileForTicker =
+    customAnalysisState.ticker === selectedTicker ? customAnalysisState.profile : null;
+  const customProfile = !curatedStock ? liveProfileForTicker : null;
 
   const customBandPoints = useMemo(
     () =>
@@ -487,7 +500,29 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
 
   const stock = useMemo(() => {
     if (curatedStock) {
-      return curatedStock;
+      return {
+        ...curatedStock,
+        roe:
+          provider === "yahoo" && liveProfileForTicker?.roe !== undefined
+            ? liveProfileForTicker.roe
+            : curatedStock.roe,
+        der:
+          provider === "yahoo" && liveProfileForTicker?.der !== undefined
+            ? liveProfileForTicker.der
+            : curatedStock.der,
+        payoutRatio:
+          provider === "yahoo" && liveProfileForTicker?.payoutRatio !== undefined
+            ? liveProfileForTicker.payoutRatio
+            : curatedStock.payoutRatio,
+        hasLiveRoe: Boolean(provider === "yahoo" && liveProfileForTicker?.hasLiveRoe),
+        hasLiveDer: Boolean(provider === "yahoo" && liveProfileForTicker?.hasLiveDer),
+        hasLivePayout: Boolean(provider === "yahoo" && liveProfileForTicker?.hasLivePayout),
+        financialCurrency: liveProfileForTicker?.financialCurrency ?? quote?.financialCurrency,
+        financialHistoryAnnual: liveProfileForTicker?.financialHistoryAnnual,
+        financialHistoryQuarterly: liveProfileForTicker?.financialHistoryQuarterly,
+        analystConsensus: liveProfileForTicker?.analystConsensus,
+        calendarEvents: liveProfileForTicker?.calendarEvents,
+      };
     }
     return {
       ticker: selectedTicker,
@@ -508,14 +543,22 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
       roe: customProfile?.roe,
       der: customProfile?.der,
       dividendYield: customProfile?.dividendYield ?? quote?.dividendYield ?? 0,
-      payoutRatio: undefined as number | undefined,
+      payoutRatio: customProfile?.payoutRatio,
+      hasLiveRoe: Boolean(customProfile?.hasLiveRoe),
+      hasLiveDer: Boolean(customProfile?.hasLiveDer),
+      hasLivePayout: Boolean(customProfile?.hasLivePayout),
+      financialCurrency: customProfile?.financialCurrency ?? quote?.financialCurrency,
+      financialHistoryAnnual: customProfile?.financialHistoryAnnual,
+      financialHistoryQuarterly: customProfile?.financialHistoryQuarterly,
+      analystConsensus: customProfile?.analystConsensus,
+      calendarEvents: customProfile?.calendarEvents,
       description:
         customProfile?.description ||
         `Emiten ${selectedTicker}.JK yang diperdagangkan di Bursa Efek Indonesia melalui Yahoo Finance.`,
       strengths: [] as string[],
       risks: [] as string[],
     };
-  }, [curatedStock, customProfile, quote, selectedTicker]);
+  }, [curatedStock, customProfile, liveProfileForTicker, provider, quote, selectedTicker]);
 
   // P/E Band and Fair Value Calculations (Live Yahoo apabila tersedia, fallback ke acuan ilustrasi)
   const isLiveValuation = Boolean(
@@ -630,6 +673,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
         historicalPeMean: effectiveBands?.historicalPeMean,
         historicalPbvMean: stock.historicalPbvMean > 0 ? stock.historicalPbvMean : undefined,
         isLive: isLiveValuation,
+        riskFreeRatePct,
       }),
     [
       selectedTicker,
@@ -646,6 +690,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
       activeDivYield,
       effectiveBands?.historicalPeMean,
       isLiveValuation,
+      riskFreeRatePct,
     ]
   );
 
@@ -1254,6 +1299,14 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
               pillText: quantScorecard.compositeScore !== null ? quantScorecard.grade : undefined,
             },
             {
+              id: "screener" as const,
+              shortLabel: "Screener",
+              fullLabel: "Screener BEI",
+              title: "Screener Kuantitatif & Peta Kuadran IDX30 / LQ45",
+              icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
+              pillText: "IDX30",
+            },
+            {
               id: "news" as const,
               shortLabel: "Berita",
               fullLabel: "Berita",
@@ -1390,11 +1443,27 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
         {activeTab === "fundamental" && (
           <StockFundamentalTab
             stock={stock}
+            activePrice={activePrice}
             hasCuratedBands={hasCuratedBands}
             isLiveValuation={isLiveValuation}
             activePbv={activePbv}
             activeDivYield={activeDivYield}
             quantScorecard={quantScorecard}
+            riskFreeRatePct={riskFreeRatePct}
+            onChangeRiskFreeRatePct={setRiskFreeRatePct}
+          />
+        )}
+
+        {/* TAB 4B: SCREENER KUANTITATIF IDX30 / LQ45 */}
+        {activeTab === "screener" && (
+          <IdxScreenerPane
+            provider={provider}
+            selectedTicker={selectedTicker}
+            customWatchlist={customWatchlist}
+            isWatchlistFull={isWatchlistFull}
+            onSelectTicker={onSelectTicker}
+            onToggleWatchlist={onToggleWatchlist}
+            onOpenCanvas={onOpenCanvas}
           />
         )}
 

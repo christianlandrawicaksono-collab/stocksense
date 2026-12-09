@@ -13,7 +13,15 @@ import {
   fetchYahooChartCached,
   fetchYahooProfileCached,
   fetchYahooSearchCached,
+  type YahooAnalystConsensus,
+  type YahooCalendarEventsData,
+  type YahooFinancialPeriodItem,
 } from "./yahoo-cache";
+import {
+  getIdxUniverseEntries,
+  type IdxUniverseId,
+} from "./idx-universe";
+import { buildScreenerRow, type ScreenerStockRow } from "./stock-screener";
 
 // 9 kode saham IDX bawaan di daftar pantau kurasi
 export const SUPPORTED_TICKERS = [
@@ -115,6 +123,13 @@ export interface ServerStockProfile {
   description: string;
   strengths: string[];
   risks: string[];
+  hasLiveRoe?: boolean;
+  hasLiveDer?: boolean;
+  hasLivePayout?: boolean;
+  financialHistoryAnnual?: YahooFinancialPeriodItem[];
+  financialHistoryQuarterly?: YahooFinancialPeriodItem[];
+  analystConsensus?: YahooAnalystConsensus;
+  calendarEvents?: YahooCalendarEventsData;
 }
 
 function toWibDateString(d: Date): string {
@@ -504,6 +519,9 @@ export async function getBatchQuotesServer(
 const MACRO_SYMBOL_DEFS = [
   { yahooSymbol: "^JKSE", displaySymbol: "IHSG", name: "Indeks Harga Saham Gabungan", format: "decimal2" },
   { yahooSymbol: "IDR=X", displaySymbol: "USD/IDR", name: "Kurs Dolar AS / Rupiah", format: "integer" },
+  { yahooSymbol: "^TNX", displaySymbol: "US 10Y", name: "Imbal Hasil US Treasury 10Y", format: "pct2" },
+  { yahooSymbol: "DX-Y.NYB", displaySymbol: "DXY", name: "Indeks Dolar AS (DXY)", format: "decimal2" },
+  { yahooSymbol: "^VIX", displaySymbol: "VIX", name: "Indeks Volatilitas CBOE (VIX)", format: "decimal2" },
   { yahooSymbol: "BZ=F", displaySymbol: "BRENT", name: "Minyak Mentah Brent (USD/bbl)", format: "usd2_bbl" },
   { yahooSymbol: "MTF=F", displaySymbol: "COAL", name: "Batu Bara API2 (USD/t)", format: "usd2_ton" },
   { yahooSymbol: "GC=F", displaySymbol: "GOLD", name: "Emas Dunia COMEX (USD/oz)", format: "usd2_oz" },
@@ -514,6 +532,8 @@ function formatMacroValue(price: number, formatType: (typeof MACRO_SYMBOL_DEFS)[
   switch (formatType) {
     case "integer":
       return formatNumber(price);
+    case "pct2":
+      return `${formatDesimal(price, 2)}%`;
     case "usd2_bbl":
       return `$${formatDesimal(price, 2)}/bbl`;
     case "usd2_ton":
@@ -903,13 +923,16 @@ export async function getStockProfileServer(
         isLive && q?.dividendYield !== undefined ? q.dividendYield : curated.dividendYield,
       marketCapTrillion:
         isLive && q?.marketCapTrillion ? q.marketCapTrillion : curated.marketCapTrillion,
-      financialCurrency: q?.financialCurrency ?? "IDR",
+      financialCurrency: liveProfile?.financialCurrency ?? q?.financialCurrency ?? "IDR",
       roe: isLive && liveProfile?.roe !== undefined ? liveProfile.roe : isLive && q?.roe !== undefined ? q.roe : curated.roe,
       der: isLive && liveProfile?.der !== undefined ? liveProfile.der : isLive && q?.der !== undefined ? q.der : curated.der,
       payoutRatio:
         isLive && liveProfile?.payoutRatio !== undefined
           ? liveProfile.payoutRatio
           : curated.payoutRatio,
+      hasLiveRoe: Boolean(isLive && (liveProfile?.roe !== undefined || q?.roe !== undefined)),
+      hasLiveDer: Boolean(isLive && (liveProfile?.der !== undefined || q?.der !== undefined)),
+      hasLivePayout: Boolean(isLive && liveProfile?.payoutRatio !== undefined),
       historicalPeMean: curated.historicalPeMean,
       peSd1Plus: curated.peSd1Plus,
       peSd1Minus: curated.peSd1Minus,
@@ -918,6 +941,10 @@ export async function getStockProfileServer(
       description: curated.description,
       strengths: curated.strengths,
       risks: curated.risks,
+      financialHistoryAnnual: liveProfile?.financialHistoryAnnual,
+      financialHistoryQuarterly: liveProfile?.financialHistoryQuarterly,
+      analystConsensus: liveProfile?.analystConsensus,
+      calendarEvents: liveProfile?.calendarEvents,
     };
   }
 
@@ -954,13 +981,142 @@ export async function getStockProfileServer(
     bvps: q.bvps,
     dividendYield: q.dividendYield,
     marketCapTrillion: q.marketCapTrillion,
-    financialCurrency: q.financialCurrency,
+    financialCurrency: profileMeta.financialCurrency ?? q.financialCurrency,
     roe: profileMeta.roe,
     der: profileMeta.der,
+    payoutRatio: profileMeta.payoutRatio,
+    hasLiveRoe: profileMeta.roe !== undefined,
+    hasLiveDer: profileMeta.der !== undefined,
+    hasLivePayout: profileMeta.payoutRatio !== undefined,
     description:
       profileMeta.description ||
       `Profil emiten ${q.name} (${q.ticker}.JK) pada Bursa Efek Indonesia melalui Yahoo Finance.`,
     strengths: [],
     risks: [],
+    financialHistoryAnnual: profileMeta.financialHistoryAnnual,
+    financialHistoryQuarterly: profileMeta.financialHistoryQuarterly,
+    analystConsensus: profileMeta.analystConsensus,
+    calendarEvents: profileMeta.calendarEvents,
   };
+}
+
+// ==============================================================================
+// IDX30 / LQ45 Quantitative Screener Server Fetcher
+// ==============================================================================
+
+const SCREENER_CACHE_TTL_MS = 2 * 60 * 1000;
+const screenerCache = new Map<
+  IdxUniverseId,
+  { rows: ScreenerStockRow[]; isFallback: boolean; cachedAt: number }
+>();
+
+/**
+ * Mengambil seluruh baris Quantitative Screener untuk semesta IDX30 (30) atau LQ45 (45).
+ * Menggunakan batch paralel Yahoo Finance + cache 2 menit agar sangat cepat (<500ms).
+ */
+export async function getScreenerUniverseServer(
+  universe: IdxUniverseId,
+  provider: string
+): Promise<{ rows: ScreenerStockRow[]; isFallback: boolean }> {
+  const entries = getIdxUniverseEntries(universe);
+  const curatedByTicker = new Map(STOCKS_DATA.map((s) => [s.ticker, s]));
+
+  const buildIllustrativeRows = (): ScreenerStockRow[] =>
+    entries.map((entry) => {
+      const curated = curatedByTicker.get(entry.ticker);
+      return buildScreenerRow({
+        ticker: entry.ticker,
+        name: entry.name,
+        sector: entry.sector,
+        inIdx30: entry.inIdx30,
+        price: curated?.currentPrice ?? entry.fallback.price,
+        changePercent: curated?.change1D ?? entry.fallback.changePercent,
+        marketCapTrillion: curated?.marketCapTrillion ?? entry.fallback.marketCapTrillion,
+        peRatio: curated?.peRatio ?? entry.fallback.peRatio,
+        pbvRatio: curated?.pbvRatio ?? entry.fallback.pbvRatio,
+        roe: curated?.roe ?? entry.fallback.roe,
+        der: curated?.der ?? entry.fallback.der,
+        dividendYield: curated?.dividendYield ?? entry.fallback.dividendYield,
+        historicalPeMean: curated?.historicalPeMean,
+        isLive: false,
+      });
+    });
+
+  if (provider !== "yahoo") {
+    return { rows: buildIllustrativeRows(), isFallback: true };
+  }
+
+  const now = Date.now();
+  const cached = screenerCache.get(universe);
+  if (cached && now - cached.cachedAt < SCREENER_CACHE_TTL_MS && cached.rows.length > 0) {
+    return { rows: cached.rows, isFallback: cached.isFallback };
+  }
+
+  // Bagi menjadi 2 batch paralel (maks ~23 emiten per call) agar aman dan cepat di Yahoo Finance
+  const allTickers = entries.map((e) => e.ticker);
+  const mid = Math.ceil(allTickers.length / 2);
+  const batches = [allTickers.slice(0, mid), allTickers.slice(mid)].filter((b) => b.length > 0);
+
+  const settled = await Promise.allSettled(batches.map((b) => getBatchQuotesServer(b)));
+  const mergedQuotes: Record<string, ServerQuoteItem> = {};
+  for (const res of settled) {
+    if (res.status === "fulfilled") {
+      Object.assign(mergedQuotes, res.value);
+    }
+  }
+
+  let liveCount = 0;
+  const rows: ScreenerStockRow[] = entries.map((entry) => {
+    const q = mergedQuotes[entry.ticker];
+    const curated = curatedByTicker.get(entry.ticker);
+    const isLive = Boolean(q && !q.isFallback && q.price > 0);
+    if (isLive) liveCount += 1;
+
+    const price = isLive ? q.price : curated?.currentPrice ?? entry.fallback.price;
+    const changePercent = isLive ? q.changePercent : curated?.change1D ?? entry.fallback.changePercent;
+    const marketCapTrillion =
+      isLive && q.marketCapTrillion && q.marketCapTrillion > 0
+        ? q.marketCapTrillion
+        : curated?.marketCapTrillion ?? entry.fallback.marketCapTrillion;
+    const peRatio = isLive ? q.peRatio : curated?.peRatio ?? entry.fallback.peRatio;
+    const pbvRatio = isLive ? q.pbvRatio : curated?.pbvRatio ?? entry.fallback.pbvRatio;
+    const eps = isLive ? q.eps : undefined;
+    const bvps = isLive ? q.bvps : undefined;
+    const dividendYield =
+      isLive && q.dividendYield !== undefined
+        ? q.dividendYield
+        : curated?.dividendYield ?? entry.fallback.dividendYield;
+
+    // ROE & DER: prioritaskan hasil live Yahoo quote/profileSummaryCache, fallback ke acuan semesta bila belum hangat
+    const cachedMeta = profileSummaryCache.get(entry.ticker)?.data;
+    const roe =
+      (isLive ? q.roe ?? cachedMeta?.roe : undefined) ?? curated?.roe ?? entry.fallback.roe;
+    const der =
+      (isLive ? q.der ?? cachedMeta?.der : undefined) ?? curated?.der ?? entry.fallback.der;
+
+    return buildScreenerRow({
+      ticker: entry.ticker,
+      name: isLive && q.name ? q.name : entry.name,
+      sector: entry.sector,
+      inIdx30: entry.inIdx30,
+      price,
+      changePercent,
+      marketCapTrillion,
+      peRatio,
+      pbvRatio,
+      eps,
+      bvps,
+      roe,
+      der,
+      dividendYield,
+      historicalPeMean: curated?.historicalPeMean,
+      isLive,
+    });
+  });
+
+  const isFallback = liveCount === 0;
+  if (!isFallback) {
+    screenerCache.set(universe, { rows, isFallback: false, cachedAt: now });
+  }
+  return { rows, isFallback };
 }
