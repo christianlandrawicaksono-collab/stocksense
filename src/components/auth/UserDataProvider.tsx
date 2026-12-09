@@ -43,8 +43,12 @@ import {
 import {
   addNewsNodeToBoard,
   addStockNodeToBoard,
+  addVideoNodeToBoard,
   createStarterInvestigationBoard,
+  createThesisBoardFromStock,
+  createThesisBoardFromStory,
   getCanvasServerSnapshot,
+  MAX_CANVAS_BOARDS,
   parseCanvasWorkspaceJson,
   pinNewsToActiveCanvasBoard,
   pinStockToActiveCanvasBoard,
@@ -54,6 +58,8 @@ import {
   type CanvasTheme,
   type CanvasWorkspaceState,
 } from "@/lib/research-canvas";
+import type { MarketQuote } from "@/lib/market-data";
+import type { NewsVideoItem } from "@/lib/news-video";
 import {
   addTickerToWatchlist,
   getWatchlistNotesServerSnapshot,
@@ -69,7 +75,7 @@ import {
   writeCustomWatchlistStorage,
   type WatchlistEntryMeta,
 } from "@/lib/watchlist";
-import type { LiveMarketNewsItem } from "@/types/market";
+import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 
 export type CloudSyncStatus = "guest" | "loading" | "synced" | "saving" | "error";
 
@@ -142,6 +148,17 @@ interface UserCloudDataContextValue {
     name?: string;
     sector?: string;
   }) => { boardTitle: string; alreadyPinned: boolean };
+  pinVideoToCanvas: (video: NewsVideoItem) => { boardTitle: string; alreadyPinned: boolean };
+  buildThesisBoardFromNews: (
+    story: LiveMarketNewsItem,
+    quotes?: Record<string, MarketQuote>,
+    macroTickers?: readonly MarketTickerItem[]
+  ) => { created: boolean; boardTitle: string; isFull?: boolean };
+  buildThesisBoardFromStock: (
+    stock: { ticker: string; name: string; sector: string },
+    liveNewsItems?: readonly LiveMarketNewsItem[],
+    macroTickers?: readonly MarketTickerItem[]
+  ) => { created: boolean; boardTitle: string; isFull?: boolean };
   // Sync & Auth actions
   syncGuestDataToCloud: () => Promise<{ ok: boolean; message: string }>;
   dismissGuestSyncBanner: () => void;
@@ -848,6 +865,85 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     [userId, activeCloud.canvas, saveCanvasWorkspace]
   );
 
+  const resolveActiveWorkspaceForMutation = useCallback((): CanvasWorkspaceState => {
+    const existing = userId
+      ? activeCloud.canvas
+      : parseCanvasWorkspaceJson(readCanvasStorageSnapshot());
+    if (existing && existing.boards.length > 0) return existing;
+    const starter = createStarterInvestigationBoard();
+    return { version: 1, activeBoardId: starter.id, boards: [starter] };
+  }, [userId, activeCloud.canvas]);
+
+  const pinVideoToCanvas = useCallback(
+    (video: NewsVideoItem): { boardTitle: string; alreadyPinned: boolean } => {
+      const baseWs = resolveActiveWorkspaceForMutation();
+      const active =
+        baseWs.boards.find((b) => b.id === baseWs.activeBoardId) ?? baseWs.boards[0];
+      const alreadyPinned = active.nodes.some(
+        (n) => n.type === "video" && n.videoId === video.id
+      );
+      if (alreadyPinned) {
+        return { boardTitle: active.title, alreadyPinned: true };
+      }
+      const updatedBoard = addVideoNodeToBoard(active, video);
+      const nextWs: CanvasWorkspaceState = {
+        ...baseWs,
+        boards: baseWs.boards.map((b) => (b.id === active.id ? updatedBoard : b)),
+      };
+      saveCanvasWorkspace(nextWs, { immediate: true });
+      return { boardTitle: active.title, alreadyPinned: false };
+    },
+    [resolveActiveWorkspaceForMutation, saveCanvasWorkspace]
+  );
+
+  const buildThesisBoardFromNews = useCallback(
+    (
+      story: LiveMarketNewsItem,
+      quotes: Record<string, MarketQuote> = {},
+      macroTickers: readonly MarketTickerItem[] = []
+    ): { created: boolean; boardTitle: string; isFull?: boolean } => {
+      const baseWs = resolveActiveWorkspaceForMutation();
+      if (baseWs.boards.length >= MAX_CANVAS_BOARDS) {
+        return { created: false, boardTitle: "", isFull: true };
+      }
+      const active =
+        baseWs.boards.find((b) => b.id === baseWs.activeBoardId) ?? baseWs.boards[0];
+      const newBoard = createThesisBoardFromStory(story, quotes, macroTickers, active.theme);
+      const nextWs: CanvasWorkspaceState = {
+        ...baseWs,
+        activeBoardId: newBoard.id,
+        boards: [...baseWs.boards, newBoard],
+      };
+      saveCanvasWorkspace(nextWs, { immediate: true });
+      return { created: true, boardTitle: newBoard.title };
+    },
+    [resolveActiveWorkspaceForMutation, saveCanvasWorkspace]
+  );
+
+  const buildThesisBoardFromStock = useCallback(
+    (
+      stock: { ticker: string; name: string; sector: string },
+      liveNewsItems: readonly LiveMarketNewsItem[] = [],
+      macroTickers: readonly MarketTickerItem[] = []
+    ): { created: boolean; boardTitle: string; isFull?: boolean } => {
+      const baseWs = resolveActiveWorkspaceForMutation();
+      if (baseWs.boards.length >= MAX_CANVAS_BOARDS) {
+        return { created: false, boardTitle: "", isFull: true };
+      }
+      const active =
+        baseWs.boards.find((b) => b.id === baseWs.activeBoardId) ?? baseWs.boards[0];
+      const newBoard = createThesisBoardFromStock(stock, liveNewsItems, macroTickers, active.theme);
+      const nextWs: CanvasWorkspaceState = {
+        ...baseWs,
+        activeBoardId: newBoard.id,
+        boards: [...baseWs.boards, newBoard],
+      };
+      saveCanvasWorkspace(nextWs, { immediate: true });
+      return { created: true, boardTitle: newBoard.title };
+    },
+    [resolveActiveWorkspaceForMutation, saveCanvasWorkspace]
+  );
+
   // --- News Bookmark Mutations ---
   const toggleBookmark = useCallback(
     (story: LiveMarketNewsItem) => {
@@ -1027,6 +1123,9 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       saveCanvasWorkspace,
       pinNewsToCanvas,
       pinStockToCanvas,
+      pinVideoToCanvas,
+      buildThesisBoardFromNews,
+      buildThesisBoardFromStock,
       syncGuestDataToCloud,
       dismissGuestSyncBanner,
       refreshCloudData,
@@ -1059,6 +1158,9 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       saveCanvasWorkspace,
       pinNewsToCanvas,
       pinStockToCanvas,
+      pinVideoToCanvas,
+      buildThesisBoardFromNews,
+      buildThesisBoardFromStock,
       syncGuestDataToCloud,
       dismissGuestSyncBanner,
       refreshCloudData,

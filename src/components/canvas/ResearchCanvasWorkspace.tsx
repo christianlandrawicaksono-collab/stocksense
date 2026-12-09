@@ -7,21 +7,30 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Activity, Newspaper, Search, StickyNote, TrendingUp, Video, X } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
+import { NewsReaderDrawer } from "@/components/news/NewsReaderDrawer";
+import { downloadCanvasPng, downloadCanvasSvg } from "@/lib/canvas-export";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
-import type { LiveMarketNewsItem } from "@/types/market";
+import type { NewsVideoDeskResponse, NewsVideoItem } from "@/lib/news-video";
+import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import {
+  addMacroNodeToBoard,
   addNewsNodeToBoard,
   addStockNodeToBoard,
+  addVideoNodeToBoard,
   bringNodeToFrontNormalized,
   clampCanvasZoom,
+  computeAlignmentSnap,
   computeCatenaryPath,
   computeFitViewport,
+  computeFocusNodeViewport,
   createEmptyBoard,
   createStarterInvestigationBoard,
   findNextPlacement,
   generateCanvasId,
+  getEstimatedNodeHeight,
   getNodePinAnchor,
   getNodesInsideZone,
   MAX_CANVAS_BOARDS,
@@ -29,15 +38,18 @@ import {
   MAX_CANVAS_NODES_PER_BOARD,
   parseCanvasWorkspaceJson,
   screenToCanvas,
+  searchBoardNodes,
   zoomViewportAroundPoint,
+  type CanvasAlignmentGuide,
   type CanvasBoard,
   type CanvasEdge,
+  type CanvasNewsNode,
   type CanvasNode,
   type CanvasViewport,
   type CanvasWorkspaceState,
 } from "@/lib/research-canvas";
 import { CanvasNodeCard } from "./CanvasNodeCard";
-import { CanvasInsertDrawer } from "./CanvasInsertDrawer";
+import { CanvasInsertDrawer, type CanvasInsertTab } from "./CanvasInsertDrawer";
 import { CanvasLeftRail } from "./CanvasLeftRail";
 import { CanvasEdgeLayer } from "./CanvasEdgeLayer";
 import { CanvasEdgeInspector } from "./CanvasEdgeInspector";
@@ -54,6 +66,7 @@ interface ResearchCanvasWorkspaceProps {
   provider: MarketProvider;
   quotes: Record<string, MarketQuote>;
   liveNewsItems: LiveMarketNewsItem[];
+  macroTickers?: readonly MarketTickerItem[];
   onOpenTickerInTerminal?: (ticker: string) => void;
 }
 
@@ -106,14 +119,23 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   provider,
   quotes,
   liveNewsItems,
+  macroTickers = [],
   onOpenTickerInTerminal,
 }) => {
   const {
     isAuthenticated,
     syncStatus,
+    customWatchlist,
+    bookmarkedItems,
+    toggleBookmark,
     canvasWorkspace: storedWorkspace,
     saveCanvasWorkspace,
   } = useUserCloudData();
+
+  const bookmarkedIds = useMemo(
+    () => new Set(bookmarkedItems.map((b) => b.id)),
+    [bookmarkedItems]
+  );
 
   // Starter fallback saat belum ada data di localStorage/cloud (murni derived, tanpa setState di useEffect)
   const fallbackStarterWorkspace = useMemo<CanvasWorkspaceState>(() => {
@@ -184,8 +206,29 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const [boardTitleDraft, setBoardTitleDraft] = useState("");
   const [insertDrawer, setInsertDrawer] = useState<{
     open: boolean;
-    tab: "stock" | "news";
+    tab: CanvasInsertTab;
   }>({ open: false, tab: "stock" });
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [boardSearchQuery, setBoardSearchQuery] = useState("");
+  const [alignmentGuides, setAlignmentGuides] = useState<CanvasAlignmentGuide[]>([]);
+  const [readerNewsStory, setReaderNewsStory] = useState<LiveMarketNewsItem | null>(null);
+  const [videoDeskItems, setVideoDeskItems] = useState<NewsVideoItem[]>([]);
+
+  // Lazy load video desk list sekali untuk Insert Drawer tab Video
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/news/videos", { signal: controller.signal, cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<NewsVideoDeskResponse>) : null))
+      .then((data) => {
+        if (!controller.signal.aborted && data && Array.isArray(data.videos)) {
+          setVideoDeskItems(data.videos);
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback: tab Video tetap aman kosong
+      });
+    return () => controller.abort();
+  }, []);
   const [undoStack, setUndoStack] = useState<CanvasWorkspaceState[]>([]);
   const undoStackRef = useRef<CanvasWorkspaceState[]>([]);
   useEffect(() => {
@@ -599,16 +642,36 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
             rx: clampTilt(-stepDy * 0.45),
             ry: clampTilt(stepDx * 0.45),
           });
-          const nextX = Math.round(interaction.startX + totalDx);
-          const nextY = Math.round(interaction.startY + totalDy);
+          let nextX = Math.round(interaction.startX + totalDx);
+          let nextY = Math.round(interaction.startY + totalDy);
+          const draggedNode = activeBoardRef.current.nodes.find((n) => n.id === interaction.nodeId);
+
+          // Magnetic Alignment Guides (non-zone cards, tahan Alt untuk drag bebas tanpa snap)
+          if (draggedNode && draggedNode.type !== "zone" && !e.altKey) {
+            const snap = computeAlignmentSnap(
+              draggedNode,
+              nextX,
+              nextY,
+              activeBoardRef.current.nodes,
+              8
+            );
+            nextX = snap.x;
+            nextY = snap.y;
+            setAlignmentGuides(snap.guides);
+          } else {
+            setAlignmentGuides([]);
+          }
+
+          const appliedDx = nextX - interaction.startX;
+          const appliedDy = nextY - interaction.startY;
           const childOffsets =
             interaction.attachedChildren.length > 0
               ? new Map(
                   interaction.attachedChildren.map((child) => [
                     child.id,
                     {
-                      x: Math.round(child.startX + totalDx),
-                      y: Math.round(child.startY + totalDy),
+                      x: Math.round(child.startX + appliedDx),
+                      y: Math.round(child.startY + appliedDy),
                     },
                   ])
                 )
@@ -701,6 +764,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         setDraggingNodeId(null);
         setDraggingZoneChildCount(0);
         setDragTilt({ rx: 0, ry: 0 });
+        setAlignmentGuides([]);
         if (interaction.moved) {
           const nextStack = [...undoStackRef.current.slice(-24), interaction.beforeSnapshot];
           undoStackRef.current = nextStack;
@@ -769,6 +833,13 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         activeTag === "TEXTAREA" ||
         (document.activeElement as HTMLElement | null)?.isContentEditable;
 
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") || (e.key === "/" && !isTyping)) {
+        e.preventDefault();
+        setIsSearchOpen(true);
+        setIsBoardMenuOpen(false);
+        return;
+      }
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !isTyping) {
         e.preventDefault();
         if (e.shiftKey) {
@@ -791,6 +862,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         setSelectedEdgeId(null);
         setSelectedNodeId(null);
         setIsBoardMenuOpen(false);
+        setIsSearchOpen(false);
+        setReaderNewsStory(null);
         return;
       }
 
@@ -1156,6 +1229,119 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     [flashToast, mutateActiveBoard]
   );
 
+  const handleAddMacroFromDrawer = useCallback(
+    (macro: { symbol: string; name?: string; note?: string }) => {
+      let added = false;
+      mutateActiveBoard(
+        (board) => {
+          const nextBoard = addMacroNodeToBoard(board, macro);
+          added = nextBoard.nodes.length > board.nodes.length;
+          if (added) {
+            const newest = nextBoard.nodes[nextBoard.nodes.length - 1];
+            if (newest) setSelectedNodeId(newest.id);
+          }
+          return nextBoard;
+        },
+        { recordUndo: true }
+      );
+      flashToast(
+        added
+          ? `Kartu Makro ${macro.symbol} ditambahkan ke Canvas`
+          : `Makro ${macro.symbol} sudah ada di papan`
+      );
+    },
+    [flashToast, mutateActiveBoard]
+  );
+
+  const handleAddVideoFromDrawer = useCallback(
+    (video: NewsVideoItem) => {
+      let added = false;
+      mutateActiveBoard(
+        (board) => {
+          const nextBoard = addVideoNodeToBoard(board, video);
+          added = nextBoard.nodes.length > board.nodes.length;
+          if (added) {
+            const newest = nextBoard.nodes[nextBoard.nodes.length - 1];
+            if (newest) setSelectedNodeId(newest.id);
+          }
+          return nextBoard;
+        },
+        { recordUndo: true }
+      );
+      flashToast(
+        added ? "Kliping video disematkan ke Canvas" : "Video ini sudah ada di papan"
+      );
+    },
+    [flashToast, mutateActiveBoard]
+  );
+
+  const handleFocusNodeFromSearch = useCallback(
+    (node: CanvasNode) => {
+      setSelectedNodeId(node.id);
+      setSelectedEdgeId(null);
+      setIsSearchOpen(false);
+      setBoardSearchQuery("");
+      mutateActiveBoard((board) => ({
+        ...board,
+        nodes: bringNodeToFrontNormalized(board.nodes, node.id),
+        viewport: computeFocusNodeViewport(
+          node,
+          stageSize.width,
+          stageSize.height,
+          board.viewport.zoom
+        ),
+      }));
+    },
+    [mutateActiveBoard, stageSize.height, stageSize.width]
+  );
+
+  const handleOpenNewsReaderFromCard = useCallback(
+    (node: CanvasNewsNode) => {
+      const liveMatch = liveNewsItems.find((item) => item.id === node.articleId);
+      if (liveMatch) {
+        setReaderNewsStory(liveMatch);
+        return;
+      }
+      setReaderNewsStory({
+        id: node.articleId,
+        title: node.title,
+        summary: node.summary,
+        link: node.link,
+        publisher: node.publisher,
+        publishedAt: new Date().toISOString(),
+        publishedWib: node.publishedWib,
+        category: "CORPORATE",
+        sentiment: node.sentiment,
+        tickers: [...node.tickers],
+        imageUrl: node.imageUrl,
+      });
+    },
+    [liveNewsItems]
+  );
+
+  const handleExportSvg = useCallback(() => {
+    try {
+      downloadCanvasSvg(activeBoardRef.current, quotes, macroTickers);
+      flashToast("File vektor .svg papan berhasil diekspor");
+    } catch {
+      flashToast("Gagal mengekspor SVG papan");
+    }
+  }, [flashToast, macroTickers, quotes]);
+
+  const handleExportPng = useCallback(() => {
+    void downloadCanvasPng(activeBoardRef.current, quotes, macroTickers, 2)
+      .then((ok) => {
+        flashToast(
+          ok
+            ? "Gambar papan resolusi tinggi (.png) berhasil diekspor"
+            : "Gagal mengekspor PNG papan"
+        );
+      })
+      .catch(() => {
+        flashToast("Gagal mengekspor PNG papan");
+      });
+  }, [flashToast, macroTickers, quotes]);
+
   // Viewport actions
   const handleStepZoom = useCallback(
     (deltaMultiplier: number) => {
@@ -1397,6 +1583,29 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     return set;
   }, [activeBoard.nodes]);
 
+  const pinnedMacroSymbols = useMemo(() => {
+    const set = new Set<string>();
+    for (const n of activeBoard.nodes) {
+      if (n.type === "macro") set.add(n.symbol.toUpperCase());
+    }
+    return set;
+  }, [activeBoard.nodes]);
+
+  const pinnedVideoIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const n of activeBoard.nodes) {
+      if (n.type === "video") set.add(n.videoId);
+    }
+    return set;
+  }, [activeBoard.nodes]);
+
+  const boardSearchResults = useMemo(
+    () => (isSearchOpen ? searchBoardNodes(activeBoard.nodes, boardSearchQuery) : []),
+    [isSearchOpen, activeBoard.nodes, boardSearchQuery]
+  );
+
+  const watchlistSet = useMemo(() => new Set(customWatchlist), [customWatchlist]);
+
   const selectedEdge = useMemo(() => {
     if (!selectedEdgeId) return null;
     return activeBoard.edges.find((e) => e.id === selectedEdgeId) ?? null;
@@ -1444,7 +1653,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       maxX = -Infinity;
       maxY = -Infinity;
       for (const n of nodes) {
-        const h = n.type === "zone" ? n.height : n.type === "stock" ? 230 : 200;
+        const h = getEstimatedNodeHeight(n);
         minX = Math.min(minX, n.x - 100);
         minY = Math.min(minY, n.y - 100);
         maxX = Math.max(maxX, n.x + n.width + 100);
@@ -1559,6 +1768,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           boardTitleDraft={boardTitleDraft}
           toolMode={toolMode}
           insertDrawer={insertDrawer}
+          isSearchOpen={isSearchOpen}
           canUndo={undoStack.length > 0}
           canRedo={redoStack.length > 0}
           onRailMouseEnter={handleRailMouseEnter}
@@ -1595,11 +1805,17 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
               tab,
             }))
           }
+          onToggleSearch={() => {
+            setIsSearchOpen((prev) => !prev);
+            setBoardSearchQuery("");
+          }}
           onAddNoteNode={handleAddNoteNode}
           onAddZoneNode={handleAddZoneNode}
           onUndo={handleUndo}
           onRedo={handleRedo}
           onToggleTheme={handleToggleTheme}
+          onExportPng={handleExportPng}
+          onExportSvg={handleExportSvg}
           onExportJson={handleExportJson}
           onRequestImportJson={() => fileInputRef.current?.click()}
           onSelectBoard={handleSelectBoard}
@@ -1635,6 +1851,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                 boardTheme={activeBoard.theme}
                 provider={provider}
                 quotes={quotes}
+                macroTickers={macroTickers}
                 isSelected={selectedNodeId === node.id}
                 isDragging={draggingNodeId === node.id}
                 isConnectSource={connectSourceNodeId === node.id}
@@ -1648,9 +1865,46 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                 onUpdateNode={handleUpdateNode}
                 onDeleteNode={handleDeleteNode}
                 onOpenTickerInTerminal={onOpenTickerInTerminal}
+                onOpenNewsReader={handleOpenNewsReaderFromCard}
               />
             ))}
           </div>
+
+          {/* 1B. Magnetic Alignment Guides saat drag kartu */}
+          {alignmentGuides.length > 0 && (
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 left-0 z-30 overflow-visible"
+              width={1}
+              height={1}
+            >
+              {alignmentGuides.map((guide, idx) =>
+                guide.orientation === "vertical" ? (
+                  <line
+                    key={`v-${idx}`}
+                    x1={guide.position}
+                    y1={guide.start}
+                    x2={guide.position}
+                    y2={guide.end}
+                    stroke={isWarm ? "#0D7680" : "#2DD4BF"}
+                    strokeWidth={1.25}
+                    strokeDasharray="4 3"
+                  />
+                ) : (
+                  <line
+                    key={`h-${idx}`}
+                    x1={guide.start}
+                    y1={guide.position}
+                    x2={guide.end}
+                    y2={guide.position}
+                    stroke={isWarm ? "#0D7680" : "#2DD4BF"}
+                    strokeWidth={1.25}
+                    strokeDasharray="4 3"
+                  />
+                )
+              )}
+            </svg>
+          )}
 
           {/* 2. Stacking Layer Tali Catenary & Pill Label (selalu di z-20 di atas seluruh kartu) */}
           <CanvasEdgeLayer
@@ -1777,7 +2031,123 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           />
         )}
 
-        {/* Slide-Over Insert Drawer (+ Chart / + Berita) */}
+        {/* Floating In-Board Search & Jump Palette (Ctrl+F / /) */}
+        <AnimatePresence>
+          {isSearchOpen && (
+            <motion.div
+              key="canvas-inboard-search"
+              data-canvas-scrollable="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+              role="dialog"
+              aria-label="Cari kartu di papan Canvas"
+              className={`absolute top-3 left-1/2 -translate-x-1/2 z-50 w-[min(420px,calc(100vw-88px))] rounded-[8px] border shadow-2xl overflow-hidden ${
+                isWarm
+                  ? "bg-[#FCFBF7] border-[#D8D1C2] text-[#1D1B18]"
+                  : "bg-[#111622] border-[#253349] text-slate-100"
+              }`}
+            >
+              <div
+                className={`px-3 py-2 border-b flex items-center gap-2 ${
+                  isWarm ? "border-[#E6E0D2]" : "border-[#1E2A3C]"
+                }`}
+              >
+                <Search className="w-3.5 h-3.5 opacity-60 shrink-0" aria-hidden="true" />
+                <input
+                  id="canvas-inboard-search-input"
+                  name="canvasInboardSearch"
+                  type="text"
+                  autoFocus
+                  value={boardSearchQuery}
+                  onChange={(e) => setBoardSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && boardSearchResults.length > 0) {
+                      e.preventDefault();
+                      handleFocusNodeFromSearch(boardSearchResults[0]);
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setIsSearchOpen(false);
+                    }
+                  }}
+                  placeholder="Cari kode saham, berita, makro, atau catatan di papan ini..."
+                  className="flex-1 bg-transparent text-xs focus:outline-none placeholder:opacity-50"
+                />
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen(false)}
+                  aria-label="Tutup pencarian papan"
+                  className="p-1 rounded hover:bg-current/10"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="max-h-[260px] overflow-y-auto terminal-scroll divide-y divide-current/10">
+                {boardSearchResults.length === 0 ? (
+                  <div className="px-3 py-5 text-center text-xs opacity-60">
+                    Tidak ada kartu yang cocok di papan ini.
+                  </div>
+                ) : (
+                  boardSearchResults.map((node) => {
+                    const icon =
+                      node.type === "stock" ? (
+                        <TrendingUp className="w-3.5 h-3.5 text-[#1E7B85] shrink-0" />
+                      ) : node.type === "news" ? (
+                        <Newspaper className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      ) : node.type === "macro" ? (
+                        <Activity className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+                      ) : node.type === "video" ? (
+                        <Video className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                      ) : (
+                        <StickyNote className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      );
+                    const primary =
+                      node.type === "stock"
+                        ? `${node.ticker} · ${node.name}`
+                        : node.type === "macro"
+                        ? `${node.symbol} · ${node.name}`
+                        : node.type === "news" || node.type === "video" || node.type === "note"
+                        ? node.title
+                        : "";
+                    const secondary =
+                      node.type === "stock"
+                        ? node.sector
+                        : node.type === "news"
+                        ? `${node.publisher} · ${node.publishedWib}`
+                        : node.type === "macro"
+                        ? "Makro Pulse"
+                        : node.type === "video"
+                        ? node.channelName
+                        : "Catatan Tesis";
+
+                    return (
+                      <button
+                        key={node.id}
+                        type="button"
+                        onClick={() => handleFocusNodeFromSearch(node)}
+                        className={`w-full px-3 py-2 flex items-center gap-2.5 text-left text-xs transition ${
+                          isWarm ? "hover:bg-[#F3EFE4]" : "hover:bg-[#172133]"
+                        }`}
+                      >
+                        {icon}
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium truncate">{primary}</div>
+                          <div className="text-[10px] opacity-60 truncate">{secondary}</div>
+                        </div>
+                        <span className="font-mono text-[9.5px] opacity-50 shrink-0">Fokus ↵</span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Slide-Over Insert Drawer (+ Saham / + Berita / + Makro / + Video) */}
         <CanvasInsertDrawer
           key={`${insertDrawer.open ? "open" : "closed"}-${insertDrawer.tab}`}
           isOpen={insertDrawer.open}
@@ -1785,11 +2155,34 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           boardTheme={activeBoard.theme}
           quotes={quotes}
           liveNewsItems={liveNewsItems}
+          macroTickers={macroTickers}
+          videoItems={videoDeskItems}
           pinnedTickers={pinnedTickers}
           pinnedArticleIds={pinnedArticleIds}
+          pinnedMacroSymbols={pinnedMacroSymbols}
+          pinnedVideoIds={pinnedVideoIds}
           onAddStock={handleAddStockFromDrawer}
           onAddNews={handleAddNewsFromDrawer}
+          onAddMacro={handleAddMacroFromDrawer}
+          onAddVideo={handleAddVideoFromDrawer}
           onClose={() => setInsertDrawer((prev) => ({ ...prev, open: false }))}
+        />
+
+        {/* In-App Editorial News Reader Drawer saat klik "Baca" pada kliping berita (Pure Manual, tanpa tombol AI) */}
+        <NewsReaderDrawer
+          story={readerNewsStory}
+          storyIndex={0}
+          totalStories={1}
+          watchlistSet={watchlistSet}
+          quotes={quotes}
+          onClose={() => setReaderNewsStory(null)}
+          onNavigateStory={() => {}}
+          onSelectStockFromNews={(ticker) => {
+            setReaderNewsStory(null);
+            onOpenTickerInTerminal?.(ticker);
+          }}
+          isBookmarked={readerNewsStory ? bookmarkedIds.has(readerNewsStory.id) : false}
+          onToggleBookmark={toggleBookmark}
         />
       </div>
     </section>

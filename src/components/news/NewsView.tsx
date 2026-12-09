@@ -73,6 +73,7 @@ interface NewsViewProps {
     liveItem?: LiveMarketNewsItem
   ) => void;
   onAskAiLiveNews?: (item: LiveMarketNewsItem) => void;
+  onBuildThesisBoardFromNews?: (item: LiveMarketNewsItem) => void;
   provider?: MarketProvider;
   quotes?: Record<string, MarketQuote>;
   macroTickers?: MarketTickerItem[];
@@ -94,6 +95,7 @@ interface NewsViewProps {
 export const NewsView: React.FC<NewsViewProps> = ({
   onSelectStockFromNews,
   onAskAiLiveNews,
+  onBuildThesisBoardFromNews,
   provider = "illustrative",
   quotes,
   macroTickers = [],
@@ -1141,6 +1143,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
         onNavigateStory={handleNavigatePreview}
         onSelectStockFromNews={onSelectStockFromNews}
         onAskAiLiveNews={onAskAiLiveNews}
+        onBuildThesisBoard={onBuildThesisBoardFromNews}
         isBookmarked={activePreviewStory ? bookmarkedIds.has(activePreviewStory.id) : false}
         onToggleBookmark={handleToggleBookmark}
       />

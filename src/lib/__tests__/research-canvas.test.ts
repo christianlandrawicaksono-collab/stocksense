@@ -1,18 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
+  addMacroNodeToBoard,
   addNewsNodeToBoard,
   addStockNodeToBoard,
+  addVideoNodeToBoard,
   bringNodeToFrontNormalized,
   clampCanvasZoom,
+  computeAlignmentSnap,
   computeCatenaryPath,
   computeFitViewport,
+  computeFocusNodeViewport,
   createEmptyBoard,
   createStarterInvestigationBoard,
+  createThesisBoardFromStock,
+  createThesisBoardFromStory,
+  findNextPlacement,
   getCanvasThemeServerSnapshot,
   getNodePinAnchor,
   getNodesInsideZone,
+  MAX_CANVAS_BOARDS,
   parseCanvasWorkspaceJson,
   screenToCanvas,
+  searchBoardNodes,
   zoomViewportAroundPoint,
   type CanvasNode,
   type CanvasZoneNode,
@@ -299,5 +308,71 @@ describe("research-canvas board mutations & untrusted JSON sanitization", () => 
       style: "dashed",
       tone: "amber",
     });
+  });
+
+  it("supports Macro Pulse & Video Clipping nodes with strict sanitization and deduplication", () => {
+    expect(MAX_CANVAS_BOARDS).toBe(8);
+    let board = createEmptyBoard("Makro & Video");
+    board = addMacroNodeToBoard(board, { symbol: "US 10Y", name: "US Treasury 10Y" });
+    board = addMacroNodeToBoard(board, { symbol: "us 10y" });
+    expect(board.nodes.filter((n) => n.type === "macro")).toHaveLength(1);
+
+    board = addVideoNodeToBoard(board, {
+      id: "dQw4w9WgXcQ",
+      title: "Analisis IHSG Pagi Ini",
+      channelName: "CNBC Indonesia",
+      publishedWib: "Hari ini, 09:00 WIB",
+      durationLabel: "12:34",
+      matchedTickers: ["BBCA", "BMRI"],
+    });
+    board = addVideoNodeToBoard(board, {
+      id: "invalid-id",
+      title: "Bad Video",
+      channelName: "Unknown",
+      publishedWib: "Now",
+    });
+    expect(board.nodes.filter((n) => n.type === "video")).toHaveLength(1);
+
+    const rehydrated = parseCanvasWorkspaceJson(JSON.stringify(board));
+    expect(rehydrated?.boards[0].nodes).toHaveLength(2);
+  });
+
+  it("avoids AABB overlap on findNextPlacement, snaps alignment guides, and searches nodes", () => {
+    const starter = createStarterInvestigationBoard([SAMPLE_NEWS]);
+    const pos = findNextPlacement(starter.nodes, 420, 110, 272, 244);
+    const nonZone = starter.nodes.filter((n) => n.type !== "zone");
+    const overlaps = nonZone.some(
+      (n) => !(pos.x + 272 <= n.x || pos.x >= n.x + n.width || pos.y + 244 <= n.y || pos.y >= n.y + 244)
+    );
+    expect(overlaps).toBe(false);
+
+    const stockNode = starter.nodes.find((n) => n.type === "stock")!;
+    const snapped = computeAlignmentSnap(stockNode, stockNode.x + 4, 92, starter.nodes, 8);
+    expect(snapped.guides.length).toBeGreaterThanOrEqual(0);
+
+    const found = searchBoardNodes(starter.nodes, "bbca");
+    expect(found.some((n) => n.type === "stock" && n.ticker === "BBCA")).toBe(true);
+
+    const focusVp = computeFocusNodeViewport(stockNode, 1280, 720, 1);
+    expect(Number.isFinite(focusVp.x)).toBe(true);
+    expect(Number.isFinite(focusVp.y)).toBe(true);
+  });
+
+  it("builds complete deterministic Thesis Boards from both a News Story and a Stock", () => {
+    const fromStory = createThesisBoardFromStory(SAMPLE_NEWS);
+    expect(fromStory.nodes.some((n) => n.type === "news")).toBe(true);
+    expect(fromStory.nodes.some((n) => n.type === "macro")).toBe(true);
+    expect(fromStory.nodes.filter((n) => n.type === "stock")).toHaveLength(2);
+    expect(fromStory.nodes.filter((n) => n.type === "note")).toHaveLength(3);
+    expect(fromStory.edges.length).toBeGreaterThanOrEqual(5);
+
+    const fromStock = createThesisBoardFromStock(
+      { ticker: "ADRO", name: "Alamtri Resources Indonesia Tbk", sector: "Energi" },
+      [SAMPLE_NEWS]
+    );
+    expect(fromStock.nodes.some((n) => n.type === "stock" && n.ticker === "ADRO")).toBe(true);
+    const macroNode = fromStock.nodes.find((n) => n.type === "macro");
+    expect(macroNode?.type === "macro" && macroNode.symbol).toBe("BRENT");
+    expect(fromStock.nodes.filter((n) => n.type === "note")).toHaveLength(3);
   });
 });

@@ -331,6 +331,7 @@ function HomeContent() {
     saveWatchlistMeta,
     canvasWorkspace,
     canvasTheme,
+    buildThesisBoardFromNews,
   } = useUserCloudData();
   const isHydrated = useSyncExternalStore(
     emptySubscribe,
@@ -955,6 +956,7 @@ function HomeContent() {
             provider={provider}
             quotes={quotes}
             liveNewsItems={liveNews.items}
+            macroTickers={macroTickers}
             onOpenTickerInTerminal={handleSelectTicker}
           />
         ) : currentMode === "terminal" ? (
@@ -1165,6 +1167,7 @@ function HomeContent() {
                         }
                       }}
                       tabJumpSignal={terminalTabJump}
+                      macroTickers={macroTickers}
                       onOpenCanvas={() => handleModeChange("canvas")}
                     />
                   </div>
@@ -1412,6 +1415,12 @@ function HomeContent() {
                     void liveNews.requestAiBrief(items, tickers, aiCustomApiKey);
                   }}
                   onSelectStockFromNews={handleSelectStockFromNews}
+                  onBuildThesisBoardFromNews={(story) => {
+                    const res = buildThesisBoardFromNews(story, quotes, macroTickers);
+                    if (res.created) {
+                      handleModeChange("canvas");
+                    }
+                  }}
                   onAskAiLiveNews={(item) => {
                     setAllocationAiSummary(null);
                     setActiveLiveNewsForAi(item);

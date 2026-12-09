@@ -93,7 +93,7 @@ import {
   StockProfileData,
 } from "@/lib/market-data";
 import { MarketStatus } from "@/lib/market-hours";
-import type { LiveMarketNewsItem } from "@/types/market";
+import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 
 export interface CustomStockAiMetrics {
   ticker: string;
@@ -132,6 +132,7 @@ interface TerminalMainPaneProps {
   syncedTradeSetup?: TimeMachineTradeSetup | null;
   onApplySetupToRiskDesk?: (setup: TimeMachineTradeSetup) => void;
   tabJumpSignal?: { tab: TerminalTab; seq: number } | null;
+  macroTickers?: readonly MarketTickerItem[];
   onOpenCanvas?: () => void;
 }
 
@@ -173,6 +174,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   syncedTradeSetup = null,
   onApplySetupToRiskDesk,
   tabJumpSignal = null,
+  macroTickers = [],
   onOpenCanvas,
 }) => {
   const [riskFreeRatePct, setRiskFreeRatePct] = useState<number>(INDONESIA_RISK_FREE_RATE_PCT);
@@ -879,7 +881,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
     }
   };
 
-  const { canvasWorkspace, pinStockToCanvas } = useUserCloudData();
+  const { canvasWorkspace, pinStockToCanvas, buildThesisBoardFromStock } = useUserCloudData();
 
   const isPinnedInCanvas = useMemo(() => {
     if (!canvasWorkspace || canvasWorkspace.boards.length === 0) return false;
@@ -890,6 +892,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   }, [canvasWorkspace, stock.ticker]);
 
   const [pinnedCanvasTicker, setPinnedCanvasTicker] = useState<string | null>(null);
+  const [thesisBoardFullNotice, setThesisBoardFullNotice] = useState<boolean>(false);
   const showPinnedCanvasState = isPinnedInCanvas || pinnedCanvasTicker === stock.ticker;
 
   const handlePinStockToCanvas = useCallback(() => {
@@ -904,6 +907,34 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
       setPinnedCanvasTicker((cur) => (cur === targetTicker ? null : cur));
     }, 2000);
   }, [pinStockToCanvas, stock.name, stock.sector, stock.ticker]);
+
+  const handleBuildThesisBoardForStock = useCallback(() => {
+    const res = buildThesisBoardFromStock(
+      {
+        ticker: stock.ticker,
+        name: stock.name,
+        sector: stock.sector,
+      },
+      liveNewsItems,
+      macroTickers
+    );
+    if (!res.created && res.isFull) {
+      setThesisBoardFullNotice(true);
+      setTimeout(() => setThesisBoardFullNotice(false), 3000);
+      return;
+    }
+    if (res.created) {
+      onOpenCanvas?.();
+    }
+  }, [
+    buildThesisBoardFromStock,
+    liveNewsItems,
+    macroTickers,
+    onOpenCanvas,
+    stock.name,
+    stock.sector,
+    stock.ticker,
+  ]);
 
   // Handle Money Inputs with Thousand Separator
   const handleDcaChange = (valStr: string) => {
@@ -1231,6 +1262,8 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             onCopyResearch={() => void handleCopyResearch()}
             showPinnedCanvasState={showPinnedCanvasState}
             onPinStockToCanvas={handlePinStockToCanvas}
+            onBuildThesisBoard={handleBuildThesisBoardForStock}
+            thesisBoardFullNotice={thesisBoardFullNotice}
             isMarketStatsOpen={isMarketStatsOpen}
             onToggleMarketStats={() => setIsMarketStatsOpen((prev) => !prev)}
             isQuickRailOpen={isQuickRailOpen}

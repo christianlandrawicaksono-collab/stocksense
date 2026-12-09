@@ -2,14 +2,19 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   ArrowUpRight,
+  BookOpen,
   ExternalLink,
   Link2,
   Newspaper,
+  Play,
   StickyNote,
   Trash2,
   TrendingDown,
   TrendingUp,
+  Video,
+  X,
 } from "lucide-react";
 import { STOCKS_DATA } from "@/data/stocksData";
 import { formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
@@ -20,7 +25,9 @@ import {
   type MarketProvider,
   type MarketQuote,
 } from "@/lib/market-data";
+import type { MarketTickerItem } from "@/types/market";
 import type {
+  CanvasNewsNode,
   CanvasNode,
   CanvasNoteTone,
   CanvasStockRange,
@@ -33,6 +40,7 @@ interface CanvasNodeCardProps {
   boardTheme: CanvasTheme;
   provider: MarketProvider;
   quotes: Record<string, MarketQuote>;
+  macroTickers?: readonly MarketTickerItem[];
   isSelected: boolean;
   isDragging: boolean;
   isConnectSource: boolean;
@@ -46,6 +54,7 @@ interface CanvasNodeCardProps {
   onUpdateNode: (nodeId: string, patch: Partial<CanvasNode>) => void;
   onDeleteNode: (nodeId: string) => void;
   onOpenTickerInTerminal?: (ticker: string) => void;
+  onOpenNewsReader?: (node: CanvasNewsNode) => void;
 }
 
 // Cache ringan histori mini-chart per ticker+range agar drag & re-render tetap 60 FPS
@@ -326,6 +335,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
   boardTheme,
   provider,
   quotes,
+  macroTickers = [],
   isSelected,
   isDragging,
   isConnectSource,
@@ -339,8 +349,11 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
   onUpdateNode,
   onDeleteNode,
   onOpenTickerInTerminal,
+  onOpenNewsReader,
 }) => {
   const isWarm = boardTheme === "warm";
+  const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
+  const [isVideoPlaying, setIsVideoPlaying] = useState<boolean>(false);
 
   // 1. ZONE FRAME NODE (Latar pengelompokan anti-spaghetti ala Heptabase)
   if (node.type === "zone") {
@@ -483,7 +496,13 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
       <button
         type="button"
         data-pin-node-id={node.id}
-        aria-label={`Pin penghubung tali untuk ${node.type === "stock" ? node.ticker : node.title}`}
+        aria-label={`Pin penghubung tali untuk ${
+          node.type === "stock"
+            ? node.ticker
+            : node.type === "macro"
+            ? node.symbol
+            : node.title
+        }`}
         title="Tarik dari pin ini ke kartu lain untuk menyambungkan benang merah"
         onPointerDown={(e) => onPinPointerDown(node.id, e)}
         onClick={(e) => onPinClick(node.id, e)}
@@ -557,6 +576,25 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
             </span>
           </div>
 
+          {/* Thumbnail Editorial Opsional (sembunyi rapi jika kosong / gagal muat) */}
+          {node.imageUrl && failedThumbUrl !== node.imageUrl && (
+            <div
+              className={`relative w-full h-[108px] rounded-[3px] overflow-hidden border ${
+                isWarm ? "border-[#E3DFD5] bg-[#EFECE4]" : "border-[#1C2536] bg-[#080B11]"
+              }`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={node.imageUrl}
+                alt={node.title}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={() => setFailedThumbUrl(node.imageUrl ?? null)}
+                className="w-full h-full object-cover pointer-events-none select-none"
+              />
+            </div>
+          )}
+
           <h4 className="font-serif font-bold text-[14px] leading-snug line-clamp-3">
             {node.title}
           </h4>
@@ -615,21 +653,39 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
               ))}
             </div>
 
-            {node.link && (
-              <a
-                href={node.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`inline-flex items-center gap-0.5 font-mono transition ${
-                  isWarm
-                    ? "text-[#1E7B85] hover:underline"
-                    : "text-slate-400 hover:text-[#2DD4BF]"
-                }`}
-              >
-                <span>Baca</span>
-                <ExternalLink className="w-2.5 h-2.5" />
-              </a>
-            )}
+            <div className="flex items-center gap-1.5">
+              {onOpenNewsReader && (
+                <button
+                  type="button"
+                  onClick={() => onOpenNewsReader(node)}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] font-mono font-semibold transition ${
+                    isWarm
+                      ? "bg-[#1E7B85]/12 text-[#0D7680] hover:bg-[#1E7B85] hover:text-white"
+                      : "bg-[#1E7B85]/20 text-[#2DD4BF] hover:bg-[#1E7B85] hover:text-white"
+                  }`}
+                >
+                  <BookOpen className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Baca</span>
+                </button>
+              )}
+              {node.link && (
+                <a
+                  href={node.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Buka tautan artikel asli di tab baru"
+                  aria-label="Buka artikel asli di tab baru"
+                  className={`inline-flex items-center gap-0.5 font-mono transition ${
+                    isWarm
+                      ? "text-[#676E7E] hover:text-[#1E7B85]"
+                      : "text-slate-400 hover:text-[#2DD4BF]"
+                  }`}
+                >
+                  {!onOpenNewsReader && <span>Baca</span>}
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -812,6 +868,201 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
               ))}
             </div>
             <span className="font-mono text-[9.5px] opacity-55">Tesis</span>
+          </div>
+        </div>
+      )}
+
+      {/* KONTEN 4: KARTU MAKRO PULSE LIVE */}
+      {node.type === "macro" && (() => {
+        const liveMacro = macroTickers.find(
+          (m) => m.symbol.trim().toUpperCase() === node.symbol.trim().toUpperCase()
+        );
+        const changePct = liveMacro?.change ?? 0;
+        const isUp = changePct >= 0;
+
+        return (
+          <div className="p-3 pt-4 space-y-2">
+            <div className="flex items-start justify-between gap-2 pr-10">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1 text-[9.5px] font-mono font-bold uppercase tracking-wider text-[#1E7B85] dark:text-[#2DD4BF]">
+                  <Activity
+                    className={`w-3 h-3 shrink-0 ${isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"}`}
+                    aria-hidden="true"
+                  />
+                  <span className={isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"}>
+                    Makro Pulse
+                  </span>
+                </div>
+                <div className="font-mono font-bold text-sm tracking-tight mt-0.5">
+                  {node.symbol}
+                </div>
+                <p
+                  className={`text-[10px] truncate ${
+                    isWarm ? "text-[#5A6068]" : "text-slate-400"
+                  }`}
+                >
+                  {liveMacro?.name || node.name}
+                </p>
+              </div>
+
+              <div className="text-right font-mono tnum shrink-0 pt-1">
+                <div className="text-xs font-bold">
+                  {liveMacro?.value ?? "—"}
+                </div>
+                {liveMacro && (
+                  <div
+                    className={`inline-flex items-center gap-0.5 text-[10px] font-semibold ${
+                      isUp
+                        ? isWarm
+                          ? "text-[#0D6343]"
+                          : "text-[#22C55E]"
+                        : isWarm
+                        ? "text-[#990F3D]"
+                        : "text-[#EF4444]"
+                    }`}
+                  >
+                    {isUp ? (
+                      <TrendingUp className="w-2.5 h-2.5" />
+                    ) : (
+                      <TrendingDown className="w-2.5 h-2.5" />
+                    )}
+                    <span>{formatPersen(changePct, 2, true)}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <textarea
+              id={`macro-note-${node.id}`}
+              name={`macro-note-${node.id}`}
+              aria-label={`Catatan transmisi makro ${node.symbol}`}
+              rows={2}
+              value={node.note}
+              onPointerDown={(e) => e.stopPropagation()}
+              onChange={(e) => onUpdateNode(node.id, { note: e.target.value })}
+              placeholder="Catat jalur transmisi makro ke saham BEI..."
+              style={{ colorScheme: isWarm ? "light" : "dark" }}
+              className={`w-full rounded-[3px] border px-2 py-1.5 text-[10.5px] leading-snug resize-none focus:outline-none ${
+                isWarm
+                  ? "bg-[#F6F3EB] border-[#E2DDD0] text-[#3B4048] focus:border-[#0D7680]"
+                  : "bg-[#080B11] border-[#1B2230] text-slate-300 focus:border-[#2DD4BF]/50"
+              }`}
+            />
+          </div>
+        );
+      })()}
+
+      {/* KONTEN 5: KARTU VIDEO KLIPING (FT VIDEO DESK) */}
+      {node.type === "video" && (
+        <div className="p-3 pt-4 space-y-2">
+          <div className="flex items-center justify-between gap-2 pr-10 text-[10px] font-mono">
+            <span
+              className={`inline-flex items-center gap-1 font-semibold truncate ${
+                isWarm ? "text-[#990F3D]" : "text-[#FB7185]"
+              }`}
+            >
+              <Video className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{node.channelName}</span>
+            </span>
+            <span className={isWarm ? "text-[#676E7E] shrink-0" : "text-slate-500 shrink-0"}>
+              {node.publishedWib}
+            </span>
+          </div>
+
+          <div
+            className="relative w-full aspect-video rounded-[3px] overflow-hidden bg-black border border-black/20"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {isVideoPlaying ? (
+              <>
+                <iframe
+                  src={`https://www.youtube-nocookie.com/embed/${node.videoId}?autoplay=1&rel=0`}
+                  title={node.title}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  className="w-full h-full border-0"
+                />
+                <button
+                  type="button"
+                  onClick={() => setIsVideoPlaying(false)}
+                  aria-label="Tutup pemutar video"
+                  className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/75 text-white hover:bg-black transition"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsVideoPlaying(true)}
+                aria-label={`Putar video ${node.title}`}
+                className="group relative w-full h-full block text-left"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={node.thumbnailUrl}
+                  alt={node.title}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-[1.02] transition duration-300"
+                />
+                <span className="absolute inset-0 flex items-center justify-center bg-black/25 group-hover:bg-black/15 transition">
+                  <span className="w-10 h-10 rounded-full bg-[#E11D48] text-white shadow-lg flex items-center justify-center group-hover:scale-110 transition">
+                    <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
+                  </span>
+                </span>
+                {(node.isLive || node.durationLabel) && (
+                  <span
+                    className={`absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold ${
+                      node.isLive ? "bg-[#E11D48] text-white" : "bg-black/80 text-white"
+                    }`}
+                  >
+                    {node.isLive ? "LIVE" : node.durationLabel}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+
+          <h4 className="font-serif font-bold text-[13px] leading-snug line-clamp-2">
+            {node.title}
+          </h4>
+
+          <div
+            className={`pt-1.5 border-t flex flex-wrap items-center justify-between gap-1.5 text-[10px] ${
+              isWarm ? "border-[#E6E3DA]" : "border-[#1A2130]"
+            }`}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center gap-1">
+              {node.matchedTickers.slice(0, 3).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => onOpenTickerInTerminal?.(t)}
+                  className={`px-1.5 py-0.5 rounded-[2px] font-mono font-semibold border transition ${
+                    isWarm
+                      ? "bg-[#F4F3EE] border-[#D5D2C9] text-[#1D1F23] hover:border-[#1E7B85]"
+                      : "bg-[#131924] border-[#253145] text-[#2DD4BF] hover:border-[#2DD4BF]"
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <a
+              href={node.watchUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`inline-flex items-center gap-0.5 font-mono transition ${
+                isWarm
+                  ? "text-[#1E7B85] hover:underline"
+                  : "text-slate-400 hover:text-[#2DD4BF]"
+              }`}
+            >
+              <span>YouTube</span>
+              <ExternalLink className="w-2.5 h-2.5" />
+            </a>
           </div>
         </div>
       )}

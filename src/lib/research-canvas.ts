@@ -4,11 +4,12 @@
  * matematika kurva catenary Bezier (tali merah detektif), transformasi pan/zoom, dan store localStorage.
  */
 
-import type { LiveMarketNewsItem, SentimentType } from "@/types/market";
+import type { LiveMarketNewsItem, MarketTickerItem, SentimentType } from "@/types/market";
 import type { MarketQuote } from "@/lib/market-data";
+import { IDX_UNIVERSE_BY_TICKER } from "@/lib/idx-universe";
 
 export type CanvasTheme = "obsidian" | "warm";
-export type CanvasNodeType = "news" | "stock" | "note" | "zone";
+export type CanvasNodeType = "news" | "stock" | "note" | "zone" | "macro" | "video";
 export type CanvasEdgeTone = "red" | "teal" | "amber";
 export type CanvasEdgeStyle = "solid" | "dashed";
 export type CanvasNoteTone = "slate" | "ivory" | "emerald" | "crimson";
@@ -71,11 +72,40 @@ export interface CanvasZoneNode extends CanvasBaseNode {
   height: number;
 }
 
+export interface CanvasMacroNode extends CanvasBaseNode {
+  type: "macro";
+  symbol: string;
+  name: string;
+  note: string;
+}
+
+export interface CanvasVideoNode extends CanvasBaseNode {
+  type: "video";
+  videoId: string;
+  title: string;
+  channelName: string;
+  publishedWib: string;
+  durationLabel?: string;
+  isLive?: boolean;
+  thumbnailUrl: string;
+  watchUrl: string;
+  matchedTickers: string[];
+}
+
 export type CanvasNode =
   | CanvasNewsNode
   | CanvasStockNode
   | CanvasNoteNode
-  | CanvasZoneNode;
+  | CanvasZoneNode
+  | CanvasMacroNode
+  | CanvasVideoNode;
+
+export interface CanvasAlignmentGuide {
+  orientation: "vertical" | "horizontal";
+  position: number;
+  start: number;
+  end: number;
+}
 
 export interface CanvasEdge {
   id: string;
@@ -105,7 +135,7 @@ export interface CanvasWorkspaceState {
 }
 
 export const CANVAS_STORAGE_KEY = "stocksense_research_canvas_v1";
-export const MAX_CANVAS_BOARDS = 5;
+export const MAX_CANVAS_BOARDS = 8;
 export const MAX_CANVAS_NODES_PER_BOARD = 40;
 export const MAX_CANVAS_EDGES_PER_BOARD = 80;
 export const MIN_CANVAS_ZOOM = 0.4;
@@ -198,6 +228,26 @@ export function zoomViewportAroundPoint(
 /**
  * Menghitung posisi & zoom ideal agar seluruh node di papan terlihat nyaman di layar.
  */
+export function getEstimatedNodeHeight(node: CanvasNode): number {
+  if (typeof node.height === "number" && Number.isFinite(node.height) && node.height > 0) {
+    return node.height;
+  }
+  switch (node.type) {
+    case "stock":
+      return 244;
+    case "news":
+      return node.imageUrl ? 310 : 210;
+    case "video":
+      return 276;
+    case "macro":
+      return 168;
+    case "note":
+      return 190;
+    case "zone":
+      return 360;
+  }
+}
+
 export function computeFitViewport(
   nodes: readonly CanvasNode[],
   containerWidth: number,
@@ -214,7 +264,7 @@ export function computeFitViewport(
   let maxY = -Infinity;
 
   for (const n of nodes) {
-    const h = n.height ?? (n.type === "stock" ? 235 : n.type === "news" ? 210 : 190);
+    const h = getEstimatedNodeHeight(n);
     if (n.x < minX) minX = n.x;
     if (n.y < minY) minY = n.y;
     if (n.x + n.width > maxX) maxX = n.x + n.width;
@@ -234,29 +284,202 @@ export function computeFitViewport(
 }
 
 /**
- * Mencari koordinat penempatan baru agar kartu yang di-pin tidak menumpuk persis di atas kartu lama.
+ * Menghitung viewport untuk menyorot tepat ke satu kartu (digunakan saat Jump dari In-Board Search).
+ */
+export function computeFocusNodeViewport(
+  node: CanvasNode,
+  containerWidth: number,
+  containerHeight: number,
+  currentZoom: number = 1
+): CanvasViewport {
+  const targetZoom = clampCanvasZoom(Math.max(0.88, Math.min(1.15, currentZoom)));
+  const h = getEstimatedNodeHeight(node);
+  const centerX = node.x + node.width / 2;
+  const centerY = node.y + h / 2;
+  return {
+    zoom: Number(targetZoom.toFixed(3)),
+    x: Math.round(containerWidth / 2 - centerX * targetZoom),
+    y: Math.round(containerHeight / 2 - centerY * targetZoom),
+  };
+}
+
+/**
+ * Mencari koordinat penempatan baru bebas tabrakan AABB agar kartu yang di-pin
+ * dari Berita / Terminal / Screener tidak menimpa kartu lama di papan.
  */
 export function findNextPlacement(
   nodes: readonly CanvasNode[],
   baseX: number = 140,
-  baseY: number = 120
+  baseY: number = 120,
+  cardWidth: number = 280,
+  cardHeight: number = 230
 ): CanvasPoint {
   const nonZone = nodes.filter((n) => n.type !== "zone");
   if (nonZone.length === 0) return { x: baseX, y: baseY };
 
-  let candidateX = baseX;
-  let candidateY = baseY;
-  for (let attempt = 0; attempt < 24; attempt += 1) {
-    const collides = nonZone.some(
-      (n) => Math.abs(n.x - candidateX) < 70 && Math.abs(n.y - candidateY) < 70
-    );
-    if (!collides) {
-      return { x: candidateX, y: candidateY };
-    }
-    candidateX += 42;
-    candidateY += 36;
+  const pad = 22;
+  const overlapsAny = (cx: number, cy: number): boolean =>
+    nonZone.some((n) => {
+      const nh = getEstimatedNodeHeight(n);
+      return !(
+        cx + cardWidth + pad <= n.x ||
+        cx >= n.x + n.width + pad ||
+        cy + cardHeight + pad <= n.y ||
+        cy >= n.y + nh + pad
+      );
+    });
+
+  if (!overlapsAny(baseX, baseY)) {
+    return { x: baseX, y: baseY };
   }
-  return { x: baseX + nonZone.length * 28, y: baseY + nonZone.length * 24 };
+
+  // Cari kolom kosong di kanan kartu terkanan, lalu berbaris rapi ke bawah
+  const minX = Math.min(...nonZone.map((n) => n.x));
+  const maxRight = Math.max(...nonZone.map((n) => n.x + n.width));
+  const startRowY = Math.min(baseY, ...nonZone.map((n) => n.y));
+  const colStep = cardWidth + 32;
+  const rowStep = cardHeight + 32;
+
+  // Coba slot rapi di sisi kanan papan terlebih dulu (3 baris)
+  for (let row = 0; row < 4; row += 1) {
+    const cx = Math.round(maxRight + 32);
+    const cy = Math.round(Math.max(72, startRowY + row * rowStep));
+    if (!overlapsAny(cx, cy)) {
+      return { x: cx, y: cy };
+    }
+  }
+
+  // Fallback grid scan mulai dari kiri bawah area existing
+  for (let row = 0; row < 8; row += 1) {
+    for (let col = 0; col < 5; col += 1) {
+      const cx = Math.round(Math.max(60, minX) + col * colStep);
+      const cy = Math.round(Math.max(72, baseY) + row * rowStep);
+      if (!overlapsAny(cx, cy)) {
+        return { x: cx, y: cy };
+      }
+    }
+  }
+
+  return { x: Math.round(maxRight + 32), y: baseY };
+}
+
+/**
+ * Menghitung magnetic snap & garis bantu alignment saat menyeret sebuah kartu terhadap kartu lain.
+ */
+export function computeAlignmentSnap(
+  draggingNode: CanvasNode,
+  proposedX: number,
+  proposedY: number,
+  otherNodes: readonly CanvasNode[],
+  threshold: number = 8
+): { x: number; y: number; guides: CanvasAlignmentGuide[] } {
+  const dragW = draggingNode.width;
+  const dragH = getEstimatedNodeHeight(draggingNode);
+  const peers = otherNodes.filter((n) => n.id !== draggingNode.id && n.type !== "zone");
+  if (peers.length === 0) {
+    return { x: proposedX, y: proposedY, guides: [] };
+  }
+
+  let bestDx: number | null = null;
+  let bestXGuide: CanvasAlignmentGuide | null = null;
+  let bestDy: number | null = null;
+  let bestYGuide: CanvasAlignmentGuide | null = null;
+
+  const dragXs = [proposedX, proposedX + dragW / 2, proposedX + dragW];
+  const dragYs = [proposedY, proposedY + dragH / 2, proposedY + dragH];
+
+  for (const peer of peers) {
+    const peerW = peer.width;
+    const peerH = getEstimatedNodeHeight(peer);
+    const peerXs = [peer.x, peer.x + peerW / 2, peer.x + peerW];
+    const peerYs = [peer.y, peer.y + peerH / 2, peer.y + peerH];
+
+    for (const dxAnchor of dragXs) {
+      for (const pxAnchor of peerXs) {
+        const delta = pxAnchor - dxAnchor;
+        if (Math.abs(delta) <= threshold && (bestDx === null || Math.abs(delta) < Math.abs(bestDx))) {
+          bestDx = delta;
+          bestXGuide = {
+            orientation: "vertical",
+            position: Math.round(pxAnchor),
+            start: Math.round(Math.min(proposedY, peer.y) - 20),
+            end: Math.round(Math.max(proposedY + dragH, peer.y + peerH) + 20),
+          };
+        }
+      }
+    }
+
+    for (const dyAnchor of dragYs) {
+      for (const pyAnchor of peerYs) {
+        const delta = pyAnchor - dyAnchor;
+        if (Math.abs(delta) <= threshold && (bestDy === null || Math.abs(delta) < Math.abs(bestDy))) {
+          bestDy = delta;
+          bestYGuide = {
+            orientation: "horizontal",
+            position: Math.round(pyAnchor),
+            start: Math.round(Math.min(proposedX, peer.x) - 20),
+            end: Math.round(Math.max(proposedX + dragW, peer.x + peerW) + 20),
+          };
+        }
+      }
+    }
+  }
+
+  const guides: CanvasAlignmentGuide[] = [];
+  if (bestXGuide) guides.push(bestXGuide);
+  if (bestYGuide) guides.push(bestYGuide);
+
+  return {
+    x: bestDx !== null ? Math.round(proposedX + bestDx) : proposedX,
+    y: bestDy !== null ? Math.round(proposedY + bestDy) : proposedY,
+    guides,
+  };
+}
+
+/**
+ * Pencarian kartu in-board (Ctrl+F / /) berdasarkan ticker, simbol makro, judul, atau isi catatan.
+ */
+export function searchBoardNodes(nodes: readonly CanvasNode[], rawQuery: string): CanvasNode[] {
+  const q = rawQuery.trim().toLowerCase();
+  const searchable = nodes.filter((n) => n.type !== "zone");
+  if (!q) {
+    return searchable.slice(0, 12);
+  }
+  return searchable
+    .filter((n) => {
+      switch (n.type) {
+        case "stock":
+          return (
+            n.ticker.toLowerCase().includes(q) ||
+            n.name.toLowerCase().includes(q) ||
+            n.sector.toLowerCase().includes(q)
+          );
+        case "news":
+          return (
+            n.title.toLowerCase().includes(q) ||
+            n.publisher.toLowerCase().includes(q) ||
+            n.summary.toLowerCase().includes(q) ||
+            n.tickers.some((t) => t.toLowerCase().includes(q))
+          );
+        case "macro":
+          return (
+            n.symbol.toLowerCase().includes(q) ||
+            n.name.toLowerCase().includes(q) ||
+            n.note.toLowerCase().includes(q)
+          );
+        case "video":
+          return (
+            n.title.toLowerCase().includes(q) ||
+            n.channelName.toLowerCase().includes(q) ||
+            n.matchedTickers.some((t) => t.toLowerCase().includes(q))
+          );
+        case "note":
+          return n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q);
+        default:
+          return false;
+      }
+    })
+    .slice(0, 12);
 }
 
 export function createEmptyBoard(title: string = "Papan Riset Baru", theme: CanvasTheme = "warm"): CanvasBoard {
@@ -513,6 +736,54 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
     };
   }
 
+  if (type === "macro") {
+    const symbol = readCleanStr(r.symbol, 20).trim().toUpperCase();
+    if (!symbol || !/^[A-Z0-9/&.\-\s]{1,20}$/.test(symbol)) return null;
+    return {
+      id,
+      type: "macro",
+      x,
+      y,
+      width: Math.max(220, Math.min(360, readFinite(r.width, 256))),
+      zIndex,
+      symbol,
+      name: readCleanStr(r.name, 100, symbol),
+      note: readCleanStr(r.note, 280, ""),
+    };
+  }
+
+  if (type === "video") {
+    const videoId = readCleanStr(r.videoId, 16).trim();
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+    const matchedTickers = Array.isArray(r.matchedTickers)
+      ? r.matchedTickers
+          .filter((t): t is string => typeof t === "string" && /^[A-Z]{2,5}$/.test(t.trim().toUpperCase()))
+          .map((t) => t.trim().toUpperCase())
+          .slice(0, 6)
+      : [];
+    const safeThumb =
+      sanitizeSafeUrl(r.thumbnailUrl) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+    const safeWatch =
+      sanitizeSafeUrl(r.watchUrl) || `https://www.youtube.com/watch?v=${videoId}`;
+    return {
+      id,
+      type: "video",
+      x,
+      y,
+      width: Math.max(260, Math.min(400, readFinite(r.width, 296))),
+      zIndex,
+      videoId,
+      title: readCleanStr(r.title, 200, "Kliping Video Pasar"),
+      channelName: readCleanStr(r.channelName, 80, "Video Desk"),
+      publishedWib: readCleanStr(r.publishedWib, 48, "Terkini"),
+      durationLabel: readCleanStr(r.durationLabel, 24) || undefined,
+      isLive: Boolean(r.isLive),
+      thumbnailUrl: safeThumb,
+      watchUrl: safeWatch,
+      matchedTickers,
+    };
+  }
+
   return null;
 }
 
@@ -711,7 +982,7 @@ export function addStockNodeToBoard(
     return board;
   }
 
-  const pos = findNextPlacement(board.nodes, 420, 110);
+  const pos = findNextPlacement(board.nodes, 420, 110, 272, 244);
   const maxZ = board.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
   const node: CanvasStockNode = {
     id: generateCanvasId("stock"),
@@ -729,6 +1000,511 @@ export function addStockNodeToBoard(
   return {
     ...board,
     nodes: [...board.nodes, node],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export const MACRO_TRANSMISSION_HINTS: Readonly<Record<string, string>> = {
+  IHSG: "Barometer indeks komposit & selera risiko ekuitas domestik BEI.",
+  "USD/IDR": "Pelemahan Rupiah menekan bank big-caps & konsumer impor, menopang eksportir USD.",
+  "US 10Y": "Yield obligasi AS tinggi menyempitkan spread SUN RI & memicu foreign outflow.",
+  DXY: "Penguatan indeks dolar global cenderung menekan mata uang & saham emerging markets.",
+  VIX: "Lonjakan VIX menandakan fase risk-off global; investor beralih ke aset defensif.",
+  BRENT: "Penguatan Brent mendongkrak margin produsen migas namun menaikkan beban inflasi.",
+  COAL: "Harga batu bara menjadi penentu langsung arus kas & dividen tambang termal.",
+  GOLD: "Penguatan emas menopang margin emiten tambang logam mulia & lindung nilai risk-off.",
+  "S&P 500": "Reli Wall Street umumnya diikuti arus masuk asing (foreign inflow) ke proksi IHSG.",
+  "BI-RATE": "Suku bunga acuan BI menentukan biaya dana perbankan & valuasi sektor properti.",
+};
+
+export function addMacroNodeToBoard(
+  board: CanvasBoard,
+  macro: { symbol: string; name?: string; note?: string }
+): CanvasBoard {
+  const symbol = macro.symbol.trim().toUpperCase();
+  if (!symbol || !/^[A-Z0-9/&.\-\s]{1,20}$/.test(symbol)) return board;
+  const existing = board.nodes.find((n) => n.type === "macro" && n.symbol === symbol);
+  if (existing) return board;
+  if (board.nodes.length >= MAX_CANVAS_NODES_PER_BOARD) return board;
+
+  const pos = findNextPlacement(board.nodes, 140, 120, 256, 168);
+  const maxZ = board.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+  const node: CanvasMacroNode = {
+    id: generateCanvasId("macro"),
+    type: "macro",
+    x: pos.x,
+    y: pos.y,
+    width: 256,
+    zIndex: maxZ + 1,
+    symbol,
+    name: macro.name?.trim() || symbol,
+    note: macro.note?.trim() || MACRO_TRANSMISSION_HINTS[symbol] || "Indikator makro acuan pasar.",
+  };
+
+  return {
+    ...board,
+    nodes: [...board.nodes, node],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function addVideoNodeToBoard(
+  board: CanvasBoard,
+  video: {
+    id: string;
+    title: string;
+    channelName: string;
+    publishedWib: string;
+    durationLabel?: string | null;
+    isLive?: boolean;
+    thumbnailUrl?: string;
+    watchUrl?: string;
+    matchedTickers?: string[];
+  }
+): CanvasBoard {
+  const videoId = video.id.trim();
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return board;
+  const existing = board.nodes.find((n) => n.type === "video" && n.videoId === videoId);
+  if (existing) return board;
+  if (board.nodes.length >= MAX_CANVAS_NODES_PER_BOARD) return board;
+
+  const pos = findNextPlacement(board.nodes, 140, 120, 296, 276);
+  const maxZ = board.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+  const node: CanvasVideoNode = {
+    id: generateCanvasId("video"),
+    type: "video",
+    x: pos.x,
+    y: pos.y,
+    width: 296,
+    zIndex: maxZ + 1,
+    videoId,
+    title: video.title.slice(0, 200),
+    channelName: video.channelName.slice(0, 80),
+    publishedWib: video.publishedWib.slice(0, 48),
+    durationLabel: video.durationLabel || undefined,
+    isLive: Boolean(video.isLive),
+    thumbnailUrl:
+      sanitizeSafeUrl(video.thumbnailUrl) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    watchUrl: sanitizeSafeUrl(video.watchUrl) || `https://www.youtube.com/watch?v=${videoId}`,
+    matchedTickers: (video.matchedTickers ?? [])
+      .map((t) => t.trim().toUpperCase())
+      .filter((t) => /^[A-Z]{2,5}$/.test(t))
+      .slice(0, 6),
+  };
+
+  return {
+    ...board,
+    nodes: [...board.nodes, node],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function resolveDominantMacroForSector(sector: string): { symbol: string; name: string } {
+  const s = sector.toLowerCase();
+  if (s.includes("energi") || s.includes("energy")) {
+    return { symbol: "BRENT", name: "Minyak Mentah Brent (USD/bbl)" };
+  }
+  if (s.includes("tambang") || s.includes("material") || s.includes("bahan baku")) {
+    return { symbol: "GOLD", name: "Emas Dunia COMEX (USD/oz)" };
+  }
+  if (s.includes("keuangan") || s.includes("financial") || s.includes("bank")) {
+    return { symbol: "US 10Y", name: "Imbal Hasil US Treasury 10Y" };
+  }
+  return { symbol: "USD/IDR", name: "Kurs Dolar AS / Rupiah" };
+}
+
+function resolveRelevantMacroForNews(story: LiveMarketNewsItem): { symbol: string; name: string } {
+  const combined = `${story.title} ${story.summary}`.toLowerCase();
+  if (combined.includes("minyak") || combined.includes("brent") || combined.includes("opec")) {
+    return { symbol: "BRENT", name: "Minyak Mentah Brent (USD/bbl)" };
+  }
+  if (combined.includes("emas") || combined.includes("gold")) {
+    return { symbol: "GOLD", name: "Emas Dunia COMEX (USD/oz)" };
+  }
+  if (combined.includes("batu bara") || combined.includes("batubara") || combined.includes("coal")) {
+    return { symbol: "COAL", name: "Batu Bara API2 (USD/t)" };
+  }
+  if (combined.includes("the fed") || combined.includes("treasury") || combined.includes("suku bunga") || combined.includes("bi-rate")) {
+    return { symbol: "US 10Y", name: "Imbal Hasil US Treasury 10Y" };
+  }
+  if (combined.includes("rupiah") || combined.includes("dolar") || combined.includes("kurs")) {
+    return { symbol: "USD/IDR", name: "Kurs Dolar AS / Rupiah" };
+  }
+  return { symbol: "IHSG", name: "Indeks Harga Saham Gabungan" };
+}
+
+/**
+ * 1-Click Build Thesis Board (Deterministik / Pure Manual) dari sebuah Artikel Berita:
+ * Menyusun 1 Zona + 1 Kartu Berita + 1 Kartu Makro + maks 3 Kartu Saham terdampak + 3 Catatan Tesis manual.
+ */
+export function createThesisBoardFromStory(
+  story: LiveMarketNewsItem,
+  quotes: Record<string, MarketQuote> = {},
+  macroTickers: readonly MarketTickerItem[] = [],
+  theme: CanvasTheme = "warm"
+): CanvasBoard {
+  const shortTitle = story.title.trim().slice(0, 46);
+  const title = `Tesis: ${shortTitle}${story.title.length > 46 ? "…" : ""}`;
+
+  const macroChoice = resolveRelevantMacroForNews(story);
+  const liveMacro = macroTickers.find(
+    (m) => m.symbol.toUpperCase() === macroChoice.symbol.toUpperCase()
+  );
+
+  const rawTickers = story.tickers.filter((t) => /^[A-Z]{4}$/.test(t)).slice(0, 3);
+  const affectedTickers = rawTickers.length > 0 ? rawTickers : ["BBCA", "BMRI"];
+
+  const zoneId = generateCanvasId("zone");
+  const newsId = generateCanvasId("news");
+  const macroId = generateCanvasId("macro");
+  const noteCatalystId = generateCanvasId("note");
+  const noteRiskId = generateCanvasId("note");
+  const notePlanId = generateCanvasId("note");
+
+  const nodes: CanvasNode[] = [
+    {
+      id: zoneId,
+      type: "zone",
+      title: `Papan Investigasi · ${story.publisher}`,
+      tone: story.sentiment === "BEARISH" ? "crimson" : "teal",
+      x: 36,
+      y: 36,
+      width: 1120,
+      height: Math.max(660, 120 + affectedTickers.length * 265),
+      zIndex: 0,
+    },
+    {
+      id: macroId,
+      type: "macro",
+      x: 72,
+      y: 96,
+      width: 296,
+      zIndex: 2,
+      symbol: macroChoice.symbol,
+      name: liveMacro?.name ?? macroChoice.name,
+      note:
+        MACRO_TRANSMISSION_HINTS[macroChoice.symbol] ??
+        "Driver makro utama yang dipantau terkait katalis berita ini.",
+    },
+    {
+      id: newsId,
+      type: "news",
+      x: 72,
+      y: 292,
+      width: 296,
+      zIndex: 3,
+      articleId: story.id,
+      title: story.title,
+      publisher: story.publisher,
+      publishedWib: story.publishedWib,
+      summary: story.summary,
+      link: sanitizeSafeUrl(story.link),
+      sentiment: story.sentiment,
+      tickers: [...story.tickers].slice(0, 5),
+      imageUrl: sanitizeSafeUrl(story.imageUrl) || undefined,
+    },
+  ];
+
+  const edges: CanvasEdge[] = [
+    {
+      id: generateCanvasId("edge"),
+      fromNodeId: macroId,
+      toNodeId: newsId,
+      tone: "amber",
+      label: "Konteks Makro",
+      directed: true,
+      style: "dashed",
+    },
+  ];
+
+  const stockIds: string[] = [];
+  affectedTickers.forEach((ticker, idx) => {
+    const stockId = generateCanvasId("stock");
+    stockIds.push(stockId);
+    const q = quotes[ticker];
+    const u = IDX_UNIVERSE_BY_TICKER.get(ticker);
+    nodes.push({
+      id: stockId,
+      type: "stock",
+      x: 424,
+      y: 100 + idx * 268,
+      width: 276,
+      zIndex: 4 + idx,
+      ticker,
+      name: q?.name || u?.name || `${ticker} Tbk`,
+      sector: q?.sector || u?.sector || "Saham BEI",
+      range: "3Bl",
+    });
+
+    edges.push({
+      id: generateCanvasId("edge"),
+      fromNodeId: newsId,
+      toNodeId: stockId,
+      tone: story.sentiment === "BEARISH" ? "red" : "teal",
+      label: idx === 0 ? "Dampak Utama" : "Terdampak",
+      directed: true,
+      style: "solid",
+    });
+  });
+
+  const primaryStockId = stockIds[0];
+
+  nodes.push(
+    {
+      id: noteCatalystId,
+      type: "note",
+      x: 756,
+      y: 100,
+      width: 340,
+      zIndex: 8,
+      title: "1. Katalis Utama",
+      body: `• Sumber: ${story.publisher} (${story.publishedWib})\n• Catat poin pemicu fundamental yang terkonfirmasi dari berita ini.\n• Pantau volume & reaksi harga 1–3 hari bursa.`,
+      tone: "emerald",
+    },
+    {
+      id: noteRiskId,
+      type: "note",
+      x: 756,
+      y: 316,
+      width: 340,
+      zIndex: 9,
+      title: "2. Risiko Pembatal Tesis",
+      body: `• Apa skenario yang membatalkan tesis ini (mis. pelemahan ${macroChoice.symbol}, revisi laba, atau gagal bertahan di support)?\n• Catat batas invalidasi sebelum entry.`,
+      tone: "crimson",
+    },
+    {
+      id: notePlanId,
+      type: "note",
+      x: 756,
+      y: 532,
+      width: 340,
+      zIndex: 10,
+      title: "3. Rencana Harga & Eksekusi",
+      body: `• Emiten fokus: ${affectedTickers.join(", ")}\n• Area akumulasi bertahap:\n• Target realistis & batas risiko (SL):`,
+      tone: "ivory",
+    }
+  );
+
+  if (primaryStockId) {
+    edges.push(
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: primaryStockId,
+        toNodeId: noteCatalystId,
+        tone: "teal",
+        label: "Validasi Katalis",
+        directed: true,
+        style: "solid",
+      },
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: primaryStockId,
+        toNodeId: noteRiskId,
+        tone: "red",
+        label: "Risiko",
+        directed: true,
+        style: "dashed",
+      },
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: primaryStockId,
+        toNodeId: notePlanId,
+        tone: "amber",
+        label: "Rencana Entry",
+        directed: true,
+        style: "solid",
+      }
+    );
+  }
+
+  return {
+    id: generateCanvasId("board"),
+    version: 1,
+    title,
+    theme,
+    viewport: { x: 64, y: 24, zoom: 0.86 },
+    nodes,
+    edges,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * 1-Click Build Thesis Board (Deterministik / Pure Manual) dari sebuah Emiten di Terminal:
+ * Menyusun 1 Zona + 1 Kartu Saham Utama + 1 Kartu Makro Sektor + maks 2 Kliping Berita terkait + 3 Catatan Tesis.
+ */
+export function createThesisBoardFromStock(
+  stock: { ticker: string; name: string; sector: string },
+  liveNewsItems: readonly LiveMarketNewsItem[] = [],
+  macroTickers: readonly MarketTickerItem[] = [],
+  theme: CanvasTheme = "warm"
+): CanvasBoard {
+  const ticker = stock.ticker.trim().toUpperCase();
+  const macroChoice = resolveDominantMacroForSector(stock.sector);
+  const liveMacro = macroTickers.find(
+    (m) => m.symbol.toUpperCase() === macroChoice.symbol.toUpperCase()
+  );
+
+  const matchingNews = liveNewsItems
+    .filter((n) => n.tickers.includes(ticker))
+    .slice(0, 2);
+
+  const zoneId = generateCanvasId("zone");
+  const stockId = generateCanvasId("stock");
+  const macroId = generateCanvasId("macro");
+  const noteCatalystId = generateCanvasId("note");
+  const noteRiskId = generateCanvasId("note");
+  const notePlanId = generateCanvasId("note");
+
+  const nodes: CanvasNode[] = [
+    {
+      id: zoneId,
+      type: "zone",
+      title: `Investigasi Emiten · ${ticker} (${stock.sector})`,
+      tone: "teal",
+      x: 36,
+      y: 36,
+      width: 1120,
+      height: 700,
+      zIndex: 0,
+    },
+    {
+      id: macroId,
+      type: "macro",
+      x: 72,
+      y: 100,
+      width: 280,
+      zIndex: 2,
+      symbol: macroChoice.symbol,
+      name: liveMacro?.name ?? macroChoice.name,
+      note:
+        MACRO_TRANSMISSION_HINTS[macroChoice.symbol] ??
+        `Driver makro utama yang memengaruhi sektor ${stock.sector}.`,
+    },
+    {
+      id: stockId,
+      type: "stock",
+      x: 416,
+      y: 120,
+      width: 284,
+      zIndex: 4,
+      ticker,
+      name: stock.name || `${ticker} Tbk`,
+      sector: stock.sector || "Saham BEI",
+      range: "3Bl",
+    },
+    {
+      id: noteCatalystId,
+      type: "note",
+      x: 760,
+      y: 100,
+      width: 340,
+      zIndex: 6,
+      title: `1. Katalis & Valuasi ${ticker}`,
+      body: `• Cek posisi P/E & PBV terhadap rerata historis dan nilai Graham.\n• Catat katalis pertumbuhan laba/dividen 2–4 kuartal ke depan.`,
+      tone: "emerald",
+    },
+    {
+      id: noteRiskId,
+      type: "note",
+      x: 760,
+      y: 316,
+      width: 340,
+      zIndex: 7,
+      title: `2. Risiko & Sensitivitas ${macroChoice.symbol}`,
+      body: `• Dampak jika ${macroChoice.symbol} bergerak berlawanan dengan sektor ${stock.sector}.\n• Faktor fundamental/regulasi yang wajib diawasi.`,
+      tone: "crimson",
+    },
+    {
+      id: notePlanId,
+      type: "note",
+      x: 760,
+      y: 532,
+      width: 340,
+      zIndex: 8,
+      title: "3. Rencana Entry, Lot & Exit",
+      body: `• Area beli bertahap (fraksi BEI):\n• Batas stop-loss / invalidasi:\n• Target ambil untung (TP):`,
+      tone: "ivory",
+    },
+  ];
+
+  const edges: CanvasEdge[] = [
+    {
+      id: generateCanvasId("edge"),
+      fromNodeId: macroId,
+      toNodeId: stockId,
+      tone: "amber",
+      label: `Transmisi ${macroChoice.symbol}`,
+      directed: true,
+      style: "dashed",
+    },
+    {
+      id: generateCanvasId("edge"),
+      fromNodeId: stockId,
+      toNodeId: noteCatalystId,
+      tone: "teal",
+      label: "Katalis",
+      directed: true,
+      style: "solid",
+    },
+    {
+      id: generateCanvasId("edge"),
+      fromNodeId: stockId,
+      toNodeId: noteRiskId,
+      tone: "red",
+      label: "Risiko",
+      directed: true,
+      style: "dashed",
+    },
+    {
+      id: generateCanvasId("edge"),
+      fromNodeId: stockId,
+      toNodeId: notePlanId,
+      tone: "amber",
+      label: "Skenario Harga",
+      directed: true,
+      style: "solid",
+    },
+  ];
+
+  matchingNews.forEach((story, idx) => {
+    const newsId = generateCanvasId("news");
+    nodes.push({
+      id: newsId,
+      type: "news",
+      x: 72,
+      y: 300 + idx * 240,
+      width: 280,
+      zIndex: 3 + idx,
+      articleId: story.id,
+      title: story.title,
+      publisher: story.publisher,
+      publishedWib: story.publishedWib,
+      summary: story.summary,
+      link: sanitizeSafeUrl(story.link),
+      sentiment: story.sentiment,
+      tickers: [...story.tickers].slice(0, 5),
+      imageUrl: sanitizeSafeUrl(story.imageUrl) || undefined,
+    });
+    edges.push({
+      id: generateCanvasId("edge"),
+      fromNodeId: newsId,
+      toNodeId: stockId,
+      tone: story.sentiment === "BEARISH" ? "red" : "teal",
+      label: "Berita Emiten",
+      directed: true,
+      style: "solid",
+    });
+  });
+
+  return {
+    id: generateCanvasId("board"),
+    version: 1,
+    title: `Tesis ${ticker} — ${stock.sector}`,
+    theme,
+    viewport: { x: 64, y: 24, zoom: 0.86 },
+    nodes,
+    edges,
     updatedAt: new Date().toISOString(),
   };
 }

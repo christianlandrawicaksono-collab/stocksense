@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Network,
   PanelRight,
   Pin,
   Sparkles,
@@ -72,6 +73,8 @@ interface TerminalAssetHeaderProps {
   onCopyResearch: () => void;
   showPinnedCanvasState: boolean;
   onPinStockToCanvas: () => void;
+  onBuildThesisBoard?: () => void;
+  thesisBoardFullNotice?: boolean;
   isMarketStatsOpen: boolean;
   onToggleMarketStats: () => void;
   isQuickRailOpen?: boolean;
@@ -109,6 +112,8 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
   onCopyResearch,
   showPinnedCanvasState,
   onPinStockToCanvas,
+  onBuildThesisBoard,
+  thesisBoardFullNotice = false,
   isMarketStatsOpen,
   onToggleMarketStats,
   isQuickRailOpen = false,
@@ -304,6 +309,21 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
                 </>
               )}
             </button>
+            {onBuildThesisBoard && (
+              <button
+                type="button"
+                onClick={onBuildThesisBoard}
+                className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
+                  thesisBoardFullNotice
+                    ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                    : "bg-[#111622] hover:bg-[#1E7B85]/20 border-[#1B2230] hover:border-[#2DD4BF]/45 text-slate-300 hover:text-[#2DD4BF]"
+                }`}
+                title={`Bangun papan investigasi Canvas lengkap untuk ${selectedTicker} (saham + makro sektor + berita + 3 catatan tesis)`}
+              >
+                <Network className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+                <span>{thesisBoardFullNotice ? "Papan Penuh (8/8)" : "Bangun Papan"}</span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">

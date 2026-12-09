@@ -3,13 +3,16 @@
 import React from "react";
 import { AnimatePresence, motion, type Transition } from "framer-motion";
 import {
+  Activity,
   Check,
   ChevronRight,
   Cloud,
   Download,
+  FileCode2,
   FilePlus2,
   FolderKanban,
   GitBranch,
+  ImageDown,
   Moon,
   MousePointer2,
   Newspaper,
@@ -17,6 +20,7 @@ import {
   PanelLeftOpen,
   Redo2,
   RotateCcw,
+  Search,
   SquareDashed,
   StickyNote,
   Sun,
@@ -24,9 +28,11 @@ import {
   TrendingUp,
   Undo2,
   Upload,
+  Video,
 } from "lucide-react";
 import type { CloudSyncStatus } from "@/components/auth/UserDataProvider";
 import { MAX_CANVAS_BOARDS, type CanvasBoard } from "@/lib/research-canvas";
+import type { CanvasInsertTab } from "./CanvasInsertDrawer";
 import { FLYOUT_VARIANTS, LABEL_VARIANTS, RAIL_FOCUS_RING } from "./canvasConstants";
 
 interface CanvasLeftRailProps {
@@ -43,7 +49,8 @@ interface CanvasLeftRailProps {
   isRenamingBoard: boolean;
   boardTitleDraft: string;
   toolMode: "select" | "connect";
-  insertDrawer: { open: boolean; tab: "stock" | "news" };
+  insertDrawer: { open: boolean; tab: CanvasInsertTab };
+  isSearchOpen: boolean;
   canUndo: boolean;
   canRedo: boolean;
   onRailMouseEnter: () => void;
@@ -57,12 +64,15 @@ interface CanvasLeftRailProps {
   onCancelRenameBoard: () => void;
   onTogglePinRail: () => void;
   onSelectTool: (mode: "select" | "connect") => void;
-  onToggleInsertDrawer: (tab: "stock" | "news") => void;
+  onToggleInsertDrawer: (tab: CanvasInsertTab) => void;
+  onToggleSearch: () => void;
   onAddNoteNode: () => void;
   onAddZoneNode: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onToggleTheme: () => void;
+  onExportPng: () => void;
+  onExportSvg: () => void;
   onExportJson: () => void;
   onRequestImportJson: () => void;
   onSelectBoard: (boardId: string) => void;
@@ -86,6 +96,7 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
   boardTitleDraft,
   toolMode,
   insertDrawer,
+  isSearchOpen,
   canUndo,
   canRedo,
   onRailMouseEnter,
@@ -100,11 +111,14 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
   onTogglePinRail,
   onSelectTool,
   onToggleInsertDrawer,
+  onToggleSearch,
   onAddNoteNode,
   onAddZoneNode,
   onUndo,
   onRedo,
   onToggleTheme,
+  onExportPng,
+  onExportSvg,
   onExportJson,
   onRequestImportJson,
   onSelectBoard,
@@ -127,7 +141,7 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
         onMouseLeave={onRailMouseLeave}
         onFocusCapture={onRailFocusCapture}
         onBlurCapture={onRailBlurCapture}
-        className={`pointer-events-auto rounded-[10px] border backdrop-blur-md flex flex-col py-2 px-1.5 select-none overflow-hidden ${
+        className={`pointer-events-auto rounded-[10px] border backdrop-blur-md flex flex-col py-2 px-1.5 select-none overflow-x-hidden overflow-y-auto terminal-scroll max-h-[calc(100vh-80px)] ${
           isRailExpanded ? "w-[216px]" : "w-[52px]"
         } ${
           isWarm
@@ -369,6 +383,58 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
 
           <button
             type="button"
+            onClick={() => onToggleInsertDrawer("macro")}
+            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              insertDrawer.open && insertDrawer.tab === "macro"
+                ? "bg-[#1E7B85] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#2A2723] hover:bg-[#EFECE3]"
+                  : "text-slate-200 hover:bg-[#161F2E]"
+            }`}
+            title="Tambah Kartu Makro Pulse Live (US 10Y, DXY, Brent, IHSG)"
+            aria-label="Tambah Makro"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <Activity
+                className={`w-4 h-4 ${
+                  insertDrawer.open && insertDrawer.tab === "macro"
+                    ? "text-white"
+                    : "text-cyan-500"
+                }`}
+                aria-hidden="true"
+              />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">+ Makro</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onToggleInsertDrawer("video")}
+            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              insertDrawer.open && insertDrawer.tab === "video"
+                ? "bg-[#1E7B85] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#2A2723] hover:bg-[#EFECE3]"
+                  : "text-slate-200 hover:bg-[#161F2E]"
+            }`}
+            title="Tambah Kliping Video FT Desk (CNBC ID / IDX Channel)"
+            aria-label="Tambah Video"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <Video
+                className={`w-4 h-4 ${
+                  insertDrawer.open && insertDrawer.tab === "video"
+                    ? "text-white"
+                    : "text-rose-500"
+                }`}
+                aria-hidden="true"
+              />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">+ Video</span>}
+          </button>
+
+          <button
+            type="button"
             onClick={onAddNoteNode}
             className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
               isWarm
@@ -404,8 +470,27 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
 
         <div className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`} />
 
-        {/* 4. Utilitas Meja: Undo, Redo, Tema (Warm Desk <-> Obsidian), Ekspor & Impor JSON */}
+        {/* 4. Utilitas Meja: Cari Kartu, Undo, Redo, Tema, Ekspor PNG/SVG/JSON */}
         <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={onToggleSearch}
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isSearchOpen
+                ? "bg-[#1E7B85] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                  : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Cari & lompat ke kartu di papan ini (Ctrl+F atau /)"
+            aria-label="Cari di Papan"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Cari Kartu</span>}
+          </button>
+
           <button
             type="button"
             onClick={onUndo}
@@ -463,6 +548,40 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
             {isRailExpanded && (
               <span className="whitespace-nowrap">{isWarm ? "Obsidian" : "Warm Desk"}</span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportPng}
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Ekspor gambar papan resolusi tinggi (.png)"
+            aria-label="Ekspor PNG"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <ImageDown className="w-3.5 h-3.5 text-[#1E7B85]" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Ekspor PNG</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportSvg}
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Ekspor vektor papan (.svg)"
+            aria-label="Ekspor SVG"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Ekspor SVG</span>}
           </button>
 
           <button
