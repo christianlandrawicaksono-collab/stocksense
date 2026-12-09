@@ -2,15 +2,20 @@
 
 import React from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Award, Scale, ShieldCheck, TrendingUp } from "lucide-react";
+import { Award, RotateCcw, Scale, ShieldCheck, SlidersHorizontal, TrendingUp } from "lucide-react";
 import { formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
-import type { QuantScorecardResult } from "@/lib/quant-scoring";
+import {
+  INDONESIA_RISK_FREE_RATE_PCT,
+  type QuantScorecardResult,
+} from "@/lib/quant-scoring";
 import type { HealthTone } from "@/lib/stock-health";
 import { EASE_TERMINAL } from "./terminalMotion";
 
 interface StockQuantScorecardProps {
   scorecard: QuantScorecardResult;
   isLiveData: boolean;
+  riskFreeRatePct?: number;
+  onChangeRiskFreeRatePct?: (next: number) => void;
 }
 
 const TONE_MAP: Record<
@@ -52,6 +57,8 @@ const TONE_MAP: Record<
 export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
   scorecard,
   isLiveData,
+  riskFreeRatePct = INDONESIA_RISK_FREE_RATE_PCT,
+  onChangeRiskFreeRatePct,
 }) => {
   const shouldReduceMotion = useReducedMotion();
   const mainStyle = TONE_MAP[scorecard.tone];
@@ -139,6 +146,50 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
       </div>
 
       <div className="p-3.5 space-y-3.5">
+        {/* Interactive SUN 10Y Risk-Free Rate Calibration Bar */}
+        {onChangeRiskFreeRatePct && (
+          <div className="px-3 py-2 rounded-lg bg-[#080A0F] border border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5 text-[11px]">
+            <div className="flex items-center gap-1.5 text-slate-300">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#2DD4BF] shrink-0" aria-hidden="true" />
+              <label htmlFor="quant-sun10y-slider" className="font-medium">
+                Asumsi SUN 10Y (Risk-Free):
+              </label>
+              <span className="font-mono font-bold text-[#2DD4BF] tnum">
+                {formatPersen(riskFreeRatePct, 2)}
+              </span>
+              <span className="text-[10px] text-slate-500 hidden sm:inline">
+                (Ke {formatPersen(riskFreeRatePct + 5.25, 2)})
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+              <input
+                id="quant-sun10y-slider"
+                name="quantSun10yRate"
+                type="range"
+                min={4.5}
+                max={9.5}
+                step={0.25}
+                value={riskFreeRatePct}
+                onChange={(e) => onChangeRiskFreeRatePct(Number(e.target.value))}
+                aria-label="Atur asumsi imbal hasil SUN 10 tahun"
+                className="w-28 sm:w-36 accent-[#2DD4BF] cursor-pointer"
+              />
+              {Math.abs(riskFreeRatePct - INDONESIA_RISK_FREE_RATE_PCT) > 0.01 && (
+                <button
+                  type="button"
+                  onClick={() => onChangeRiskFreeRatePct(INDONESIA_RISK_FREE_RATE_PCT)}
+                  title="Kembalikan ke acuan standar 6,75%"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10px] text-slate-300 transition"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>6,75%</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* 3 Institutional Valuation Anchors */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
           {/* 1. Graham Intrinsic Value */}
@@ -217,7 +268,7 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
               {scorecard.justifiedPbv
                 ? `Aktual ${formatMultiple(scorecard.justifiedPbv.actualPbv, 2)} · Asumsi Ke ${formatPersen(
                     scorecard.justifiedPbv.costOfEquityPct,
-                    0
+                    2
                   )}, g ${formatPersen(scorecard.justifiedPbv.assumedGrowthPct, 1)}.`
                 : "Membutuhkan ROE positif dan rasio PBV aktif."}
             </p>

@@ -1,11 +1,14 @@
 import { STOCKS_DATA } from "@/data/stocksData";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
+import type { ScreenerStockRow } from "@/lib/stock-screener";
 import {
   evaluateTargetBuyStatus,
   normalizeIdxTicker,
   type TargetBuyStatusKind,
   type WatchlistEntryMeta,
 } from "@/lib/watchlist";
+
+export type OverviewUniverseScope = "idx30" | "lq45" | "watchlist";
 
 export interface OverviewStockItem {
   ticker: string;
@@ -61,9 +64,58 @@ export function buildOverviewStockPool(params: {
   quotes: Record<string, MarketQuote>;
   provider: MarketProvider;
   watchlistNotes: Record<string, WatchlistEntryMeta>;
+  universeScope?: OverviewUniverseScope;
+  universeRows?: readonly ScreenerStockRow[];
 }): OverviewStockItem[] {
-  const { customWatchlist, quotes, provider, watchlistNotes } = params;
+  const {
+    customWatchlist,
+    quotes,
+    provider,
+    watchlistNotes,
+    universeScope = "watchlist",
+    universeRows,
+  } = params;
   const watchSet = new Set(customWatchlist.map((t) => normalizeIdxTicker(t)).filter(Boolean));
+
+  if (universeScope !== "watchlist" && universeRows && universeRows.length > 0) {
+    const pool: OverviewStockItem[] = [];
+    for (const row of universeRows) {
+      const liveQuote = quotes[row.ticker];
+      const hasFreshQuote = Boolean(
+        provider === "yahoo" && liveQuote && !liveQuote.isFallback && liveQuote.price > 0
+      );
+      const price = hasFreshQuote ? liveQuote.price : row.price;
+      if (price <= 0) continue;
+
+      const changePercent = hasFreshQuote ? liveQuote.changePercent : row.changePercent;
+      const marketCapTrillion =
+        hasFreshQuote && liveQuote.marketCapTrillion && liveQuote.marketCapTrillion > 0
+          ? liveQuote.marketCapTrillion
+          : row.marketCapTrillion;
+      const peRatio =
+        hasFreshQuote && liveQuote.peRatio && liveQuote.peRatio > 0
+          ? liveQuote.peRatio
+          : row.peRatio ?? 0;
+      const targetBuyPrice = watchlistNotes[row.ticker]?.targetBuyPrice;
+      const targetEval = evaluateTargetBuyStatus(price, targetBuyPrice);
+
+      pool.push({
+        ticker: row.ticker,
+        name: row.name,
+        sector: row.sector,
+        price,
+        changePercent,
+        marketCapTrillion,
+        peRatio,
+        isInWatchlist: watchSet.has(row.ticker),
+        targetBuyPrice,
+        targetStatus: targetEval.status,
+        targetDiffPercent: targetEval.diffPercent,
+      });
+    }
+    return pool;
+  }
+
   const combinedTickers = Array.from(
     new Set([
       ...STOCKS_DATA.map((s) => s.ticker),

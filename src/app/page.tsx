@@ -13,7 +13,7 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { Navbar, AppMode } from "@/components/layout/Navbar";
 import { MarketTicker } from "@/components/layout/MarketTicker";
-import type { CustomStockAiMetrics } from "@/components/terminal/TerminalMainPane";
+import type { CustomStockAiMetrics, TerminalTab } from "@/components/terminal/TerminalMainPane";
 import type { TimeMachineTradeSetup } from "@/lib/time-machine";
 import type { TerminalWorkspacePreset } from "@/components/terminal/TerminalTopBar";
 import {
@@ -308,7 +308,7 @@ function HomeContent() {
   const [deskToTimeMachineSetup, setDeskToTimeMachineSetup] =
     useState<TimeMachineTradeSetup | null>(null);
   const [terminalTabJump, setTerminalTabJump] = useState<{
-    tab: "timemachine";
+    tab: TerminalTab;
     seq: number;
   } | null>(null);
   const [activeHistoryState, setActiveHistoryState] = useState<{
@@ -329,6 +329,7 @@ function HomeContent() {
     addToWatchlist,
     toggleWatchlist,
     saveWatchlistMeta,
+    canvasWorkspace,
     canvasTheme,
   } = useUserCloudData();
   const isHydrated = useSyncExternalStore(
@@ -348,9 +349,21 @@ function HomeContent() {
     clearMessages: clearAiMessages,
   } = useAiChat();
 
+  const activeCanvasStockTickers = useMemo(() => {
+    if (!canvasWorkspace) return [];
+    const activeBoard =
+      canvasWorkspace.boards.find((b) => b.id === canvasWorkspace.activeBoardId) ??
+      canvasWorkspace.boards[0];
+    if (!activeBoard) return [];
+    return activeBoard.nodes
+      .filter((n): n is Extract<typeof n, { type: "stock" }> => n.type === "stock")
+      .map((n) => n.ticker)
+      .slice(0, 20);
+  }, [canvasWorkspace]);
+
   const trackedTickers = useMemo(
-    () => [selectedTicker, ...customWatchlist],
-    [selectedTicker, customWatchlist]
+    () => Array.from(new Set([selectedTicker, ...customWatchlist, ...activeCanvasStockTickers])),
+    [selectedTicker, customWatchlist, activeCanvasStockTickers]
   );
 
   const { quotes, macroTickers, isMacroFallback, isLoading, provider, marketStatus } =
@@ -991,6 +1004,14 @@ function HomeContent() {
                       onAskAiGlobalHub={handleAskAiGlobalHub}
                       onJumpToResearch={scrollToResearchWorkstation}
                       onSwitchToNews={() => handleModeChange("berita")}
+                      onOpenScreener={() => {
+                        setTerminalTabJump({ tab: "screener", seq: Date.now() });
+                        setTimeout(() => {
+                          document
+                            .getElementById("terminal-tabs-deck")
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }, 50);
+                      }}
                       defaultRightTab={preferBeiOverviewTab ? "bei" : "country"}
                     />
                   </motion.div>
@@ -1144,6 +1165,7 @@ function HomeContent() {
                         }
                       }}
                       tabJumpSignal={terminalTabJump}
+                      onOpenCanvas={() => handleModeChange("canvas")}
                     />
                   </div>
 

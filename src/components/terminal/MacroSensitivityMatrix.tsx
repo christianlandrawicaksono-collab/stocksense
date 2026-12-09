@@ -123,23 +123,23 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
           }`}
         >
           {provider === "yahoo" && matrix.activeDriverCount > 0
-            ? `Live Makro (${matrix.activeDriverCount}/5)`
+            ? `Live Makro (${matrix.activeDriverCount}/${matrix.drivers.length})`
             : "Model Transmisi Ilustrasi"}
         </span>
       </div>
 
       {/* Interactive Matrix Grid */}
-      <div className="overflow-x-auto rounded-lg border border-white/[0.07] bg-[#080A0F]">
+      <div className="overflow-x-auto terminal-scroll rounded-lg border border-white/[0.07] bg-[#080A0F]">
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-white/[0.07] bg-[#0D121B] text-[10px]">
-              <th className="py-2 px-2.5 font-semibold text-slate-300 min-w-[105px]">
+              <th className="py-2 px-2.5 font-semibold text-slate-300 min-w-[96px]">
                 Sektor BEI
               </th>
               {matrix.drivers.map((driver) => (
                 <th
                   key={driver.id}
-                  className="py-1.5 px-1.5 text-center font-mono tnum min-w-[54px]"
+                  className="py-1.5 px-1 text-center font-mono tnum min-w-[46px]"
                   title={`${driver.label} (${driver.unitHint})`}
                 >
                   <div className="text-slate-200 font-semibold text-[9.5px]">

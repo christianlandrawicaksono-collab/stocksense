@@ -6,6 +6,8 @@ describe("macro-to-sector transmission model", () => {
   it("flags Energy as Tailwind and Financials as Headwind when USD/IDR, Brent, and Coal surge", () => {
     const macroShock: MarketTickerItem[] = [
       { symbol: "USD/IDR", name: "Kurs USD/IDR", value: "16.400", change: 1.4, isPositive: false },
+      { symbol: "US 10Y", name: "US 10Y Yield", value: "4,65%", change: 2.0, isPositive: true },
+      { symbol: "DXY", name: "DXY", value: "106,80", change: 1.1, isPositive: true },
       { symbol: "BRENT", name: "Brent Oil", value: "$85.00/bbl", change: 2.8, isPositive: true },
       { symbol: "COAL", name: "Newcastle Coal", value: "$155/t", change: 2.1, isPositive: true },
       { symbol: "GOLD", name: "Gold", value: "$2,700/oz", change: 0.2, isPositive: true },
@@ -13,7 +15,7 @@ describe("macro-to-sector transmission model", () => {
     ];
 
     const res = evaluateMacroSectorMatrix(macroShock);
-    expect(res.activeDriverCount).toBe(5);
+    expect(res.activeDriverCount).toBe(7);
 
     const energy = res.rows.find((r) => r.sectorKey === "Energy")!;
     const financials = res.rows.find((r) => r.sectorKey === "Financials")!;

@@ -97,4 +97,53 @@ describe("market-overview helpers", () => {
     expect(pulse.buyZoneCount).toBe(1);
     expect(pulse.strongestSector?.sector).toBe("Communication Services");
   });
+
+  it("builds IDX30 overview pool from universeRows while overlaying fresher live quotes", () => {
+    const pool = buildOverviewStockPool({
+      customWatchlist: ["BBCA"],
+      quotes: MOCK_QUOTES,
+      provider: "yahoo",
+      watchlistNotes: { BBCA: { targetBuyPrice: 6000 } },
+      universeScope: "idx30",
+      universeRows: [
+        {
+          ticker: "BBCA",
+          name: "Bank Central Asia Tbk",
+          sector: "Keuangan",
+          inIdx30: true,
+          price: 5800,
+          changePercent: 1.0,
+          marketCapTrillion: 715,
+          peRatio: 12.0,
+          quantScore: 78,
+          quantGrade: "A",
+          isLive: true,
+        },
+        {
+          ticker: "UNTR",
+          name: "United Tractors Tbk",
+          sector: "Industri",
+          inIdx30: true,
+          price: 26850,
+          changePercent: 1.13,
+          marketCapTrillion: 100.1,
+          peRatio: 4.9,
+          quantScore: 84,
+          quantGrade: "A",
+          isLive: true,
+        },
+      ],
+    });
+
+    expect(pool).toHaveLength(2);
+    const bbca = pool.find((p) => p.ticker === "BBCA")!;
+    // Overlays fresher live quote price 5900 over screener row 5800
+    expect(bbca.price).toBe(5900);
+    expect(bbca.isInWatchlist).toBe(true);
+    expect(bbca.targetStatus).toBe("hit");
+
+    const untr = pool.find((p) => p.ticker === "UNTR")!;
+    expect(untr.price).toBe(26850);
+    expect(untr.isInWatchlist).toBe(false);
+  });
 });

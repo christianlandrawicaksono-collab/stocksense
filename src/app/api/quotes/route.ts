@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
                 : (SUPPORTED_TICKERS as readonly string[]).includes(t)
             )
         )
-      ).slice(0, 25);
+      ).slice(0, 50);
     }
 
     if (tickers.length === 0) {

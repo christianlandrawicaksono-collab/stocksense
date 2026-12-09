@@ -80,42 +80,226 @@ export async function fetchYahooChartCached(
   };
 }
 
-export async function fetchYahooProfileCached(symbol: string): Promise<{
+export interface YahooFinancialPeriodItem {
+  periodLabel: string;
+  revenue: number;
+  netIncome: number;
+  netMarginPct: number;
+}
+
+export interface YahooAnalystConsensus {
+  targetLow?: number;
+  targetMean?: number;
+  targetHigh?: number;
+  analystCount?: number;
+  recommendationKey?: string;
+  strongBuy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strongSell: number;
+}
+
+export interface YahooCalendarEventsData {
+  nextEarningsDate?: string;
+  exDividendDate?: string;
+  dividendDate?: string;
+}
+
+export interface YahooProfileCachedResult {
   sector?: string;
   industry?: string;
   description?: string;
   roe?: number;
   der?: number;
   payoutRatio?: number;
-}> {
+  financialCurrency?: string;
+  financialHistoryAnnual?: YahooFinancialPeriodItem[];
+  financialHistoryQuarterly?: YahooFinancialPeriodItem[];
+  analystConsensus?: YahooAnalystConsensus;
+  calendarEvents?: YahooCalendarEventsData;
+}
+
+function toFiniteNumber(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+}
+
+function toIsoDateOnly(raw: unknown): string | undefined {
+  if (!raw) return undefined;
+  const d = raw instanceof Date ? raw : new Date(String(raw));
+  if (Number.isNaN(d.getTime())) return undefined;
+  return d.toISOString().slice(0, 10);
+}
+
+function parseIncomeStatements(
+  rawList: unknown,
+  mode: "annual" | "quarterly"
+): YahooFinancialPeriodItem[] {
+  if (!Array.isArray(rawList)) return [];
+  const parsed: { ts: number; item: YahooFinancialPeriodItem }[] = [];
+
+  for (const row of rawList) {
+    if (!row || typeof row !== "object") continue;
+    const rec = row as Record<string, unknown>;
+    const revenue = toFiniteNumber(rec.totalRevenue);
+    const netIncome = toFiniteNumber(rec.netIncome);
+    if (revenue === undefined || revenue <= 0 || netIncome === undefined) continue;
+
+    const rawDate = rec.endDate;
+    const d = rawDate instanceof Date ? rawDate : rawDate ? new Date(String(rawDate)) : null;
+    if (!d || Number.isNaN(d.getTime())) continue;
+
+    const year = d.getUTCFullYear();
+    const quarter = Math.floor(d.getUTCMonth() / 3) + 1;
+    const periodLabel = mode === "annual" ? `FY${year}` : `Q${quarter} '${String(year).slice(-2)}`;
+    const netMarginPct = Number(((netIncome / revenue) * 100).toFixed(1));
+
+    parsed.push({
+      ts: d.getTime(),
+      item: {
+        periodLabel,
+        revenue,
+        netIncome,
+        netMarginPct,
+      },
+    });
+  }
+
+  return parsed
+    .sort((a, b) => a.ts - b.ts)
+    .slice(-4)
+    .map((entry) => entry.item);
+}
+
+export async function fetchYahooProfileCached(symbol: string): Promise<YahooProfileCachedResult> {
   "use cache";
   cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
 
-  const qs = await yf.quoteSummary(symbol, {
-    modules: ["assetProfile", "financialData", "summaryDetail"],
-  });
+  let qs: Record<string, unknown> | null = null;
+  try {
+    qs = (await yf.quoteSummary(symbol, {
+      modules: [
+        "assetProfile",
+        "financialData",
+        "summaryDetail",
+        "incomeStatementHistory",
+        "incomeStatementHistoryQuarterly",
+        "recommendationTrend",
+        "calendarEvents",
+      ],
+    })) as unknown as Record<string, unknown>;
+  } catch {
+    // Fallback defensif ke 3 modul inti apabila salah satu modul tambahan tidak didukung emiten tertentu
+    qs = (await yf.quoteSummary(symbol, {
+      modules: ["assetProfile", "financialData", "summaryDetail"],
+    })) as unknown as Record<string, unknown>;
+  }
 
   if (!qs) {
     throw new Error(`No profile returned for ${symbol}`);
   }
 
-  const rawRoe = qs.financialData?.returnOnEquity;
-  const rawDer = qs.financialData?.debtToEquity;
-  const rawPayout = qs.summaryDetail?.payoutRatio;
+  const assetProfile = (qs.assetProfile as Record<string, unknown> | undefined) ?? {};
+  const financialData = (qs.financialData as Record<string, unknown> | undefined) ?? {};
+  const summaryDetail = (qs.summaryDetail as Record<string, unknown> | undefined) ?? {};
+
+  const rawRoe = toFiniteNumber(financialData.returnOnEquity);
+  const rawDer = toFiniteNumber(financialData.debtToEquity);
+  const rawPayout = toFiniteNumber(summaryDetail.payoutRatio);
+  const financialCurrency =
+    typeof financialData.financialCurrency === "string"
+      ? financialData.financialCurrency
+      : undefined;
+
+  const annualWrapper = qs.incomeStatementHistory as Record<string, unknown> | undefined;
+  const quarterlyWrapper = qs.incomeStatementHistoryQuarterly as Record<string, unknown> | undefined;
+  const financialHistoryAnnual = parseIncomeStatements(
+    annualWrapper?.incomeStatementHistory,
+    "annual"
+  );
+  const financialHistoryQuarterly = parseIncomeStatements(
+    quarterlyWrapper?.incomeStatementHistory,
+    "quarterly"
+  );
+
+  // Konsensus Analis & Target Harga
+  const recWrapper = qs.recommendationTrend as Record<string, unknown> | undefined;
+  const recList = Array.isArray(recWrapper?.trend)
+    ? (recWrapper.trend as Record<string, unknown>[])
+    : [];
+  const currentTrend = recList.find((t) => t.period === "0m") ?? recList[0];
+
+  const targetLow = toFiniteNumber(financialData.targetLowPrice);
+  const targetMean = toFiniteNumber(financialData.targetMeanPrice);
+  const targetHigh = toFiniteNumber(financialData.targetHighPrice);
+  const analystCount = toFiniteNumber(financialData.numberOfAnalystOpinions);
+  const recommendationKey =
+    typeof financialData.recommendationKey === "string" &&
+    financialData.recommendationKey !== "none"
+      ? financialData.recommendationKey
+      : undefined;
+
+  const strongBuy = toFiniteNumber(currentTrend?.strongBuy) ?? 0;
+  const buy = toFiniteNumber(currentTrend?.buy) ?? 0;
+  const hold = toFiniteNumber(currentTrend?.hold) ?? 0;
+  const sell = toFiniteNumber(currentTrend?.sell) ?? 0;
+  const strongSell = toFiniteNumber(currentTrend?.strongSell) ?? 0;
+  const hasTrendCounts = strongBuy + buy + hold + sell + strongSell > 0;
+  const hasTargets =
+    (targetMean !== undefined && targetMean > 0) ||
+    (targetLow !== undefined && targetLow > 0) ||
+    (targetHigh !== undefined && targetHigh > 0);
+
+  const analystConsensus: YahooAnalystConsensus | undefined =
+    hasTargets || hasTrendCounts || recommendationKey
+      ? {
+          targetLow: targetLow && targetLow > 0 ? targetLow : undefined,
+          targetMean: targetMean && targetMean > 0 ? targetMean : undefined,
+          targetHigh: targetHigh && targetHigh > 0 ? targetHigh : undefined,
+          analystCount: analystCount && analystCount > 0 ? Math.round(analystCount) : undefined,
+          recommendationKey,
+          strongBuy,
+          buy,
+          hold,
+          sell,
+          strongSell,
+        }
+      : undefined;
+
+  // Jadwal Earnings & Ex-Dividen
+  const calWrapper = qs.calendarEvents as Record<string, unknown> | undefined;
+  const earningsObj = calWrapper?.earnings as Record<string, unknown> | undefined;
+  const earningsDates = Array.isArray(earningsObj?.earningsDate) ? earningsObj.earningsDate : [];
+  const nextEarningsDate = toIsoDateOnly(earningsDates[0]);
+  const exDividendDate =
+    toIsoDateOnly(calWrapper?.exDividendDate) ?? toIsoDateOnly(summaryDetail.exDividendDate);
+  const dividendDate = toIsoDateOnly(calWrapper?.dividendDate);
+
+  const calendarEvents: YahooCalendarEventsData | undefined =
+    nextEarningsDate || exDividendDate || dividendDate
+      ? {
+          nextEarningsDate,
+          exDividendDate,
+          dividendDate,
+        }
+      : undefined;
 
   return {
-    sector: typeof qs.assetProfile?.sector === "string" ? qs.assetProfile.sector : undefined,
-    industry: typeof qs.assetProfile?.industry === "string" ? qs.assetProfile.industry : undefined,
+    sector: typeof assetProfile.sector === "string" ? assetProfile.sector : undefined,
+    industry: typeof assetProfile.industry === "string" ? assetProfile.industry : undefined,
     description:
-      typeof qs.assetProfile?.longBusinessSummary === "string"
-        ? qs.assetProfile.longBusinessSummary
+      typeof assetProfile.longBusinessSummary === "string"
+        ? assetProfile.longBusinessSummary
         : undefined,
-    roe: typeof rawRoe === "number" && isFinite(rawRoe) ? rawRoe * 100 : undefined,
-    der: typeof rawDer === "number" && isFinite(rawDer) ? rawDer / 100 : undefined,
+    roe: rawRoe !== undefined ? rawRoe * 100 : undefined,
+    der: rawDer !== undefined ? rawDer / 100 : undefined,
     payoutRatio:
-      typeof rawPayout === "number" && isFinite(rawPayout) && rawPayout >= 0 && rawPayout <= 3
-        ? rawPayout * 100
-        : undefined,
+      rawPayout !== undefined && rawPayout >= 0 && rawPayout <= 3 ? rawPayout * 100 : undefined,
+    financialCurrency,
+    ...(financialHistoryAnnual.length > 0 ? { financialHistoryAnnual } : {}),
+    ...(financialHistoryQuarterly.length > 0 ? { financialHistoryQuarterly } : {}),
+    ...(analystConsensus ? { analystConsensus } : {}),
+    ...(calendarEvents ? { calendarEvents } : {}),
   };
 }
 

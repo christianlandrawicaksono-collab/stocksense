@@ -1,6 +1,6 @@
 import type { MarketTickerItem } from "@/types/market";
 
-export type MacroDriverId = "USD_IDR" | "BRENT" | "COAL" | "GOLD" | "SP500";
+export type MacroDriverId = "USD_IDR" | "US_10Y" | "DXY" | "BRENT" | "COAL" | "GOLD" | "SP500";
 
 export type MacroSensitivityWeight = -2 | -1 | 0 | 1 | 2;
 export type MacroSignalKind = "TAILWIND" | "NEUTRAL" | "HEADWIND";
@@ -79,6 +79,22 @@ const DRIVER_SPECS: DriverSpec[] = [
     positiveMoveMeaning: "USD menguat / IDR melemah",
   },
   {
+    id: "US_10Y",
+    shortLabel: "US 10Y",
+    label: "Yield US Treasury 10Y",
+    unitHint: "Naik = Biaya modal global ketat",
+    aliases: ["US 10Y", "US10Y", "^TNX"],
+    positiveMoveMeaning: "Imbal hasil obligasi AS naik",
+  },
+  {
+    id: "DXY",
+    shortLabel: "DXY",
+    label: "Indeks Dolar AS (DXY)",
+    unitHint: "Naik = Arus dana keluar EM",
+    aliases: ["DXY", "DX-Y.NYB"],
+    positiveMoveMeaning: "Indeks dolar global menguat",
+  },
+  {
     id: "BRENT",
     shortLabel: "BRENT",
     label: "Minyak Brent",
@@ -125,6 +141,18 @@ const SECTOR_SPECS: SectorSpec[] = [
         mechanism:
           "Pelemahan Rupiah memicu tekanan arus keluar dana asing (foreign outflow) pada saham bank berkapitalisasi besar dan memperketat ruang pelonggaran suku bunga BI.",
       },
+      US_10Y: {
+        weight: -2,
+        confidence: "Tinggi",
+        mechanism:
+          "Kenaikan yield US Treasury 10Y menyempitkan spread imbal hasil SUN RI, menahan ruang pemangkasan BI-Rate, dan memicu outflow asing pada bank big caps.",
+      },
+      DXY: {
+        weight: -2,
+        confidence: "Tinggi",
+        mechanism:
+          "Penguatan indeks dolar global (DXY) menekan mata uang negara berkembang dan memperbesar tekanan jual institusi global pada proksi IHSG.",
+      },
       BRENT: {
         weight: -1,
         confidence: "Menengah",
@@ -162,6 +190,18 @@ const SECTOR_SPECS: SectorSpec[] = [
         confidence: "Tinggi",
         mechanism:
           "Mayoritas pendapatan ekspor batu bara dan migas berdenominasi USD sehingga penguatan dolar mengangkat translasi laba bersih dalam Rupiah.",
+      },
+      US_10Y: {
+        weight: 0,
+        confidence: "Menengah",
+        mechanism:
+          "Arus kas jangka pendek produsen energi lebih sensitif pada harga komoditas spot ketimbang tingkat diskonto obligasi jangka panjang.",
+      },
+      DXY: {
+        weight: 1,
+        confidence: "Menengah",
+        mechanism:
+          "Pendapatan berbasis dolar AS memberi lindung nilai alami terhadap penguatan DXY meskipun harga komoditas global bisa sedikit tertahan.",
       },
       BRENT: {
         weight: 2,
@@ -201,6 +241,18 @@ const SECTOR_SPECS: SectorSpec[] = [
         mechanism:
           "Harga jual logam mulia dan nikel mengacu patokan USD sehingga pelemahan Rupiah menambah bantalan margin ekspor.",
       },
+      US_10Y: {
+        weight: -1,
+        confidence: "Menengah",
+        mechanism:
+          "Kenaikan imbal hasil riil AS cenderung menekan harga logam mulia & mempertinggi biaya pembiayaan ekspansi smelter.",
+      },
+      DXY: {
+        weight: -1,
+        confidence: "Menengah",
+        mechanism:
+          "Dolar global yang terlalu kuat secara historis berkorelasi terbalik dengan harga komoditas logam dasar & emas global.",
+      },
       BRENT: {
         weight: -1,
         confidence: "Menengah",
@@ -238,6 +290,18 @@ const SECTOR_SPECS: SectorSpec[] = [
         confidence: "Tinggi",
         mechanism:
           "Bahan baku pangan olahan (gandum, kemasan) dan sebagian liabilitas luar negeri sensitif terhadap pelemahan Rupiah.",
+      },
+      US_10Y: {
+        weight: -1,
+        confidence: "Menengah",
+        mechanism:
+          "Kenaikan suku bunga global menurunkan daya tarik valuasi saham defensif berdividen moderat dibanding imbal hasil obligasi bebas risiko.",
+      },
+      DXY: {
+        weight: -1,
+        confidence: "Tinggi",
+        mechanism:
+          "Penguatan DXY umumnya ikut menekan Rupiah dan menaikkan ongkos impor bahan baku pangan/kemasan.",
       },
       BRENT: {
         weight: -1,
@@ -277,6 +341,18 @@ const SECTOR_SPECS: SectorSpec[] = [
         mechanism:
           "Pelemahan Rupiah menaikkan biaya komponen impor otomotif dan berisiko menahan penurunan bunga kredit kendaraan.",
       },
+      US_10Y: {
+        weight: -1,
+        confidence: "Menengah",
+        mechanism:
+          "Yield obligasi yang bertahan tinggi membatasi penurunan bunga pembiayaan multifinance/kredit kendaraan ritel.",
+      },
+      DXY: {
+        weight: -1,
+        confidence: "Menengah",
+        mechanism:
+          "Penguatan dolar global berpotensi menekan sentimen konsumsi siklikal negara berkembang dan biaya impor komponen.",
+      },
       BRENT: {
         weight: -1,
         confidence: "Menengah",
@@ -314,6 +390,18 @@ const SECTOR_SPECS: SectorSpec[] = [
         confidence: "Menengah",
         mechanism:
           "Sebagian belanja modal (capex) perangkat jaringan BTS dan transmisi diimpor dalam valuta asing.",
+      },
+      US_10Y: {
+        weight: -1,
+        confidence: "Menengah",
+        mechanism:
+          "Emiten telekomunikasi & menara yang padat capex/utang cenderung tertekan valuasinya saat suku bunga obligasi global melonjak.",
+      },
+      DXY: {
+        weight: -1,
+        confidence: "Menengah",
+        mechanism:
+          "Penguatan DXY sering diikuti arus keluar investor institusi asing dari saham kapitalisasi besar IHSG termasuk telekomunikasi.",
       },
       BRENT: {
         weight: 0,

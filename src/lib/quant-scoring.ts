@@ -163,8 +163,15 @@ export function computeJustifiedPbv(params: {
   pbvRatio?: number;
   payoutRatio?: number;
   isFinancial?: boolean;
+  riskFreeRatePct?: number;
 }): JustifiedPbvResult | null {
-  const { roe, pbvRatio, payoutRatio, isFinancial = false } = params;
+  const {
+    roe,
+    pbvRatio,
+    payoutRatio,
+    isFinancial = false,
+    riskFreeRatePct = INDONESIA_RISK_FREE_RATE_PCT,
+  } = params;
   if (!isPositiveFinite(roe) || !isPositiveFinite(pbvRatio)) {
     return null;
   }
@@ -174,12 +181,16 @@ export function computeJustifiedPbv(params: {
       ? clamp((100 - payoutRatio) / 100, 0.1, 0.9)
       : 0.45;
 
-  // Dampen sustainable long-term growth below Ke (12%) so multiple remains realistic for IDX
-  const maxTerminalGrowth = isFinancial ? 6.5 : 5.5;
-  const assumedGrowthPct = clamp(roe * retention * 0.45, 2.0, maxTerminalGrowth);
-  const costOfEquityPct = INDONESIA_COST_OF_EQUITY_PCT;
+  const safeRf = Number.isFinite(riskFreeRatePct)
+    ? clamp(riskFreeRatePct, 3.0, 12.0)
+    : INDONESIA_RISK_FREE_RATE_PCT;
+  const costOfEquityPct = Number((safeRf + INDONESIA_EQUITY_RISK_PREMIUM_PCT).toFixed(2));
 
-  const rawJustified = (roe - assumedGrowthPct) / (costOfEquityPct - assumedGrowthPct);
+  // Dampen sustainable long-term growth below Ke so multiple remains realistic for IDX
+  const maxTerminalGrowth = Math.min(isFinancial ? 6.5 : 5.5, costOfEquityPct - 2.5);
+  const assumedGrowthPct = clamp(roe * retention * 0.45, 2.0, Math.max(2.0, maxTerminalGrowth));
+
+  const rawJustified = (roe - assumedGrowthPct) / Math.max(2.0, costOfEquityPct - assumedGrowthPct);
   const justifiedPbv = Math.max(0.4, Number(rawJustified.toFixed(2)));
   const discountPct = ((justifiedPbv - pbvRatio) / justifiedPbv) * 100;
 
@@ -290,6 +301,7 @@ export function evaluateQuantScorecard(input: QuantScoreInput): QuantScorecardRe
     pbvRatio: input.pbvRatio,
     payoutRatio: input.payoutRatio,
     isFinancial,
+    riskFreeRatePct,
   });
 
   const earningsYieldSpread = computeEarningsYieldSpread({

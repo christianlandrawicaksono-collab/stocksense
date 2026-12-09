@@ -30,6 +30,9 @@ function getSymbolAccentDot(symbol: string): string {
   const s = symbol.toUpperCase();
   if (s.includes("IHSG")) return "bg-[#2DD4BF]";
   if (s.includes("S&P") || s.includes("SP500")) return "bg-[#38BDF8]";
+  if (s.includes("US 10Y") || s.includes("TNX")) return "bg-cyan-400";
+  if (s.includes("DXY")) return "bg-indigo-400";
+  if (s.includes("VIX")) return "bg-rose-400";
   if (s.includes("GOLD")) return "bg-amber-400";
   if (s.includes("BRENT") || s.includes("OIL")) return "bg-orange-400";
   if (s.includes("COAL")) return "bg-emerald-400";
