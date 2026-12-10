@@ -1,18 +1,28 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Award } from "lucide-react";
 import { formatDesimal, formatNumber, formatPersen, formatRupiah } from "@/lib/format";
+import type { PaperTradeRecord } from "@/lib/paper-trading";
 import type {
   EquityCurvePoint,
   PaperPortfolioAnalytics,
   SectorExposureSlice,
 } from "@/lib/portfolio-analytics";
+import {
+  computeStrategyPerformanceBreakdown,
+  getStrategyBadgeClass,
+  type TradeJournalMap,
+} from "@/lib/trade-journal";
 
 interface PortfolioAnalyticsPanelProps {
   analytics: PaperPortfolioAnalytics;
   initialCashRp: number;
   onSelectTicker: (ticker: string) => void;
+  journalMap?: TradeJournalMap;
+  tradeHistory?: readonly PaperTradeRecord[];
+  totalReturnPct?: number;
+  ihsgChangePercent?: number;
 }
 
 const CHART_HEIGHT = 126;
@@ -21,6 +31,10 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
   analytics,
   initialCashRp,
   onSelectTicker,
+  journalMap = {},
+  tradeHistory = [],
+  totalReturnPct = 0,
+  ihsgChangePercent,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -271,6 +285,14 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
     }, []);
   }, [analytics.exposureSlices, donutCircumference]);
 
+  const strategyRows = useMemo(
+    () => computeStrategyPerformanceBreakdown(tradeHistory, journalMap),
+    [tradeHistory, journalMap]
+  );
+
+  const hasIhsg = typeof ihsgChangePercent === "number" && Number.isFinite(ihsgChangePercent);
+  const relativeAlphaPct = hasIhsg ? totalReturnPct - ihsgChangePercent : null;
+
   return (
     <div className="p-2 space-y-2.5 text-[10.5px] font-sans">
       {/* 1. Equity Curve & Underwater Drawdown Canvas */}
@@ -465,6 +487,82 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
           <div className="flex items-start gap-1.5 px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-[9.5px] text-amber-200 leading-snug">
             <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-amber-400" aria-hidden="true" />
             <span>{analytics.concentrationWarning}</span>
+          </div>
+        )}
+      </div>
+
+      {/* 4. Benchmark vs IHSG (Harian) */}
+      {hasIhsg && relativeAlphaPct !== null && (
+        <div className="p-2 rounded bg-[#080A0F] border border-white/[0.06] flex items-center justify-between gap-2 font-mono tnum text-[9.5px]">
+          <div>
+            <span className="font-sans font-semibold text-slate-300 block">
+              vs Benchmark IHSG
+            </span>
+            <span className="text-slate-500">
+              Porto {formatPersen(totalReturnPct, 2, true)} &middot; IHSG{" "}
+              {formatPersen(ihsgChangePercent!, 2, true)}
+            </span>
+          </div>
+          <span
+            className={`px-1.5 py-0.5 rounded border font-bold ${
+              relativeAlphaPct >= 0
+                ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[#22C55E]"
+                : "bg-[#EF4444]/15 border-[#EF4444]/35 text-[#F87171]"
+            }`}
+          >
+            Alpha {formatPersen(relativeAlphaPct, 2, true)}
+          </span>
+        </div>
+      )}
+
+      {/* 5. Breakdown Performa per Strategi (Trade Journal) */}
+      <div className="p-2 rounded bg-[#080A0F] border border-white/[0.06] space-y-1.5">
+        <div className="flex items-center justify-between text-[9.5px]">
+          <span className="font-semibold text-slate-300 flex items-center gap-1">
+            <Award className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+            <span>Performa Strategi Jurnal</span>
+          </span>
+          <span className="font-mono text-slate-500">{strategyRows.length} tag</span>
+        </div>
+
+        {strategyRows.length === 0 ? (
+          <p className="text-[9.5px] text-slate-500 leading-snug">
+            Pilih tag strategi saat Beli/Jual atau tambah catatan di tab <strong className="text-slate-300">Log</strong>.
+          </p>
+        ) : (
+          <div className="space-y-1">
+            {strategyRows.map((row) => (
+              <div
+                key={row.strategy}
+                className="flex items-center justify-between gap-1.5 px-1.5 py-1 rounded bg-[#0C1017] border border-white/[0.05] text-[9.5px] font-mono tnum"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`px-1 py-0.2 rounded border text-[8.5px] font-semibold font-sans ${getStrategyBadgeClass(
+                      row.strategy
+                    )}`}
+                  >
+                    {row.label}
+                  </span>
+                  <span className="text-slate-400">{row.totalTrades}x</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-slate-300">
+                    {row.winRatePct !== null ? `WR ${formatPersen(row.winRatePct, 0)}` : "Open"}
+                  </span>
+                  {row.closedTrades > 0 && (
+                    <span
+                      className={
+                        row.totalRealizedPnlRp >= 0 ? "text-[#22C55E]" : "text-[#F87171]"
+                      }
+                    >
+                      {row.totalRealizedPnlRp >= 0 ? "+" : "-"}
+                      {formatNumber(Math.abs(row.totalRealizedPnlRp))}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>

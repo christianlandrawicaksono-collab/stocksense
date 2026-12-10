@@ -1,19 +1,34 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowDownRight,
   ArrowUpRight,
+  BookText,
   Briefcase,
+  Check,
   Clock,
   Cloud,
   Compass,
+  Pencil,
   RotateCcw,
   ShieldAlert,
   TrendingUp,
   X,
 } from "lucide-react";
+import {
+  MAX_JOURNAL_NOTE_LENGTH,
+  TRADE_STRATEGY_OPTIONS,
+  getStrategyBadgeClass,
+  getStrategyLabel,
+  getTradeJournalServerSnapshot,
+  parseTradeJournalJson,
+  readTradeJournalStorageSnapshot,
+  saveTradeJournalEntry,
+  subscribeTradeJournalStorage,
+  type TradeStrategyTag,
+} from "@/lib/trade-journal";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { formatDesimal, formatNumber, formatPersen, formatRupiah } from "@/lib/format";
 import type { TimeMachineTradeSetup } from "@/lib/time-machine";
@@ -52,6 +67,7 @@ interface RightTradingDeskDockProps {
   onSelectTicker: (ticker: string) => void;
   syncedTradeSetup?: TimeMachineTradeSetup | null;
   onOpenTimeMachine?: (setup: TimeMachineTradeSetup) => void;
+  ihsgChangePercent?: number;
 }
 
 const RISK_PCT_PRESETS = [0.5, 1, 2, 3] as const;
@@ -74,8 +90,22 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
   onSelectTicker,
   syncedTradeSetup = null,
   onOpenTimeMachine,
+  ihsgChangePercent,
 }) => {
   const shouldReduceMotion = useReducedMotion();
+
+  // --- Trade Journal Store ---
+  const journalJson = useSyncExternalStore(
+    subscribeTradeJournalStorage,
+    readTradeJournalStorageSnapshot,
+    getTradeJournalServerSnapshot
+  );
+  const journalMap = useMemo(() => parseTradeJournalJson(journalJson), [journalJson]);
+  const [selectedStrategy, setSelectedStrategy] = useState<TradeStrategyTag>("VALUE");
+  const [journalNoteInput, setJournalNoteInput] = useState<string>("");
+  const [editingTradeId, setEditingTradeId] = useState<string | null>(null);
+  const [editingDraftStrategy, setEditingDraftStrategy] = useState<TradeStrategyTag>("VALUE");
+  const [editingDraftNote, setEditingDraftNote] = useState<string>("");
 
   // --- 1. Risk / Reward Position Sizer State ---
   const [capitalStr, setCapitalStr] = useState("50.000.000");
@@ -260,6 +290,15 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
       showToast("err", res.error || "Gagal eksekusi beli.");
       return;
     }
+    const newestTrade = res.state.history[0];
+    if (newestTrade && newestTrade.ticker === ticker) {
+      saveTradeJournalEntry({
+        tradeId: newestTrade.id,
+        strategy: selectedStrategy,
+        note: journalNoteInput,
+      });
+      setJournalNoteInput("");
+    }
     showToast("ok", `Beli ${paperLots} lot ${ticker} @ ${formatRupiah(currentPrice)}`);
   };
 
@@ -275,6 +314,15 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     if (!res.ok) {
       showToast("err", res.error || "Gagal eksekusi jual.");
       return;
+    }
+    const newestTrade = res.state.history[0];
+    if (newestTrade && newestTrade.ticker === ticker) {
+      saveTradeJournalEntry({
+        tradeId: newestTrade.id,
+        strategy: selectedStrategy,
+        note: journalNoteInput,
+      });
+      setJournalNoteInput("");
     }
     showToast("ok", `Jual ${qty} lot ${ticker} @ ${formatRupiah(currentPrice)}`);
   };
@@ -640,6 +688,37 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
 
             {orderMode === "market" ? (
               <>
+                {/* Trade Journal: Tag Strategi & Catatan Alasan Entry/Exit */}
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {TRADE_STRATEGY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSelectedStrategy(opt.id)}
+                        className={`px-1.5 py-0.5 rounded border text-[9px] font-medium transition ${
+                          selectedStrategy === opt.id
+                            ? opt.badgeClass
+                            : "bg-[#080A0F] border-white/[0.06] text-slate-500 hover:text-slate-300"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    id="paper-journal-note"
+                    name="paperJournalNote"
+                    type="text"
+                    maxLength={MAX_JOURNAL_NOTE_LENGTH}
+                    value={journalNoteInput}
+                    onChange={(e) => setJournalNoteInput(e.target.value)}
+                    placeholder="Catatan alasan entry / exit (opsional)..."
+                    aria-label="Catatan jurnal transaksi paper trading"
+                    className="w-full px-2 py-1 rounded bg-[#080A0F] border border-white/[0.07] text-[10px] text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-[#2DD4BF]"
+                  />
+                </div>
+
                 <div className="flex items-center justify-between text-[9.5px] text-slate-500 font-mono tnum">
                   <span>Est. {formatRupiah(estBuyOrderRp)}</span>
                   <span>
@@ -890,45 +969,138 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
                   analytics={portfolioAnalytics}
                   initialCashRp={paperState.initialCashRp}
                   onSelectTicker={onSelectTicker}
+                  journalMap={journalMap}
+                  tradeHistory={paperState.history}
+                  totalReturnPct={evaluatedPortfolio.totalReturnPct}
+                  ihsgChangePercent={ihsgChangePercent}
                 />
               ) : paperState.history.length === 0 ? (
                 <div className="p-3 text-center text-[10.5px] text-slate-500">
                   Belum ada riwayat transaksi simulasi.
                 </div>
               ) : (
-                paperState.history.slice(0, 8).map((tr) => (
-                  <div
-                    key={tr.id}
-                    className="px-2.5 py-1.5 flex items-center justify-between gap-2 font-mono tnum text-[10px]"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`px-1 rounded text-[9px] font-bold ${
-                          tr.side === "BUY"
-                            ? "bg-[#22C55E]/15 text-[#22C55E]"
-                            : "bg-[#EF4444]/15 text-[#EF4444]"
-                        }`}
-                      >
-                        {tr.side === "BUY" ? "B" : "J"}
-                      </span>
-                      <span className="text-slate-200 font-semibold">{tr.ticker}</span>
-                      <span className="text-slate-500">{tr.lots}L</span>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-slate-300">@ {formatNumber(tr.price)}</span>
-                      {tr.realizedPnlRp !== undefined && (
-                        <span
-                          className={`block text-[9px] ${
-                            tr.realizedPnlRp >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
-                          }`}
-                        >
-                          {tr.realizedPnlRp >= 0 ? "+" : "-"}
-                          {formatNumber(Math.abs(tr.realizedPnlRp))}
-                        </span>
+                paperState.history.slice(0, 10).map((tr) => {
+                  const jEntry = journalMap[tr.id];
+                  const isEditingThis = editingTradeId === tr.id;
+                  return (
+                    <div key={tr.id} className="px-2.5 py-1.5 space-y-1 text-[10px]">
+                      <div className="flex items-center justify-between gap-2 font-mono tnum">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`px-1 rounded text-[9px] font-bold ${
+                              tr.side === "BUY"
+                                ? "bg-[#22C55E]/15 text-[#22C55E]"
+                                : "bg-[#EF4444]/15 text-[#EF4444]"
+                            }`}
+                          >
+                            {tr.side === "BUY" ? "B" : "J"}
+                          </span>
+                          <span className="text-slate-200 font-semibold">{tr.ticker}</span>
+                          <span className="text-slate-500">{tr.lots}L</span>
+                          {jEntry && (
+                            <span
+                              className={`px-1 py-0 rounded border text-[8.5px] font-sans font-semibold ${getStrategyBadgeClass(
+                                jEntry.strategy
+                              )}`}
+                            >
+                              {getStrategyLabel(jEntry.strategy)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="text-right">
+                            <span className="text-slate-300">@ {formatNumber(tr.price)}</span>
+                            {tr.realizedPnlRp !== undefined && (
+                              <span
+                                className={`block text-[9px] ${
+                                  tr.realizedPnlRp >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
+                                }`}
+                              >
+                                {tr.realizedPnlRp >= 0 ? "+" : "-"}
+                                {formatNumber(Math.abs(tr.realizedPnlRp))}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEditingThis) {
+                                setEditingTradeId(null);
+                              } else {
+                                setEditingTradeId(tr.id);
+                                setEditingDraftStrategy(jEntry?.strategy ?? "VALUE");
+                                setEditingDraftNote(jEntry?.note ?? "");
+                              }
+                            }}
+                            title="Edit tag strategi & catatan jurnal"
+                            aria-label={`Edit jurnal transaksi ${tr.ticker}`}
+                            className="p-1 rounded bg-[#080A0F] hover:bg-[#161C29] border border-white/[0.06] text-slate-400 hover:text-[#2DD4BF] transition"
+                          >
+                            {jEntry ? (
+                              <Pencil className="w-2.5 h-2.5" aria-hidden="true" />
+                            ) : (
+                              <BookText className="w-2.5 h-2.5" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {!isEditingThis && jEntry?.note && (
+                        <p className="text-[9.5px] text-slate-400 italic leading-snug pl-5">
+                          &ldquo;{jEntry.note}&rdquo;
+                        </p>
+                      )}
+
+                      {isEditingThis && (
+                        <div className="p-1.5 rounded bg-[#080A0F] border border-[#1E7B85]/40 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {TRADE_STRATEGY_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setEditingDraftStrategy(opt.id)}
+                                className={`px-1.5 py-0.2 rounded border text-[8.5px] transition ${
+                                  editingDraftStrategy === opt.id
+                                    ? opt.badgeClass
+                                    : "bg-[#0C1017] border-white/[0.06] text-slate-500"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <input
+                              id={`journal-edit-${tr.id}`}
+                              name={`journalEdit-${tr.id}`}
+                              type="text"
+                              maxLength={MAX_JOURNAL_NOTE_LENGTH}
+                              value={editingDraftNote}
+                              onChange={(e) => setEditingDraftNote(e.target.value)}
+                              placeholder="Catatan post-mortem..."
+                              className="flex-1 min-w-0 px-1.5 py-1 rounded bg-[#0C1017] border border-white/[0.08] text-[9.5px] text-slate-200 focus:outline-none focus:border-[#2DD4BF]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                saveTradeJournalEntry({
+                                  tradeId: tr.id,
+                                  strategy: editingDraftStrategy,
+                                  note: editingDraftNote,
+                                });
+                                setEditingTradeId(null);
+                              }}
+                              aria-label="Simpan catatan jurnal"
+                              className="p-1 rounded bg-[#1E7B85] hover:bg-[#1E7B85]/85 text-white transition"
+                            >
+                              <Check className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

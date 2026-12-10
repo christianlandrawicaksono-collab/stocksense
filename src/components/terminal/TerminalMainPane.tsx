@@ -1290,6 +1290,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
           targetBuyPrice={activeEntryMeta?.targetBuyPrice}
           error={effectiveHistoryError}
           onRetry={handleRetry}
+          onApplyTradeSetup={onApplySetupToRiskDesk}
         />
         </div>
       </TerminalSpotlightCard>

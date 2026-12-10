@@ -12,6 +12,7 @@ import {
   CrosshairMode,
   LineStyle,
   IChartApi,
+  IPriceLine,
   ISeriesApi,
   Time,
   TickMarkType,
@@ -20,6 +21,15 @@ import {
 import { SPRING_SNAP } from "./terminalMotion";
 import { MarketHistoryPoint, HistoryRange, HISTORY_RANGES, MarketProvider } from "@/lib/market-data";
 import { computeLiveCandleBar } from "@/lib/live-candle";
+import {
+  addChartHorizontalLine,
+  clearChartHorizontalLines,
+  getChartDrawingsServerSnapshot,
+  parseChartDrawingsJson,
+  readChartDrawingsStorageSnapshot,
+  removeChartHorizontalLine,
+  subscribeChartDrawingsStorage,
+} from "@/lib/chart-drawings";
 import {
   getChartPrefsServerSnapshot,
   parseChartPreferencesJson,
@@ -41,7 +51,21 @@ import {
   computeRSI,
   type MacdPoint,
 } from "@/lib/technical-indicators";
-import { TrendingUp, BarChart2, AlertCircle, AlertTriangle, RotateCcw, Maximize2, Minimize2 } from "lucide-react";
+import type { TimeMachineTradeSetup } from "@/lib/time-machine";
+import { snapToIdxTick } from "@/lib/trading-tools";
+import {
+  AlertCircle,
+  AlertTriangle,
+  BarChart2,
+  Crosshair,
+  Maximize2,
+  Minimize2,
+  Minus,
+  RotateCcw,
+  Trash2,
+  TrendingUp,
+  X,
+} from "lucide-react";
 
 interface LightweightPriceChartProps {
   ticker?: string;
@@ -62,6 +86,7 @@ interface LightweightPriceChartProps {
   targetBuyPrice?: number;
   error?: string | null;
   onRetry?: () => void;
+  onApplyTradeSetup?: (setup: TimeMachineTradeSetup) => void;
 }
 
 function computeSMA(points: MarketHistoryPoint[], period: number): { time: Time; value: number }[] {
@@ -102,11 +127,13 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   targetBuyPrice,
   error,
   onRetry,
+  onApplyTradeSetup,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const mainSeriesRef = useRef<ISeriesApi<"Line"> | ISeriesApi<"Candlestick"> | null>(null);
+  const customPriceLinesRef = useRef<IPriceLine[]>([]);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const ma20SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const ma50SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -127,6 +154,56 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     range: { from: number; to: number } | null;
   }>({ viewKey: "", range: null });
   const pointByTimeRef = useRef<Map<string, MarketHistoryPoint>>(new Map());
+
+  // Persistent Horizontal S/R Drawings + Click-to-Set Entry/SL/TP Setup
+  const drawingsJson = useSyncExternalStore(
+    subscribeChartDrawingsStorage,
+    readChartDrawingsStorageSnapshot,
+    getChartDrawingsServerSnapshot
+  );
+  const tickerDrawings = useMemo(() => {
+    const cleanTicker = ticker.trim().toUpperCase();
+    if (!cleanTicker) return [];
+    const parsed = parseChartDrawingsJson(drawingsJson);
+    return parsed[cleanTicker] ?? [];
+  }, [drawingsJson, ticker]);
+
+  const [drawMode, setDrawMode] = useState<"none" | "sr" | "setup">("none");
+  const [draftSetupState, setDraftSetupState] = useState<{
+    ticker: string;
+    entry?: number;
+    sl?: number;
+    tp?: number;
+  }>({ ticker: "" });
+  const activeDraftSetup = useMemo(
+    () =>
+      draftSetupState.ticker === ticker
+        ? draftSetupState
+        : { ticker, entry: undefined, sl: undefined, tp: undefined },
+    [draftSetupState, ticker]
+  );
+
+  const drawModeRef = useRef(drawMode);
+  const tickerRef = useRef(ticker);
+  const currentPriceRef = useRef(currentPrice);
+  const draftSetupRef = useRef(activeDraftSetup);
+  useEffect(() => {
+    drawModeRef.current = drawMode;
+    tickerRef.current = ticker;
+    currentPriceRef.current = currentPrice;
+    draftSetupRef.current = activeDraftSetup;
+  }, [drawMode, ticker, currentPrice, activeDraftSetup]);
+
+  useEffect(() => {
+    if (drawMode === "none") return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDrawMode("none");
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [drawMode]);
 
   const chartPrefsJson = useSyncExternalStore(
     subscribeChartPrefsStorage,
@@ -271,6 +348,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     return () => {
       resizeObserverRef.current?.disconnect();
       resizeObserverRef.current = null;
+      customPriceLinesRef.current = [];
       mainSeriesRef.current = null;
       volumeSeriesRef.current = null;
       ma20SeriesRef.current = null;
@@ -297,6 +375,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     const teardownChart = () => {
       resizeObserverRef.current?.disconnect();
       resizeObserverRef.current = null;
+      customPriceLinesRef.current = [];
       mainSeriesRef.current = null;
       volumeSeriesRef.current = null;
       ma20SeriesRef.current = null;
@@ -910,6 +989,36 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       }
     });
 
+    // Subscribe ke klik pada kanvas grafik untuk menggambar garis S/R atau klik Setup Entry/SL/TP
+    chart.subscribeClick((param) => {
+      const mode = drawModeRef.current;
+      if (mode === "none" || !param.point || !mainSeriesRef.current) return;
+      const rawPrice = mainSeriesRef.current.coordinateToPrice(param.point.y);
+      if (rawPrice === null || !Number.isFinite(rawPrice) || rawPrice < 50) return;
+
+      const snapped = snapToIdxTick(rawPrice, "nearest");
+      const activeTkr = tickerRef.current.trim().toUpperCase();
+      if (!activeTkr) return;
+
+      if (mode === "sr") {
+        addChartHorizontalLine(activeTkr, {
+          price: snapped,
+          currentPrice: currentPriceRef.current,
+        });
+      } else if (mode === "setup") {
+        const cur = draftSetupRef.current;
+        if (!cur.entry) {
+          setDraftSetupState({ ticker: activeTkr, entry: snapped, sl: undefined, tp: undefined });
+        } else if (!cur.sl) {
+          setDraftSetupState({ ticker: activeTkr, entry: cur.entry, sl: snapped, tp: undefined });
+        } else if (!cur.tp) {
+          setDraftSetupState({ ticker: activeTkr, entry: cur.entry, sl: cur.sl, tp: snapped });
+        } else {
+          setDraftSetupState({ ticker: activeTkr, entry: snapped, sl: undefined, tp: undefined });
+        }
+      }
+    });
+
     // ResizeObserver responsif untuk menyesuaikan lebar dan tinggi grafik secara otomatis
     const resizeObserver = new ResizeObserver((entries) => {
       if (!entries || entries.length === 0 || !entries[0].contentRect) return;
@@ -969,6 +1078,95 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       });
     }
   }, [liveBarUpdate]);
+
+  // Terapkan garis Support/Resistance & draf Setup Entry/SL/TP secara imperatif tanpa recreate chart
+  useEffect(() => {
+    const series = mainSeriesRef.current;
+    if (!series) return;
+
+    for (const prevLine of customPriceLinesRef.current) {
+      try {
+        series.removePriceLine(prevLine);
+      } catch {
+        // Abaikan jika series baru dibangun ulang
+      }
+    }
+    const nextHandles: IPriceLine[] = [];
+
+    for (const drawing of tickerDrawings) {
+      const color =
+        drawing.kind === "support"
+          ? "#22C55E"
+          : drawing.kind === "resistance"
+          ? "#EF4444"
+          : "#F59E0B";
+      nextHandles.push(
+        series.createPriceLine({
+          price: drawing.price,
+          color,
+          lineWidth: 1,
+          lineStyle: LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: drawing.label,
+        })
+      );
+    }
+
+    if (activeDraftSetup.entry && activeDraftSetup.entry > 0) {
+      nextHandles.push(
+        series.createPriceLine({
+          price: activeDraftSetup.entry,
+          color: "#2DD4BF",
+          lineWidth: 2,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: "Entry",
+        })
+      );
+    }
+    if (activeDraftSetup.sl && activeDraftSetup.sl > 0) {
+      nextHandles.push(
+        series.createPriceLine({
+          price: activeDraftSetup.sl,
+          color: "#EF4444",
+          lineWidth: 2,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "SL",
+        })
+      );
+    }
+    if (activeDraftSetup.tp && activeDraftSetup.tp > 0) {
+      nextHandles.push(
+        series.createPriceLine({
+          price: activeDraftSetup.tp,
+          color: "#22C55E",
+          lineWidth: 2,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "TP",
+        })
+      );
+    }
+
+    customPriceLinesRef.current = nextHandles;
+  }, [
+    tickerDrawings,
+    activeDraftSetup,
+    ticker,
+    timeframe,
+    chartType,
+    points.length,
+    showVolume,
+    showMa20,
+    showMa50,
+    showEma20,
+    showBollinger,
+    showRsi,
+    showMacd,
+    showFairValue,
+    showTargetBuy,
+  ]);
 
   // Format tanggal Indonesia untuk tooltip
   const formatTooltipDate = (rawTime: string | number) => {
@@ -1177,6 +1375,42 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                 Target
               </button>
             )}
+
+            {/* Alat Gambar S/R & Setup Risk/Reward di Grafik */}
+            <button
+              type="button"
+              onClick={() => setDrawMode((prev) => (prev === "sr" ? "none" : "sr"))}
+              className={`px-2 py-1 rounded text-[11px] font-mono border transition inline-flex items-center gap-1 ${
+                drawMode === "sr"
+                  ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
+                  : tickerDrawings.length > 0
+                  ? "bg-[#161E2B] border-[#2DD4BF]/40 text-[#2DD4BF]"
+                  : "bg-[#080B10] border-[#1E2736] text-slate-400 hover:text-slate-200"
+              }`}
+              title="Tambah garis Horizontal Support / Resistance dengan klik langsung di grafik"
+            >
+              <Minus className="w-3 h-3" aria-hidden="true" />
+              <span>+ S/R</span>
+              {tickerDrawings.length > 0 && (
+                <span className="px-1 rounded-full bg-black/30 text-[9.5px] tnum">
+                  {tickerDrawings.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDrawMode((prev) => (prev === "setup" ? "none" : "setup"))}
+              className={`px-2 py-1 rounded text-[11px] font-sans border transition inline-flex items-center gap-1 ${
+                drawMode === "setup"
+                  ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
+                  : "bg-[#080B10] border-[#1E2736] text-slate-400 hover:text-slate-200"
+              }`}
+              title="Klik Entry, Stop Loss, dan Take Profit langsung di grafik lalu kirim ke Kalkulator Lot"
+            >
+              <Crosshair className="w-3 h-3" aria-hidden="true" />
+              <span>Setup R/R</span>
+            </button>
           </div>
 
           <div className="hidden md:flex items-center space-x-1.5 text-[11px] text-slate-400">
@@ -1329,6 +1563,138 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         )}
       </div>
 
+      {/* Strip Interaktif Alat Gambar S/R & Setup Entry/SL/TP */}
+      {(drawMode !== "none" || tickerDrawings.length > 0) && (
+        <div className="px-3.5 py-1.5 bg-[#0D131D] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans">
+          {drawMode === "sr" ? (
+            <div className="flex flex-wrap items-center gap-2 text-slate-200">
+              <span className="px-1.5 py-0.5 rounded bg-[#1E7B85]/25 border border-[#2DD4BF]/40 text-[#2DD4BF] font-mono text-[10px] font-semibold">
+                Mode Garis S/R
+              </span>
+              <span className="text-slate-400">
+                Klik di bawah harga untuk <strong className="text-[#22C55E]">Support</strong> atau di atas harga untuk <strong className="text-[#EF4444]">Resistance</strong>.
+              </span>
+            </div>
+          ) : drawMode === "setup" ? (
+            <div className="flex flex-wrap items-center gap-2 text-slate-200 font-mono tnum">
+              <span className="px-1.5 py-0.5 rounded bg-[#1E7B85]/25 border border-[#2DD4BF]/40 text-[#2DD4BF] text-[10px] font-semibold font-sans">
+                {!activeDraftSetup.entry
+                  ? "1/3 Klik harga Entry"
+                  : !activeDraftSetup.sl
+                  ? "2/3 Klik Stop Loss"
+                  : !activeDraftSetup.tp
+                  ? "3/3 Klik Take Profit"
+                  : "Setup R/R siap"}
+              </span>
+              <span className="text-[#2DD4BF]">
+                E: {activeDraftSetup.entry ? formatNumber(activeDraftSetup.entry) : "—"}
+              </span>
+              <span className="text-[#F87171]">
+                SL: {activeDraftSetup.sl ? formatNumber(activeDraftSetup.sl) : "—"}
+              </span>
+              <span className="text-[#22C55E]">
+                TP: {activeDraftSetup.tp ? formatNumber(activeDraftSetup.tp) : "—"}
+              </span>
+              {activeDraftSetup.entry &&
+                activeDraftSetup.sl &&
+                activeDraftSetup.tp &&
+                activeDraftSetup.entry > activeDraftSetup.sl &&
+                activeDraftSetup.tp > activeDraftSetup.entry && (
+                  <>
+                    <span className="text-slate-300">
+                      (1 :{" "}
+                      {formatDesimal(
+                        (activeDraftSetup.tp - activeDraftSetup.entry) /
+                          (activeDraftSetup.entry - activeDraftSetup.sl),
+                        2
+                      )}
+                      )
+                    </span>
+                    {onApplyTradeSetup && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onApplyTradeSetup({
+                            ticker,
+                            entryPrice: activeDraftSetup.entry!,
+                            stopLossPrice: activeDraftSetup.sl!,
+                            takeProfitPrice: activeDraftSetup.tp!,
+                            syncId: Date.now(),
+                          });
+                        }}
+                        className="px-2 py-0.5 rounded bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] font-sans font-bold text-[10.5px] transition"
+                      >
+                        Kirim ke Kalkulator Lot
+                      </button>
+                    )}
+                  </>
+                )}
+              <button
+                type="button"
+                onClick={() =>
+                  setDraftSetupState({ ticker, entry: undefined, sl: undefined, tp: undefined })
+                }
+                className="text-[10px] text-slate-400 hover:text-white underline font-sans"
+              >
+                Ulangi
+              </button>
+            </div>
+          ) : (
+            <span className="text-[10.5px] text-slate-400 font-mono">
+              Level S/R ({ticker}):
+            </span>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1 font-mono tnum">
+            {tickerDrawings.map((line) => (
+              <span
+                key={line.id}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] ${
+                  line.kind === "support"
+                    ? "bg-[#22C55E]/12 border-[#22C55E]/35 text-[#22C55E]"
+                    : line.kind === "resistance"
+                    ? "bg-[#EF4444]/12 border-[#EF4444]/35 text-[#F87171]"
+                    : "bg-amber-500/12 border-amber-500/35 text-amber-300"
+                }`}
+              >
+                <span>
+                  {line.kind === "support" ? "S" : line.kind === "resistance" ? "R" : "L"}{" "}
+                  {formatNumber(line.price)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeChartHorizontalLine(ticker, line.id)}
+                  aria-label={`Hapus garis ${line.label} ${formatNumber(line.price)}`}
+                  className="hover:text-white transition"
+                >
+                  <X className="w-2.5 h-2.5" aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+            {tickerDrawings.length > 0 && (
+              <button
+                type="button"
+                onClick={() => clearChartHorizontalLines(ticker)}
+                title={`Bersihkan semua garis S/R ${ticker}`}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/[0.04] hover:bg-[#EF4444]/20 border border-white/[0.08] text-[10px] text-slate-400 hover:text-[#FCA5A5] font-sans transition"
+              >
+                <Trash2 className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>Bersihkan</span>
+              </button>
+            )}
+            {drawMode !== "none" && (
+              <button
+                type="button"
+                onClick={() => setDrawMode("none")}
+                className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[10px] text-slate-300 font-sans transition"
+              >
+                Selesai
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Peringatan jika terdeteksi selisih wajar antara bar riwayat dan harga live */}
       {priceConsistency.isNoticeable && priceConsistency.isConsistent && (
         <div className="bg-[#451A03]/80 border-b border-[#78350F] px-4 py-1.5 flex items-center justify-between text-[11px] text-[#FDE047] font-sans">
@@ -1393,7 +1759,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
             )}
           </div>
         ) : (
-          <div ref={containerRef} className="w-full h-full" />
+          <div
+            ref={containerRef}
+            className={`w-full h-full ${drawMode !== "none" ? "cursor-crosshair" : ""}`}
+          />
         )}
       </div>
 

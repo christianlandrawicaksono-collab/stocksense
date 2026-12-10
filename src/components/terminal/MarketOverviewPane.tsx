@@ -533,12 +533,14 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
         )}
 
         {compactSubTab === "macro" && (
-          <div className="flex-1 overflow-y-auto terminal-scroll pr-0.5 max-h-[305px]">
+          <div className="flex-1 overflow-y-auto terminal-scroll pr-0.5 max-h-[365px]">
             <MacroSensitivityMatrix
               compact
               macroTickers={macroTickers}
               provider={provider}
               onSelectStock={onSelectStock}
+              customWatchlist={customWatchlist}
+              quotes={quotes}
             />
           </div>
         )}
@@ -1177,6 +1179,8 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
             macroTickers={macroTickers}
             provider={provider}
             onSelectStock={onSelectStock}
+            customWatchlist={customWatchlist}
+            quotes={quotes}
           />
         </div>
       </div>

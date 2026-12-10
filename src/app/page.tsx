@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   Suspense,
@@ -32,6 +33,14 @@ import {
   completeModeChunkLoading,
   type LoadingGateTarget,
 } from "@/lib/loading-gate";
+import {
+  buildAlertCenterSummary,
+  getBrowserAlertsPrefServerSnapshot,
+  readBrowserAlertsPrefSnapshot,
+  subscribeBrowserAlertsPref,
+  triggerSafeBrowserNotification,
+  writeBrowserAlertsPref,
+} from "@/lib/alert-center";
 
 function ChunkLoadingBeacon({
   mode,
@@ -329,6 +338,7 @@ function HomeContent() {
     addToWatchlist,
     toggleWatchlist,
     saveWatchlistMeta,
+    paperPendingOrders,
     canvasWorkspace,
     canvasTheme,
     buildThesisBoardFromNews,
@@ -759,6 +769,73 @@ function HomeContent() {
     return summarizeWatchlistBuySignals(customWatchlist, watchlistNotes, priceByTicker);
   }, [customWatchlist, watchlistNotes, quotes, provider]);
 
+  const alertSummary = useMemo(
+    () =>
+      buildAlertCenterSummary({
+        watchlistBuySummary,
+        pendingOrders: paperPendingOrders,
+        liveNewsItems: liveNews.items,
+        customWatchlist,
+      }),
+    [watchlistBuySummary, paperPendingOrders, liveNews.items, customWatchlist]
+  );
+
+  const browserAlertsFlag = useSyncExternalStore(
+    subscribeBrowserAlertsPref,
+    readBrowserAlertsPrefSnapshot,
+    getBrowserAlertsPrefServerSnapshot
+  );
+  const browserAlertsEnabled = browserAlertsFlag === "1";
+
+  const handleToggleBrowserAlerts = useCallback(() => {
+    if (browserAlertsEnabled) {
+      writeBrowserAlertsPref(false);
+      return;
+    }
+    if (typeof window !== "undefined" && typeof Notification !== "undefined") {
+      if (Notification.permission === "default") {
+        void Notification.requestPermission().then((perm) => {
+          writeBrowserAlertsPref(perm === "granted");
+        });
+        return;
+      }
+      writeBrowserAlertsPref(Notification.permission === "granted");
+      return;
+    }
+    writeBrowserAlertsPref(true);
+  }, [browserAlertsEnabled]);
+
+  const notifiedAlertKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!browserAlertsEnabled) return;
+    for (const hit of watchlistBuySummary.hitItems) {
+      const key = `buy-hit:${hit.ticker}:${hit.targetBuyPrice}`;
+      if (!notifiedAlertKeysRef.current.has(key)) {
+        notifiedAlertKeysRef.current.add(key);
+        triggerSafeBrowserNotification(
+          `${hit.ticker} Masuk Area Beli`,
+          `Harga ${formatRupiah(hit.price)} menyentuh target beli ${formatRupiah(hit.targetBuyPrice)}.`
+        );
+      }
+    }
+  }, [browserAlertsEnabled, watchlistBuySummary.hitItems]);
+
+  useEffect(() => {
+    if (!browserAlertsEnabled || !pendingOrderToast || pendingOrderToast.kind !== "ok") return;
+    const key = `order-toast:${pendingOrderToast.text}`;
+    if (!notifiedAlertKeysRef.current.has(key)) {
+      notifiedAlertKeysRef.current.add(key);
+      triggerSafeBrowserNotification("Order Paper Trading Tereksekusi", pendingOrderToast.text);
+    }
+  }, [browserAlertsEnabled, pendingOrderToast]);
+
+  const ihsgChangePercent = useMemo(() => {
+    const match = macroTickers.find((m) => m.symbol.trim().toUpperCase() === "IHSG");
+    return match && typeof match.change === "number" && Number.isFinite(match.change)
+      ? match.change
+      : undefined;
+  }, [macroTickers]);
+
   const quickRailStockMeta = useMemo(() => {
     const curated = STOCKS_DATA.find((s) => s.ticker === selectedTicker);
     const q = quotes[selectedTicker];
@@ -932,7 +1009,19 @@ function HomeContent() {
         onModeChange={handleModeChange}
         onOpenAiModal={() => setIsAiModalOpen((prev) => !prev)}
         watchlistBuySummary={watchlistBuySummary}
+        alertSummary={alertSummary}
+        pendingOrders={paperPendingOrders}
         onSelectBuySignalTicker={handleSelectTicker}
+        onSelectAlertNews={(item) => {
+          const targetTicker = item.tickers[0];
+          if (targetTicker) {
+            handleSelectStockFromNews(targetTicker, "", item.title, item);
+          } else {
+            handleModeChange("berita");
+          }
+        }}
+        browserAlertsEnabled={browserAlertsEnabled}
+        onToggleBrowserAlerts={handleToggleBrowserAlerts}
         surfaceTheme={isLight ? "light" : "dark"}
       />
 
@@ -1196,6 +1285,7 @@ function HomeContent() {
                         quotes={quotes}
                         onSelectTicker={handleSelectTicker}
                         syncedTradeSetup={timeMachineToDeskSetup}
+                        ihsgChangePercent={ihsgChangePercent}
                         onOpenTimeMachine={(setup) => {
                           setDeskToTimeMachineSetup(setup);
                           setTerminalTabJump({ tab: "timemachine", seq: Date.now() });
@@ -1315,6 +1405,7 @@ function HomeContent() {
                           setIsMobileDeskDrawerOpen(false);
                         }}
                         syncedTradeSetup={timeMachineToDeskSetup}
+                        ihsgChangePercent={ihsgChangePercent}
                         onOpenTimeMachine={(setup) => {
                           setDeskToTimeMachineSetup(setup);
                           setTerminalTabJump({ tab: "timemachine", seq: Date.now() });
