@@ -9,11 +9,15 @@ import {
 import {
   aiAnalyzeRequestSchema,
   bookmarkToggleSchema,
+  canvasShareCreateSchema,
+  canvasShareSlugSchema,
   canvasWorkspacePutSchema,
+  chartDrawingsPutSchema,
   guestSyncPayloadSchema,
   isSafeHttpUrl,
   paperPendingOrdersPutSchema,
   paperTradeActionSchema,
+  tradeJournalPutSchema,
   watchlistPutSchema,
 } from "../user-schemas";
 
@@ -195,6 +199,92 @@ describe("User payload validation & security schemas", () => {
 
     const invalid = canvasWorkspacePutSchema.safeParse({ workspace: { boards: [] } });
     expect(invalid.success).toBe(false);
+  });
+
+  it("validates chart drawings PUT payloads with IDX tick snapping and ticker checks", () => {
+    const ok = chartDrawingsPutSchema.safeParse({
+      drawings: {
+        bbca: [
+          { price: 6010, kind: "support", label: "Support Utama" },
+          { price: 6012, kind: "support", label: "Duplikat snap" },
+          { price: 8500, kind: "resistance" },
+        ],
+      },
+    });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data.drawings.BBCA).toHaveLength(2);
+      expect(ok.data.drawings.BBCA[0].price).toBe(8500);
+      expect(ok.data.drawings.BBCA[1].price).toBe(6000);
+    }
+
+    const badTicker = chartDrawingsPutSchema.safeParse({
+      drawings: {
+        INVALID99: [{ price: 1000, kind: "support" }],
+      },
+    });
+    expect(badTicker.success).toBe(false);
+  });
+
+  it("validates trade journal entry payloads and rejects invalid strategy tags", () => {
+    const ok = tradeJournalPutSchema.safeParse({
+      entry: {
+        tradeId: "trade-123",
+        strategy: "DIVIDEND",
+        note: "  Akumulasi menjelang RUPS  ",
+      },
+    });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data.entry.note).toBe("Akumulasi menjelang RUPS");
+    }
+
+    const bad = tradeJournalPutSchema.safeParse({
+      entry: {
+        tradeId: "trade-123",
+        strategy: "YOLO",
+      },
+    });
+    expect(bad.success).toBe(false);
+  });
+
+  it("sanitizes Research Canvas shared snapshot payloads and validates slug format", () => {
+    const ok = canvasShareCreateSchema.safeParse({
+      board: {
+        id: "b-share",
+        title: "Snapshot BBCA",
+        theme: "obsidian",
+        viewport: { x: 0, y: 0, zoom: 1 },
+        nodes: [
+          {
+            id: "n1",
+            type: "news",
+            x: 10,
+            y: 20,
+            width: 280,
+            zIndex: 1,
+            articleId: "a1",
+            title: "Berita Uji",
+            publisher: "Bisnis",
+            publishedWib: "Hari ini",
+            summary: "Ringkas",
+            link: "javascript:alert(1)",
+            sentiment: "NEUTRAL",
+            tickers: ["BBCA"],
+          },
+        ],
+        edges: [],
+      },
+    });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      const node = ok.data.board.nodes[0];
+      expect(node.type === "news" && node.link).toBe("");
+    }
+
+    expect(canvasShareSlugSchema.safeParse("AbCdEf123456").success).toBe(true);
+    expect(canvasShareSlugSchema.safeParse("../etc/passwd").success).toBe(false);
+    expect(canvasShareSlugSchema.safeParse("short").success).toBe(false);
   });
 });
 

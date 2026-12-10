@@ -5,11 +5,13 @@ import {
   addStockNodeToBoard,
   addVideoNodeToBoard,
   bringNodeToFrontNormalized,
+  CANVAS_BOARD_TEMPLATES,
   clampCanvasZoom,
   computeAlignmentSnap,
   computeCatenaryPath,
   computeFitViewport,
   computeFocusNodeViewport,
+  createBoardFromTemplate,
   createEmptyBoard,
   createStarterInvestigationBoard,
   createThesisBoardFromStock,
@@ -374,5 +376,33 @@ describe("research-canvas board mutations & untrusted JSON sanitization", () => 
     const macroNode = fromStock.nodes.find((n) => n.type === "macro");
     expect(macroNode?.type === "macro" && macroNode.symbol).toBe("BRENT");
     expect(fromStock.nodes.filter((n) => n.type === "note")).toHaveLength(3);
+  });
+
+  it("creates valid multi-board quick templates for all 4 curated BEI frameworks", () => {
+    expect(CANVAS_BOARD_TEMPLATES).toHaveLength(4);
+    const seenIds = new Set<string>();
+
+    for (const tpl of CANVAS_BOARD_TEMPLATES) {
+      const board = createBoardFromTemplate(tpl.id, {
+        theme: "obsidian",
+        liveNewsItems: [SAMPLE_NEWS],
+      });
+      expect(board.theme).toBe("obsidian");
+      expect(board.nodes.length).toBeGreaterThanOrEqual(5);
+      expect(board.edges.length).toBeGreaterThanOrEqual(3);
+      expect(seenIds.has(board.id)).toBe(false);
+      seenIds.add(board.id);
+
+      const nodeIds = new Set(board.nodes.map((n) => n.id));
+      for (const edge of board.edges) {
+        expect(nodeIds.has(edge.fromNodeId)).toBe(true);
+        expect(nodeIds.has(edge.toNodeId)).toBe(true);
+      }
+
+      const parsed = parseCanvasWorkspaceJson(
+        JSON.stringify({ version: 1, activeBoardId: board.id, boards: [board] })
+      );
+      expect(parsed?.boards).toHaveLength(1);
+    }
   });
 });

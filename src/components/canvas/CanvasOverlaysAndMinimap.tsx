@@ -3,7 +3,11 @@
 import React from "react";
 import { AnimatePresence, motion, type Transition } from "framer-motion";
 import { Maximize2, Minus, Plus, X } from "lucide-react";
-import type { CanvasNode } from "@/lib/research-canvas";
+import {
+  CANVAS_BOARD_TEMPLATES,
+  type CanvasBoardTemplateId,
+  type CanvasNode,
+} from "@/lib/research-canvas";
 import { RAIL_FOCUS_RING, TOAST_VARIANTS, type CanvasToastState } from "./canvasConstants";
 
 export interface CanvasMinimapProjection {
@@ -26,6 +30,7 @@ interface CanvasOverlaysAndMinimapProps {
   flyoutTransition: Transition;
   minimapData: CanvasMinimapProjection;
   onLoadStarterTemplate: () => void;
+  onCreateBoardFromTemplate: (templateId: CanvasBoardTemplateId) => void;
   onOpenStockInsert: () => void;
   onCancelConnect: () => void;
   onUndo: () => void;
@@ -46,6 +51,7 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
   flyoutTransition,
   minimapData,
   onLoadStarterTemplate,
+  onCreateBoardFromTemplate,
   onOpenStockInsert,
   onCancelConnect,
   onUndo,
@@ -97,6 +103,36 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
               >
                 + Tambah Chart Saham
               </button>
+            </div>
+            <div
+              className={`pt-3 mt-1 border-t ${
+                isWarm ? "border-[#E6E0D2]" : "border-[#1C2536]"
+              }`}
+            >
+              <p
+                className={`font-mono text-[9.5px] uppercase tracking-wider mb-1.5 ${
+                  isWarm ? "text-[#6B6456]" : "text-slate-400"
+                }`}
+              >
+                Atau buka Template Cepat BEI:
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {CANVAS_BOARD_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => onCreateBoardFromTemplate(tpl.id)}
+                    title={tpl.subtitle}
+                    className={`px-2 py-1 rounded-[3px] border text-[11px] font-medium transition ${
+                      isWarm
+                        ? "bg-white hover:bg-[#EFECE3] border-[#D8D1C2] text-[#1D1B18]"
+                        : "bg-[#0D131E] hover:bg-[#172030] border-[#253247] text-slate-200"
+                    }`}
+                  >
+                    {tpl.shortLabel}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>

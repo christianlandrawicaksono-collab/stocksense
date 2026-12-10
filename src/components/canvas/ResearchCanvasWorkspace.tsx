@@ -14,6 +14,7 @@ import { NewsReaderDrawer } from "@/components/news/NewsReaderDrawer";
 import { downloadCanvasPng, downloadCanvasSvg } from "@/lib/canvas-export";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { NewsVideoDeskResponse, NewsVideoItem } from "@/lib/news-video";
+import type { CanvasSharedSnapshotSummary } from "@/lib/user-data-server";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import {
   addMacroNodeToBoard,
@@ -26,6 +27,7 @@ import {
   computeCatenaryPath,
   computeFitViewport,
   computeFocusNodeViewport,
+  createBoardFromTemplate,
   createEmptyBoard,
   createStarterInvestigationBoard,
   findNextPlacement,
@@ -42,6 +44,7 @@ import {
   zoomViewportAroundPoint,
   type CanvasAlignmentGuide,
   type CanvasBoard,
+  type CanvasBoardTemplateId,
   type CanvasEdge,
   type CanvasNewsNode,
   type CanvasNode,
@@ -202,6 +205,12 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isBoardMenuOpen, setIsBoardMenuOpen] = useState(false);
+  const [isShareFlyoutOpen, setIsShareFlyoutOpen] = useState(false);
+  const [sharedSnapshots, setSharedSnapshots] = useState<CanvasSharedSnapshotSummary[]>([]);
+  const [isLoadingSnapshots, setIsLoadingSnapshots] = useState(false);
+  const [isPublishingSnapshot, setIsPublishingSnapshot] = useState(false);
+  const [revokingSnapshotId, setRevokingSnapshotId] = useState<string | null>(null);
+  const [copiedSnapshotId, setCopiedSnapshotId] = useState<string | null>(null);
   const [isRenamingBoard, setIsRenamingBoard] = useState(false);
   const [boardTitleDraft, setBoardTitleDraft] = useState("");
   const [insertDrawer, setInsertDrawer] = useState<{
@@ -248,8 +257,13 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const isCompactViewport = stageSize.width < 640;
 
   const isRailExpanded = isCompactViewport
-    ? (isRailPinned || isRenamingBoard) && !isBoardMenuOpen
-    : isRailPinned || isRailHovered || isRailFocused || isBoardMenuOpen || isRenamingBoard;
+    ? (isRailPinned || isRenamingBoard) && !isBoardMenuOpen && !isShareFlyoutOpen
+    : isRailPinned ||
+      isRailHovered ||
+      isRailFocused ||
+      isBoardMenuOpen ||
+      isShareFlyoutOpen ||
+      isRenamingBoard;
 
   const railTransition = shouldReduceMotion ? REDUCED_TRANSITION : RAIL_SPRING;
   const flyoutTransition = shouldReduceMotion ? REDUCED_TRANSITION : FLYOUT_SPRING;
@@ -1415,6 +1429,135 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     flashToast(`Papan "${nextBoard.title}" dibuat`);
   }, [commitWorkspace, flashToast]);
 
+  const handleCreateBoardFromTemplate = useCallback(
+    (templateId: CanvasBoardTemplateId) => {
+      const current = workspaceRef.current;
+      if (current.boards.length >= MAX_CANVAS_BOARDS) {
+        flashToast(`Maksimal ${MAX_CANVAS_BOARDS} papan tersimpan`);
+        return;
+      }
+      const nextBoard = createBoardFromTemplate(templateId, {
+        theme: activeBoardRef.current.theme,
+        liveNewsItems,
+        quotes,
+        macroTickers,
+      });
+      commitWorkspace(
+        {
+          ...current,
+          activeBoardId: nextBoard.id,
+          boards: [...current.boards, nextBoard],
+        },
+        { recordUndo: true }
+      );
+      setSelectedNodeId(null);
+      setSelectedEdgeId(null);
+      setIsBoardMenuOpen(false);
+      flashToast(`Template "${nextBoard.title}" dibuat`, { canUndo: true });
+    },
+    [commitWorkspace, flashToast, liveNewsItems, macroTickers, quotes]
+  );
+
+  const loadSharedSnapshots = useCallback(async () => {
+    if (!isAuthenticated) return;
+    setIsLoadingSnapshots(true);
+    try {
+      const res = await fetch("/api/user/canvas/share", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { snapshots?: CanvasSharedSnapshotSummary[] };
+      if (Array.isArray(data.snapshots)) {
+        setSharedSnapshots(data.snapshots);
+      }
+    } catch {
+      // Abaikan gangguan sementara saat memuat daftar tautan
+    } finally {
+      setIsLoadingSnapshots(false);
+    }
+  }, [isAuthenticated]);
+
+  const handleToggleShareFlyout = useCallback(() => {
+    setIsShareFlyoutOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsBoardMenuOpen(false);
+        setInsertDrawer((d) => ({ ...d, open: false }));
+        setIsSearchOpen(false);
+        if (isAuthenticated) {
+          void loadSharedSnapshots();
+        }
+      }
+      return next;
+    });
+  }, [isAuthenticated, loadSharedSnapshots]);
+
+  const handleCopySnapshotLink = useCallback(
+    (snapshotId: string) => {
+      const url = `${window.location.origin}/canvas/share/${snapshotId}`;
+      void navigator.clipboard?.writeText(url).catch(() => {});
+      setCopiedSnapshotId(snapshotId);
+      flashToast("Tautan snapshot read-only disalin");
+      window.setTimeout(() => {
+        setCopiedSnapshotId((cur) => (cur === snapshotId ? null : cur));
+      }, 2200);
+    },
+    [flashToast]
+  );
+
+  const handlePublishSnapshot = useCallback(async () => {
+    if (!isAuthenticated) return;
+    const board = activeBoardRef.current;
+    if (board.nodes.length === 0) {
+      flashToast("Tambahkan minimal 1 kartu sebelum membagikan snapshot");
+      return;
+    }
+    setIsPublishingSnapshot(true);
+    try {
+      const res = await fetch("/api/user/canvas/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ board }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        snapshot?: CanvasSharedSnapshotSummary;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.snapshot) {
+        throw new Error(data.error || "Gagal menerbitkan snapshot Canvas.");
+      }
+      setSharedSnapshots((prev) => [data.snapshot!, ...prev]);
+      handleCopySnapshotLink(data.snapshot.id);
+    } catch (err: unknown) {
+      flashToast(err instanceof Error ? err.message : "Gagal membagikan snapshot");
+    } finally {
+      setIsPublishingSnapshot(false);
+    }
+  }, [flashToast, handleCopySnapshotLink, isAuthenticated]);
+
+  const handleRevokeSnapshot = useCallback(
+    async (snapshotId: string) => {
+      if (!isAuthenticated) return;
+      setRevokingSnapshotId(snapshotId);
+      try {
+        const res = await fetch(
+          `/api/user/canvas/share?id=${encodeURIComponent(snapshotId)}`,
+          { method: "DELETE" }
+        );
+        if (!res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(data.error || "Gagal mencabut tautan snapshot.");
+        }
+        setSharedSnapshots((prev) => prev.filter((s) => s.id !== snapshotId));
+        flashToast("Tautan snapshot dicabut");
+      } catch (err: unknown) {
+        flashToast(err instanceof Error ? err.message : "Gagal mencabut tautan snapshot");
+      } finally {
+        setRevokingSnapshotId(null);
+      }
+    },
+    [flashToast, isAuthenticated]
+  );
+
   const handleLoadStarterTemplate = useCallback(() => {
     const starter = createStarterInvestigationBoard(liveNewsItems, quotes);
     mutateActiveBoard(
@@ -1764,6 +1907,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           railTransition={railTransition}
           flyoutTransition={flyoutTransition}
           isBoardMenuOpen={isBoardMenuOpen}
+          isShareFlyoutOpen={isShareFlyoutOpen}
           isRenamingBoard={isRenamingBoard}
           boardTitleDraft={boardTitleDraft}
           toolMode={toolMode}
@@ -1771,13 +1915,33 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           isSearchOpen={isSearchOpen}
           canUndo={undoStack.length > 0}
           canRedo={redoStack.length > 0}
+          sharedSnapshots={sharedSnapshots}
+          isLoadingSnapshots={isLoadingSnapshots}
+          isPublishingSnapshot={isPublishingSnapshot}
+          revokingSnapshotId={revokingSnapshotId}
+          copiedSnapshotId={copiedSnapshotId}
           onRailMouseEnter={handleRailMouseEnter}
           onRailMouseLeave={handleRailMouseLeave}
           onRailFocusCapture={handleRailFocusCapture}
           onRailBlurCapture={handleRailBlurCapture}
-          onToggleBoardMenu={() => setIsBoardMenuOpen((prev) => !prev)}
+          onToggleBoardMenu={() => {
+            setIsBoardMenuOpen((prev) => {
+              const next = !prev;
+              if (next) {
+                setIsShareFlyoutOpen(false);
+                setInsertDrawer((d) => ({ ...d, open: false }));
+                setIsSearchOpen(false);
+              }
+              return next;
+            });
+          }}
+          onToggleShareFlyout={handleToggleShareFlyout}
+          onPublishSnapshot={() => void handlePublishSnapshot()}
+          onCopySnapshotLink={handleCopySnapshotLink}
+          onRevokeSnapshot={(id) => void handleRevokeSnapshot(id)}
           onStartRenameBoard={() => {
             setIsBoardMenuOpen(false);
+            setIsShareFlyoutOpen(false);
             setBoardTitleDraft(activeBoard.title);
             setIsRenamingBoard(true);
           }}
@@ -1799,13 +1963,17 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
             if (mode === "select") setConnectSourceNodeId(null);
             else setSelectedEdgeId(null);
           }}
-          onToggleInsertDrawer={(tab) =>
+          onToggleInsertDrawer={(tab) => {
+            setIsBoardMenuOpen(false);
+            setIsShareFlyoutOpen(false);
             setInsertDrawer((prev) => ({
               open: !(prev.open && prev.tab === tab),
               tab,
-            }))
-          }
+            }));
+          }}
           onToggleSearch={() => {
+            setIsBoardMenuOpen(false);
+            setIsShareFlyoutOpen(false);
             setIsSearchOpen((prev) => !prev);
             setBoardSearchQuery("");
           }}
@@ -1820,6 +1988,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           onRequestImportJson={() => fileInputRef.current?.click()}
           onSelectBoard={handleSelectBoard}
           onCreateNewBoard={handleCreateNewBoard}
+          onCreateBoardFromTemplate={handleCreateBoardFromTemplate}
           onLoadStarterTemplate={handleLoadStarterTemplate}
           onDeleteCurrentBoard={handleDeleteCurrentBoard}
         />
@@ -1931,6 +2100,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           flyoutTransition={flyoutTransition}
           minimapData={minimapData}
           onLoadStarterTemplate={handleLoadStarterTemplate}
+          onCreateBoardFromTemplate={handleCreateBoardFromTemplate}
           onOpenStockInsert={() => setInsertDrawer({ open: true, tab: "stock" })}
           onCancelConnect={() => setConnectSourceNodeId(null)}
           onUndo={handleUndo}

@@ -265,3 +265,11 @@ export function saveTradeJournalEntry(params: {
   const next = upsertTradeJournalEntry(current, params);
   writeTradeJournalStorage(next);
 }
+
+export function removeTradeJournalEntryStorage(tradeId: string): void {
+  const current = parseTradeJournalJson(readTradeJournalStorageSnapshot());
+  const next = removeTradeJournalEntry(current, tradeId);
+  if (next !== current) {
+    writeTradeJournalStorage(next);
+  }
+}

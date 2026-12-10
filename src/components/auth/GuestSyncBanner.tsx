@@ -37,6 +37,12 @@ export const GuestSyncBanner: React.FC<GuestSyncBannerProps> = ({ isLight }) => 
   if (guestDataPresence.hasCanvasWorkspace) {
     summaryParts.push("papan Research Canvas");
   }
+  if (guestDataPresence.chartDrawingsCount > 0) {
+    summaryParts.push(`${guestDataPresence.chartDrawingsCount} garis S/R chart`);
+  }
+  if (guestDataPresence.tradeJournalCount > 0) {
+    summaryParts.push(`${guestDataPresence.tradeJournalCount} catatan jurnal`);
+  }
 
   const handleSync = async () => {
     const res = await syncGuestDataToCloud();

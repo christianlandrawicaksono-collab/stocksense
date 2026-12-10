@@ -43,3 +43,6 @@ next-env.d.ts
 
 # local agent skills
 /.agents/
+
+# local product roadmap
+/ROADMAP.md

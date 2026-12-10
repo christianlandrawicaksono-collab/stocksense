@@ -1509,6 +1509,493 @@ export function createThesisBoardFromStock(
   };
 }
 
+export type CanvasBoardTemplateId =
+  | "macro-banks"
+  | "commodity-cycle"
+  | "dividend-value"
+  | "earnings-catalyst";
+
+export interface CanvasBoardTemplateMeta {
+  id: CanvasBoardTemplateId;
+  title: string;
+  shortLabel: string;
+  subtitle: string;
+  tickers: readonly string[];
+}
+
+export const CANVAS_BOARD_TEMPLATES: readonly CanvasBoardTemplateMeta[] = [
+  {
+    id: "macro-banks",
+    title: "Transmisi Makro -> Bank Big-4",
+    shortLabel: "Makro -> Bank",
+    subtitle: "US 10Y, USD/IDR & BI-Rate ke BBCA, BMRI, BBRI",
+    tickers: ["BBCA", "BMRI", "BBRI"],
+  },
+  {
+    id: "commodity-cycle",
+    title: "Siklus Komoditas & Energi BEI",
+    shortLabel: "Komoditas BEI",
+    subtitle: "Brent, Coal & Gold ke ADRO, ANTM, MEDC",
+    tickers: ["ADRO", "ANTM", "MEDC"],
+  },
+  {
+    id: "dividend-value",
+    title: "Rotasi Dividen & Value Defensif",
+    shortLabel: "Dividen & Value",
+    subtitle: "Kandidat imbal hasil & valuasi PBV/PER menarik",
+    tickers: ["BBRI", "TLKM", "ASII"],
+  },
+  {
+    id: "earnings-catalyst",
+    title: "Katalis Laba & Aksi Korporasi",
+    shortLabel: "Katalis Laba",
+    subtitle: "Pantau kuartal berjalan, margin & arus dana asing",
+    tickers: ["ICBP", "BBCA"],
+  },
+];
+
+function buildStockNodeForTemplate(
+  ticker: string,
+  x: number,
+  y: number,
+  zIndex: number,
+  quotes: Record<string, MarketQuote> = {}
+): CanvasStockNode {
+  const q = quotes[ticker];
+  const u = IDX_UNIVERSE_BY_TICKER.get(ticker);
+  return {
+    id: generateCanvasId("stock"),
+    type: "stock",
+    x,
+    y,
+    width: 272,
+    zIndex,
+    ticker,
+    name: q?.name || u?.name || `${ticker} Tbk`,
+    sector: q?.sector || u?.sector || "Saham BEI",
+    range: "3Bl",
+  };
+}
+
+function buildMacroNodeForTemplate(
+  symbol: string,
+  x: number,
+  y: number,
+  zIndex: number,
+  macroTickers: readonly MarketTickerItem[] = []
+): CanvasMacroNode {
+  const live = macroTickers.find((m) => m.symbol.toUpperCase() === symbol.toUpperCase());
+  return {
+    id: generateCanvasId("macro"),
+    type: "macro",
+    x,
+    y,
+    width: 268,
+    zIndex,
+    symbol,
+    name: live?.name || symbol,
+    note: MACRO_TRANSMISSION_HINTS[symbol] || `Pantau pergerakan ${symbol} terhadap arus dana BEI.`,
+  };
+}
+
+/**
+ * Membangun papan investigasi dari 4 template riset BEI terkurasi (100% deterministik & manual).
+ */
+export function createBoardFromTemplate(
+  templateId: CanvasBoardTemplateId,
+  opts: {
+    theme?: CanvasTheme;
+    liveNewsItems?: readonly LiveMarketNewsItem[];
+    quotes?: Record<string, MarketQuote>;
+    macroTickers?: readonly MarketTickerItem[];
+  } = {}
+): CanvasBoard {
+  const theme = opts.theme ?? "warm";
+  const quotes = opts.quotes ?? {};
+  const macroTickers = opts.macroTickers ?? [];
+  const liveNewsItems = opts.liveNewsItems ?? [];
+
+  if (templateId === "macro-banks") {
+    const zoneMacro = generateCanvasId("zone");
+    const zoneBanks = generateCanvasId("zone");
+    const mYield = buildMacroNodeForTemplate("US 10Y", 68, 96, 2, macroTickers);
+    const mFx = buildMacroNodeForTemplate("USD/IDR", 68, 304, 3, macroTickers);
+    const sBbca = buildStockNodeForTemplate("BBCA", 412, 96, 4, quotes);
+    const sBmri = buildStockNodeForTemplate("BMRI", 720, 96, 5, quotes);
+    const noteId = generateCanvasId("note");
+
+    const nodes: CanvasNode[] = [
+      {
+        id: zoneMacro,
+        type: "zone",
+        title: "Jalur Transmisi Moneter",
+        tone: "amber",
+        x: 36,
+        y: 36,
+        width: 336,
+        height: 492,
+        zIndex: 0,
+      },
+      {
+        id: zoneBanks,
+        type: "zone",
+        title: "Proxy Perbankan Big-Caps BEI",
+        tone: "teal",
+        x: 388,
+        y: 36,
+        width: 640,
+        height: 492,
+        zIndex: 0,
+      },
+      mYield,
+      mFx,
+      sBbca,
+      sBmri,
+      {
+        id: noteId,
+        type: "note",
+        x: 412,
+        y: 356,
+        width: 580,
+        zIndex: 6,
+        title: "Checklist Tesis Perbankan (NIM, CoC & Arus Asing)",
+        body: "• Pantau selisih yield SUN 10Y vs US 10Y serta stabilitas USD/IDR di level psikologis.\n• Cek ketahanan CASA (dana murah) & Cost of Credit kuartalan BBCA vs BMRI.\n• Catat area akumulasi bertahap saat foreign outflow mereda.",
+        tone: "emerald",
+      },
+    ];
+
+    const edges: CanvasEdge[] = [
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: mYield.id,
+        toNodeId: sBbca.id,
+        tone: "red",
+        label: "Tekanan Arus Asing",
+        directed: true,
+        style: "dashed",
+      },
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: mFx.id,
+        toNodeId: sBmri.id,
+        tone: "amber",
+        label: "Likuiditas & BI-Rate",
+        directed: true,
+        style: "solid",
+      },
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: sBbca.id,
+        toNodeId: noteId,
+        tone: "teal",
+        label: "Validasi Fundamental",
+        directed: true,
+        style: "solid",
+      },
+    ];
+
+    return {
+      id: generateCanvasId("board"),
+      version: 1,
+      title: "Transmisi Makro -> Bank Big-4",
+      theme,
+      viewport: { x: 48, y: 24, zoom: 0.85 },
+      nodes,
+      edges,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  if (templateId === "commodity-cycle") {
+    const zoneId = generateCanvasId("zone");
+    const mBrent = buildMacroNodeForTemplate("BRENT", 68, 96, 2, macroTickers);
+    const mCoal = buildMacroNodeForTemplate("COAL", 68, 304, 3, macroTickers);
+    const sAdro = buildStockNodeForTemplate("ADRO", 408, 96, 4, quotes);
+    const sAntm = buildStockNodeForTemplate("ANTM", 716, 96, 5, quotes);
+    const noteId = generateCanvasId("note");
+
+    const nodes: CanvasNode[] = [
+      {
+        id: zoneId,
+        type: "zone",
+        title: "Siklus Komoditas & Eksportir USD",
+        tone: "amber",
+        x: 36,
+        y: 36,
+        width: 992,
+        height: 520,
+        zIndex: 0,
+      },
+      mBrent,
+      mCoal,
+      sAdro,
+      sAntm,
+      {
+        id: noteId,
+        type: "note",
+        x: 408,
+        y: 360,
+        width: 580,
+        zIndex: 6,
+        title: "Asumsi ASP, Strip Ratio & Margin Komoditas",
+        body: "• Konversi pendapatan USD memberi lindung nilai alami saat Rupiah melemah.\n• Bandingkan EV/EBITDA & net cash terhadap siklus harga batu bara/nikel/emas.\n• Waspadai perubahan royalti, DMO, dan cuaca operasional kuartal berjalan.",
+        tone: "ivory",
+      },
+    ];
+
+    const edges: CanvasEdge[] = [
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: mCoal.id,
+        toNodeId: sAdro.id,
+        tone: "amber",
+        label: "Driver ASP & Dividen",
+        directed: true,
+        style: "solid",
+      },
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: mBrent.id,
+        toNodeId: sAntm.id,
+        tone: "teal",
+        label: "Biaya Energi & Sentimen",
+        directed: true,
+        style: "dashed",
+      },
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: sAdro.id,
+        toNodeId: noteId,
+        tone: "red",
+        label: "Risiko Siklus",
+        directed: true,
+        style: "solid",
+      },
+    ];
+
+    return {
+      id: generateCanvasId("board"),
+      version: 1,
+      title: "Siklus Komoditas & Energi BEI",
+      theme,
+      viewport: { x: 48, y: 24, zoom: 0.85 },
+      nodes,
+      edges,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  if (templateId === "dividend-value") {
+    const zoneId = generateCanvasId("zone");
+    const sBbri = buildStockNodeForTemplate("BBRI", 68, 96, 2, quotes);
+    const sTlkm = buildStockNodeForTemplate("TLKM", 376, 96, 3, quotes);
+    const sAsii = buildStockNodeForTemplate("ASII", 684, 96, 4, quotes);
+    const noteYield = generateCanvasId("note");
+    const noteRisk = generateCanvasId("note");
+
+    const nodes: CanvasNode[] = [
+      {
+        id: zoneId,
+        type: "zone",
+        title: "Keranjang Dividen & Value Investing BEI",
+        tone: "teal",
+        x: 36,
+        y: 36,
+        width: 960,
+        height: 556,
+        zIndex: 0,
+      },
+      sBbri,
+      sTlkm,
+      sAsii,
+      {
+        id: noteYield,
+        type: "note",
+        x: 68,
+        y: 372,
+        width: 428,
+        zIndex: 5,
+        title: "1. Kriteria Margin of Safety & Payout Ratio",
+        body: "• Target Dividend Yield bersih > bunga deposito/SBN ritel setelah pajak.\n• Pastikan Free Cash Flow konsisten menutup pembayaran dividen tahunan.\n• Cek posisi P/E & PBV band terhadap rerata 5 tahun di Terminal.",
+        tone: "emerald",
+      },
+      {
+        id: noteRisk,
+        type: "note",
+        x: 528,
+        y: 372,
+        width: 428,
+        zIndex: 6,
+        title: "2. Jebakan Value (Value Trap) & Jadwal Cum-Date",
+        body: "• Hindari dividen tinggi yang berasal dari penjualan aset satu kali (one-off).\n• Catat potensi volatilitas harga pasca ex-date (dividend trap).\n• Rencanakan akumulasi bertahap jauh sebelum pengumuman RUPS.",
+        tone: "crimson",
+      },
+    ];
+
+    const edges: CanvasEdge[] = [
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: sBbri.id,
+        toNodeId: noteYield,
+        tone: "teal",
+        label: "Yield Perbankan",
+        directed: true,
+        style: "solid",
+      },
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: sTlkm.id,
+        toNodeId: noteYield,
+        tone: "teal",
+        label: "Defensif FCF",
+        directed: true,
+        style: "solid",
+      },
+      {
+        id: generateCanvasId("edge"),
+        fromNodeId: sAsii.id,
+        toNodeId: noteRisk,
+        tone: "red",
+        label: "Pantau Siklus Laba",
+        directed: true,
+        style: "dashed",
+      },
+    ];
+
+    return {
+      id: generateCanvasId("board"),
+      version: 1,
+      title: "Rotasi Dividen & Value Defensif",
+      theme,
+      viewport: { x: 48, y: 24, zoom: 0.85 },
+      nodes,
+      edges,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  // "earnings-catalyst"
+  const zoneId = generateCanvasId("zone");
+  const mIhsg = buildMacroNodeForTemplate("IHSG", 68, 96, 2, macroTickers);
+  const sIcbp = buildStockNodeForTemplate("ICBP", 396, 96, 3, quotes);
+  const sBbca = buildStockNodeForTemplate("BBCA", 704, 96, 4, quotes);
+  const noteBull = generateCanvasId("note");
+  const noteBear = generateCanvasId("note");
+  const matchingStory = liveNewsItems.find(
+    (n) => n.tickers.includes("ICBP") || n.tickers.includes("BBCA")
+  );
+
+  const nodes: CanvasNode[] = [
+    {
+      id: zoneId,
+      type: "zone",
+      title: "Katalis Laba Kuartalan & Aksi Korporasi",
+      tone: "crimson",
+      x: 36,
+      y: 36,
+      width: 980,
+      height: 560,
+      zIndex: 0,
+    },
+    mIhsg,
+    sIcbp,
+    sBbca,
+    {
+      id: noteBull,
+      type: "note",
+      x: 396,
+      y: 368,
+      width: 280,
+      zIndex: 5,
+      title: "Skenario Bull & Kejutan Margin",
+      body: "• Pertumbuhan pendapatan YoY & ekspansi Gross/Operating Margin.\n• Katalis aksi korporasi (buyback, ekspansi kapasitas, atau akuisisi).",
+      tone: "emerald",
+    },
+    {
+      id: noteBear,
+      type: "note",
+      x: 704,
+      y: 368,
+      width: 280,
+      zIndex: 6,
+      title: "Batas Invalidasi & Stop-Loss",
+      body: "• Revisi turun panduan manajemen atau kenaikan beban bahan baku/bunga.\n• Tentukan level support kunci di chart Terminal sebelum entry.",
+      tone: "crimson",
+    },
+  ];
+
+  const edges: CanvasEdge[] = [
+    {
+      id: generateCanvasId("edge"),
+      fromNodeId: mIhsg.id,
+      toNodeId: sIcbp.id,
+      tone: "amber",
+      label: "Sentimen Pasar",
+      directed: true,
+      style: "dashed",
+    },
+    {
+      id: generateCanvasId("edge"),
+      fromNodeId: sIcbp.id,
+      toNodeId: noteBull,
+      tone: "teal",
+      label: "Margin & Volume",
+      directed: true,
+      style: "solid",
+    },
+    {
+      id: generateCanvasId("edge"),
+      fromNodeId: sBbca.id,
+      toNodeId: noteBear,
+      tone: "red",
+      label: "Manajemen Risiko",
+      directed: true,
+      style: "dashed",
+    },
+  ];
+
+  if (matchingStory) {
+    const newsId = generateCanvasId("news");
+    nodes.push({
+      id: newsId,
+      type: "news",
+      x: 68,
+      y: 296,
+      width: 276,
+      zIndex: 7,
+      articleId: matchingStory.id,
+      title: matchingStory.title,
+      publisher: matchingStory.publisher,
+      publishedWib: matchingStory.publishedWib,
+      summary: matchingStory.summary,
+      link: sanitizeSafeUrl(matchingStory.link),
+      sentiment: matchingStory.sentiment,
+      tickers: [...matchingStory.tickers].slice(0, 5),
+      imageUrl: sanitizeSafeUrl(matchingStory.imageUrl) || undefined,
+    });
+    edges.push({
+      id: generateCanvasId("edge"),
+      fromNodeId: newsId,
+      toNodeId: sIcbp.id,
+      tone: "teal",
+      label: "Katalis Berita",
+      directed: true,
+      style: "solid",
+    });
+  }
+
+  return {
+    id: generateCanvasId("board"),
+    version: 1,
+    title: "Katalis Laba & Aksi Korporasi",
+    theme,
+    viewport: { x: 48, y: 24, zoom: 0.85 },
+    nodes,
+    edges,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 /**
  * Memindahkan 1 kartu non-zona ke lapisan teratas sambil menormalisasi ulang seluruh zIndex
  * non-zona menjadi rentang padat 1..N agar zIndex tidak pernah melampaui layer tali SVG atau kartu drag.

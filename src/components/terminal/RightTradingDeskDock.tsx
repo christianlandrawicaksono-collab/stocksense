@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowDownRight,
@@ -22,11 +22,6 @@ import {
   TRADE_STRATEGY_OPTIONS,
   getStrategyBadgeClass,
   getStrategyLabel,
-  getTradeJournalServerSnapshot,
-  parseTradeJournalJson,
-  readTradeJournalStorageSnapshot,
-  saveTradeJournalEntry,
-  subscribeTradeJournalStorage,
   type TradeStrategyTag,
 } from "@/lib/trade-journal";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
@@ -94,13 +89,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
 }) => {
   const shouldReduceMotion = useReducedMotion();
 
-  // --- Trade Journal Store ---
-  const journalJson = useSyncExternalStore(
-    subscribeTradeJournalStorage,
-    readTradeJournalStorageSnapshot,
-    getTradeJournalServerSnapshot
-  );
-  const journalMap = useMemo(() => parseTradeJournalJson(journalJson), [journalJson]);
+  // --- Trade Journal Store (Cloud when authenticated, localStorage when Guest) ---
   const [selectedStrategy, setSelectedStrategy] = useState<TradeStrategyTag>("VALUE");
   const [journalNoteInput, setJournalNoteInput] = useState<string>("");
   const [editingTradeId, setEditingTradeId] = useState<string | null>(null);
@@ -193,6 +182,8 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     resetPaperPortfolio,
     paperPendingOrders: pendingOrders,
     savePaperPendingOrders,
+    tradeJournal: journalMap,
+    saveTradeJournal,
   } = useUserCloudData();
 
   const livePriceMap = useMemo(() => {
@@ -292,7 +283,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     }
     const newestTrade = res.state.history[0];
     if (newestTrade && newestTrade.ticker === ticker) {
-      saveTradeJournalEntry({
+      saveTradeJournal({
         tradeId: newestTrade.id,
         strategy: selectedStrategy,
         note: journalNoteInput,
@@ -317,7 +308,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
     }
     const newestTrade = res.state.history[0];
     if (newestTrade && newestTrade.ticker === ticker) {
-      saveTradeJournalEntry({
+      saveTradeJournal({
         tradeId: newestTrade.id,
         strategy: selectedStrategy,
         note: journalNoteInput,
@@ -1083,7 +1074,7 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                saveTradeJournalEntry({
+                                saveTradeJournal({
                                   tradeId: tr.id,
                                   strategy: editingDraftStrategy,
                                   note: editingDraftNote,
