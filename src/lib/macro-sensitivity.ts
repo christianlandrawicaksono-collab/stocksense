@@ -1,6 +1,71 @@
 import type { MarketTickerItem } from "@/types/market";
+import { IDX_UNIVERSE_BY_TICKER } from "@/lib/idx-universe";
+import { STOCKS_DATA } from "@/data/stocksData";
+import { formatDesimal } from "@/lib/format";
 
 export type MacroDriverId = "USD_IDR" | "US_10Y" | "DXY" | "BRENT" | "COAL" | "GOLD" | "SP500";
+export type MacroShockOverrides = Partial<Record<MacroDriverId, number>>;
+
+export interface MacroShockPreset {
+  id: string;
+  label: string;
+  description: string;
+  shocks: MacroShockOverrides;
+}
+
+export const MACRO_SHOCK_PRESETS: readonly MacroShockPreset[] = [
+  {
+    id: "rupiah_yield_crisis",
+    label: "Krisis Rupiah & Yield",
+    description: "Simulasi USD/IDR +3,0%, US 10Y +4,0%, DXY +2,5%, S&P 500 -3,0%, Brent +1,5%",
+    shocks: { USD_IDR: 3.0, US_10Y: 4.0, DXY: 2.5, SP500: -3.0, BRENT: 1.5 },
+  },
+  {
+    id: "commodity_rally",
+    label: "Reli Komoditas",
+    description: "Simulasi lonjakan energi & logam: Brent +5,0%, Coal +5,0%, Gold +2,5%",
+    shocks: { BRENT: 5.0, COAL: 5.0, GOLD: 2.5, USD_IDR: 0.5 },
+  },
+  {
+    id: "fed_pivot_riskon",
+    label: "Risk-On / Fed Pivot",
+    description: "Simulasi pelonggaran global: US 10Y -4,0%, DXY -2,5%, USD/IDR -2,0%, S&P +3,0%",
+    shocks: { US_10Y: -4.0, DXY: -2.5, USD_IDR: -2.0, SP500: 3.0, GOLD: 1.5 },
+  },
+  {
+    id: "neutral_reset",
+    label: "Reset (0%)",
+    description: "Kembalikan seluruh kejutan simulasi menjadi 0%",
+    shocks: { USD_IDR: 0, US_10Y: 0, DXY: 0, BRENT: 0, COAL: 0, GOLD: 0, SP500: 0 },
+  },
+];
+
+export interface PortfolioMacroHoldingInput {
+  ticker: string;
+  sector?: string;
+  weightPct: number;
+  valueRp?: number;
+}
+
+export interface PortfolioMacroHoldingImpact {
+  ticker: string;
+  sectorLabel: string;
+  weightPct: number;
+  netImpulse: number;
+  estimatedImpactPct: number;
+  signal: MacroSignalKind;
+}
+
+export interface PortfolioMacroShockResult {
+  sourceMode: "paper" | "watchlist";
+  totalImpulseScore: number;
+  estimatedPortfolioImpactPct: number;
+  estimatedImpactRp: number | null;
+  signal: MacroSignalKind;
+  holdings: PortfolioMacroHoldingImpact[];
+  mostExposedTicker: string | null;
+  bestHedgeTicker: string | null;
+}
 
 export type MacroSensitivityWeight = -2 | -1 | 0 | 1 | 2;
 export type MacroSignalKind = "TAILWIND" | "NEUTRAL" | "HEADWIND";
@@ -564,4 +629,140 @@ export function getSectorMacroContext(
   );
   if (!specMatch) return null;
   return matrix.rows.find((row) => row.sectorKey === specMatch.sectorKey) ?? null;
+}
+
+/**
+ * Evaluates a What-If macro shock scenario by overlaying simulated percent shocks (-10%..+10%)
+ * onto the structural Macro-to-Sector transmission matrix.
+ */
+export function evaluateMacroShockScenario(
+  macroTickers: MarketTickerItem[],
+  shockOverrides: MacroShockOverrides
+): MacroSectorMatrixResult {
+  const syntheticTickers: MarketTickerItem[] = DRIVER_SPECS.map((spec) => {
+    const existing = findMatchingTicker(macroTickers, spec.aliases);
+    const hasOverride = typeof shockOverrides[spec.id] === "number";
+    const shockVal = hasOverride
+      ? clamp(shockOverrides[spec.id] as number, -10, 10)
+      : existing?.change ?? 0;
+
+    return {
+      symbol: spec.aliases[0],
+      name: existing?.name ?? spec.label,
+      value: hasOverride
+        ? `Sim ${shockVal > 0 ? "+" : ""}${formatDesimal(shockVal, 1)}%`
+        : existing?.value ?? "—",
+      change: Number(shockVal.toFixed(2)),
+      isPositive: shockVal >= 0,
+      isFallback: existing?.isFallback ?? false,
+    };
+  });
+
+  return evaluateMacroSectorMatrix(syntheticTickers);
+}
+
+const CURATED_SECTOR_BY_TICKER = new Map(STOCKS_DATA.map((s) => [s.ticker, s.sector]));
+
+function resolveHoldingSectorRow(
+  ticker: string,
+  explicitSector: string | undefined,
+  rows: readonly MacroSectorRow[]
+): MacroSectorRow | null {
+  const upper = ticker.trim().toUpperCase();
+  const sectorCandidate =
+    explicitSector ||
+    IDX_UNIVERSE_BY_TICKER.get(upper)?.sector ||
+    CURATED_SECTOR_BY_TICKER.get(upper) ||
+    "";
+  if (!sectorCandidate) return null;
+  const lower = sectorCandidate.toLowerCase();
+  const specMatch = SECTOR_SPECS.find((s) =>
+    s.matchTokens.some((tok) => lower.includes(tok))
+  );
+  if (!specMatch) return null;
+  return rows.find((r) => r.sectorKey === specMatch.sectorKey) ?? null;
+}
+
+/**
+ * Stress-tests the user's Paper Portfolio or Watchlist proxy against a macro matrix scenario.
+ * Note: Returns an illustrative structural sensitivity estimate (not a guaranteed price forecast).
+ */
+export function simulatePortfolioMacroShock(
+  matrix: MacroSectorMatrixResult,
+  holdings: readonly PortfolioMacroHoldingInput[],
+  sourceMode: "paper" | "watchlist"
+): PortfolioMacroShockResult {
+  if (holdings.length === 0) {
+    return {
+      sourceMode,
+      totalImpulseScore: 0,
+      estimatedPortfolioImpactPct: 0,
+      estimatedImpactRp: null,
+      signal: "NEUTRAL",
+      holdings: [],
+      mostExposedTicker: null,
+      bestHedgeTicker: null,
+    };
+  }
+
+  const rawWeightSum = holdings.reduce(
+    (sum, h) => sum + (Number.isFinite(h.weightPct) && h.weightPct > 0 ? h.weightPct : 0),
+    0
+  );
+  const equalWeight = 100 / holdings.length;
+
+  let weightedImpulse = 0;
+  let totalValueRp = 0;
+  let hasValues = true;
+
+  const impacts: PortfolioMacroHoldingImpact[] = holdings.map((h) => {
+    const ticker = h.ticker.trim().toUpperCase();
+    const normWeight =
+      rawWeightSum > 0 && Number.isFinite(h.weightPct) && h.weightPct > 0
+        ? (h.weightPct / rawWeightSum) * 100
+        : equalWeight;
+
+    if (typeof h.valueRp === "number" && Number.isFinite(h.valueRp) && h.valueRp > 0) {
+      totalValueRp += h.valueRp;
+    } else {
+      hasValues = false;
+    }
+
+    const row = resolveHoldingSectorRow(ticker, h.sector, matrix.rows);
+    const netImpulse = row?.netImpulse ?? 0;
+    const signal: MacroSignalKind = row?.signal ?? "NEUTRAL";
+    const estimatedImpactPct = Number(clamp(netImpulse * 1.65, -12, 12).toFixed(2));
+    weightedImpulse += netImpulse * (normWeight / 100);
+
+    return {
+      ticker,
+      sectorLabel: row?.sectorLabel ?? (h.sector || "Sektor Lain"),
+      weightPct: Number(normWeight.toFixed(1)),
+      netImpulse,
+      estimatedImpactPct,
+      signal,
+    };
+  });
+
+  const totalImpulseScore = Number(weightedImpulse.toFixed(2));
+  const estimatedPortfolioImpactPct = Number(clamp(totalImpulseScore * 1.65, -12, 12).toFixed(2));
+  const estimatedImpactRp =
+    hasValues && totalValueRp > 0
+      ? Math.round(totalValueRp * (estimatedPortfolioImpactPct / 100))
+      : null;
+
+  const sortedByImpact = [...impacts].sort((a, b) => a.estimatedImpactPct - b.estimatedImpactPct);
+  const worst = sortedByImpact[0];
+  const best = sortedByImpact[sortedByImpact.length - 1];
+
+  return {
+    sourceMode,
+    totalImpulseScore,
+    estimatedPortfolioImpactPct,
+    estimatedImpactRp,
+    signal: classifySignal(totalImpulseScore, 0.14),
+    holdings: impacts.sort((a, b) => Math.abs(b.estimatedImpactPct) - Math.abs(a.estimatedImpactPct)),
+    mostExposedTicker: worst && worst.estimatedImpactPct < -0.15 ? worst.ticker : null,
+    bestHedgeTicker: best && best.estimatedImpactPct > 0.15 ? best.ticker : null,
+  };
 }

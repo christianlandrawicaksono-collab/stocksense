@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { evaluateMacroSectorMatrix, getSectorMacroContext } from "../macro-sensitivity";
+import {
+  MACRO_SHOCK_PRESETS,
+  evaluateMacroSectorMatrix,
+  evaluateMacroShockScenario,
+  getSectorMacroContext,
+  simulatePortfolioMacroShock,
+} from "../macro-sensitivity";
 import type { MarketTickerItem } from "@/types/market";
 
 describe("macro-to-sector transmission model", () => {
@@ -50,5 +56,36 @@ describe("macro-to-sector transmission model", () => {
 
     const unknown = getSectorMacroContext("Unknown Sector", feed);
     expect(unknown).toBeNull();
+  });
+
+  it("evaluates What-If macro shock presets and stresses portfolio / watchlist holdings", () => {
+    const crisis = MACRO_SHOCK_PRESETS.find((p) => p.id === "rupiah_yield_crisis")!;
+    const matrix = evaluateMacroShockScenario([], crisis.shocks);
+    expect(matrix.activeDriverCount).toBeGreaterThanOrEqual(5);
+
+    const financials = matrix.rows.find((r) => r.sectorKey === "Financials")!;
+    const energy = matrix.rows.find((r) => r.sectorKey === "Energy")!;
+    expect(financials.signal).toBe("HEADWIND");
+    expect(energy.signal).toBe("TAILWIND");
+
+    // Heavy bank portfolio in Paper Trading mode suffers negative impact
+    const bankPortImpact = simulatePortfolioMacroShock(
+      matrix,
+      [
+        { ticker: "BBCA", weightPct: 70, valueRp: 70_000_000 },
+        { ticker: "ADRO", weightPct: 30, valueRp: 30_000_000 },
+      ],
+      "paper"
+    );
+    expect(bankPortImpact.sourceMode).toBe("paper");
+    expect(bankPortImpact.estimatedPortfolioImpactPct).toBeLessThan(0);
+    expect(bankPortImpact.estimatedImpactRp).not.toBeNull();
+    expect(bankPortImpact.mostExposedTicker).toBe("BBCA");
+    expect(bankPortImpact.bestHedgeTicker).toBe("ADRO");
+
+    // Empty holdings & unknown sector degrade gracefully
+    const emptyRes = simulatePortfolioMacroShock(matrix, [], "watchlist");
+    expect(emptyRes.holdings).toHaveLength(0);
+    expect(emptyRes.estimatedPortfolioImpactPct).toBe(0);
   });
 });

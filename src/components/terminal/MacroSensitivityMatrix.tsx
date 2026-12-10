@@ -1,23 +1,31 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Compass, Minus } from "lucide-react";
-import { formatPersen } from "@/lib/format";
+import { ArrowDownRight, ArrowUpRight, Briefcase, Compass, Minus, SlidersHorizontal } from "lucide-react";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
+import { formatDesimal, formatPersen, formatRupiah } from "@/lib/format";
 import {
+  MACRO_SHOCK_PRESETS,
   evaluateMacroSectorMatrix,
+  evaluateMacroShockScenario,
+  simulatePortfolioMacroShock,
   type MacroDriverId,
   type MacroSectorCell,
   type MacroSectorRow,
   type MacroSensitivityWeight,
+  type MacroShockOverrides,
   type MacroSignalKind,
+  type PortfolioMacroHoldingInput,
 } from "@/lib/macro-sensitivity";
-import type { MarketProvider } from "@/lib/market-data";
+import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { MarketTickerItem } from "@/types/market";
 
 interface MacroSensitivityMatrixProps {
   macroTickers: MarketTickerItem[];
   provider: MarketProvider;
   onSelectStock: (ticker: string) => void;
+  customWatchlist?: string[];
+  quotes?: Record<string, MarketQuote>;
   compact?: boolean;
 }
 
@@ -77,9 +85,72 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
   macroTickers,
   provider,
   onSelectStock,
+  customWatchlist = [],
+  quotes = {},
   compact = false,
 }) => {
-  const matrix = useMemo(() => evaluateMacroSectorMatrix(macroTickers), [macroTickers]);
+  const { paperPortfolio } = useUserCloudData();
+  const [matrixMode, setMatrixMode] = useState<"live" | "whatif">("live");
+  const [shockOverrides, setShockOverrides] = useState<MacroShockOverrides>(
+    () => ({ ...MACRO_SHOCK_PRESETS[0].shocks })
+  );
+  const [activePresetId, setActivePresetId] = useState<string>("rupiah_yield_crisis");
+
+  const matrix = useMemo(
+    () =>
+      matrixMode === "whatif"
+        ? evaluateMacroShockScenario(macroTickers, shockOverrides)
+        : evaluateMacroSectorMatrix(macroTickers),
+    [macroTickers, matrixMode, shockOverrides]
+  );
+
+  const portfolioHoldings = useMemo<{
+    sourceMode: "paper" | "watchlist";
+    items: PortfolioMacroHoldingInput[];
+  }>(() => {
+    const posList = Object.values(paperPortfolio.positions);
+    if (posList.length > 0) {
+      const valued = posList.map((pos) => {
+        const px = quotes[pos.ticker]?.price ?? pos.avgPrice;
+        const val = Math.max(0, pos.lots * 100 * px);
+        return {
+          ticker: pos.ticker,
+          sector: quotes[pos.ticker]?.sector,
+          val,
+        };
+      });
+      const sumVal = valued.reduce((s, v) => s + v.val, 0);
+      return {
+        sourceMode: "paper",
+        items: valued.map((v) => ({
+          ticker: v.ticker,
+          sector: v.sector,
+          weightPct: sumVal > 0 ? (v.val / sumVal) * 100 : 100 / valued.length,
+          valueRp: v.val,
+        })),
+      };
+    }
+
+    const fallbackWatch = customWatchlist.slice(0, 12);
+    return {
+      sourceMode: "watchlist",
+      items: fallbackWatch.map((ticker) => ({
+        ticker,
+        sector: quotes[ticker]?.sector,
+        weightPct: fallbackWatch.length > 0 ? 100 / fallbackWatch.length : 0,
+      })),
+    };
+  }, [paperPortfolio.positions, quotes, customWatchlist]);
+
+  const portfolioShock = useMemo(
+    () =>
+      simulatePortfolioMacroShock(
+        matrix,
+        portfolioHoldings.items,
+        portfolioHoldings.sourceMode
+      ),
+    [matrix, portfolioHoldings]
+  );
 
   const [selectedCellKey, setSelectedCellKey] = useState<{
     sectorKey: string;
@@ -96,10 +167,44 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
   }, [matrix, selectedCellKey]);
 
   return (
-    <div className="space-y-2.5 text-xs font-sans">
-      {/* Top Macro Summary Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div
+      className={`space-y-2.5 text-xs font-sans ${
+        compact && matrixMode === "whatif" ? "max-h-[410px] overflow-y-auto terminal-scroll pr-0.5" : ""
+      }`}
+    >
+      {/* Top Macro Mode Toggle & Summary Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+          <div
+            className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]"
+            role="group"
+            aria-label="Mode matriks sensitivitas makro"
+          >
+            <button
+              type="button"
+              onClick={() => setMatrixMode("live")}
+              className={`px-2 py-0.5 rounded transition ${
+                matrixMode === "live"
+                  ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Live Makro
+            </button>
+            <button
+              type="button"
+              onClick={() => setMatrixMode("whatif")}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition ${
+                matrixMode === "whatif"
+                  ? "bg-[#1E7B85] text-white font-semibold"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <SlidersHorizontal className="w-2.5 h-2.5" aria-hidden="true" />
+              <span>Simulasi What-If</span>
+            </button>
+          </div>
+
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0E15] border border-white/[0.07] text-slate-300">
             <Compass className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
             <span>Tailwind:</span>
@@ -117,16 +222,92 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
 
         <span
           className={`px-2 py-0.5 rounded border text-[9.5px] font-mono ${
-            provider === "yahoo" && matrix.activeDriverCount > 0
+            matrixMode === "whatif"
+              ? "bg-amber-500/15 border-amber-500/35 text-amber-300"
+              : provider === "yahoo" && matrix.activeDriverCount > 0
               ? "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]"
               : "bg-white/[0.04] border-white/[0.08] text-slate-400"
           }`}
         >
-          {provider === "yahoo" && matrix.activeDriverCount > 0
+          {matrixMode === "whatif"
+            ? "Skenario What-If"
+            : provider === "yahoo" && matrix.activeDriverCount > 0
             ? `Live Makro (${matrix.activeDriverCount}/${matrix.drivers.length})`
             : "Model Transmisi Ilustrasi"}
         </span>
       </div>
+
+      {/* What-If Scenario Controls (Presets + Driver Sliders) */}
+      {matrixMode === "whatif" && (
+        <div className="rounded-lg bg-[#0B0E15] border border-[#1E7B85]/35 p-2.5 space-y-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {MACRO_SHOCK_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                title={preset.description}
+                onClick={() => {
+                  setActivePresetId(preset.id);
+                  setShockOverrides({ ...preset.shocks });
+                }}
+                className={`px-2 py-0.5 rounded border text-[10px] transition ${
+                  activePresetId === preset.id
+                    ? "bg-[#1E7B85]/25 border-[#2DD4BF]/50 text-[#2DD4BF] font-semibold"
+                    : "bg-[#080A0F] border-white/[0.08] text-slate-300 hover:border-white/25"
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {matrix.drivers.map((driver) => {
+              const val = shockOverrides[driver.id] ?? 0;
+              return (
+                <div
+                  key={driver.id}
+                  className="px-2 py-1.5 rounded bg-[#080A0F] border border-white/[0.06] space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-1 text-[10px] font-mono tnum">
+                    <span className="text-slate-300 font-semibold">{driver.shortLabel}</span>
+                    <span
+                      className={`font-bold ${
+                        val > 0
+                          ? "text-[#22C55E]"
+                          : val < 0
+                          ? "text-[#EF4444]"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      {formatPersen(val, 1, true)}
+                    </span>
+                  </div>
+                  <input
+                    id={`macro-whatif-${driver.id}`}
+                    name={`macroWhatIf-${driver.id}`}
+                    type="range"
+                    min={-5}
+                    max={5}
+                    step={0.5}
+                    value={val}
+                    aria-label={`Simulasi kejutan ${driver.label}`}
+                    onChange={(e) => {
+                      const nextVal = Number(e.target.value);
+                      setActivePresetId("custom");
+                      setShockOverrides((prev) => ({
+                        ...prev,
+                        [driver.id]: nextVal,
+                      }));
+                    }}
+                    className="w-full h-1.5 accent-[#2DD4BF] cursor-pointer"
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Interactive Matrix Grid */}
       <div className="overflow-x-auto terminal-scroll rounded-lg border border-white/[0.07] bg-[#080A0F]">
@@ -229,6 +410,78 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
           </tbody>
         </table>
       </div>
+
+      {/* Stress-Test Portofolio / Watchlist Impact Card */}
+      {portfolioShock.holdings.length > 0 && (
+        <div className="rounded-lg bg-[#0B0E15] border border-white/[0.07] p-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+            <div className="flex items-center gap-1.5">
+              <Briefcase className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
+              <span className="font-semibold text-slate-100">
+                Stress-Test {portfolioShock.sourceMode === "paper" ? "Portofolio Virtual" : "Portofolio Pantauan"}
+              </span>
+              <span className="px-1.5 py-0.2 rounded bg-white/[0.05] border border-white/[0.08] font-mono text-[9.5px] text-slate-400">
+                {portfolioShock.sourceMode === "paper" ? "Paper Trading" : "Proxy Watchlist"}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 font-mono tnum">
+              <span
+                className={`font-bold text-xs ${
+                  portfolioShock.estimatedPortfolioImpactPct > 0.15
+                    ? "text-[#22C55E]"
+                    : portfolioShock.estimatedPortfolioImpactPct < -0.15
+                    ? "text-[#EF4444]"
+                    : "text-slate-300"
+                }`}
+              >
+                {formatPersen(portfolioShock.estimatedPortfolioImpactPct, 2, true)}
+              </span>
+              {portfolioShock.estimatedImpactRp !== null && (
+                <span className="text-[10px] text-slate-400">
+                  ({portfolioShock.estimatedImpactRp >= 0 ? "+" : "-"}
+                  {formatRupiah(Math.abs(portfolioShock.estimatedImpactRp))})
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-slate-400">
+            <div className="flex flex-wrap items-center gap-1">
+              {portfolioShock.holdings.slice(0, 6).map((h) => (
+                <button
+                  key={h.ticker}
+                  type="button"
+                  onClick={() => onSelectStock(h.ticker)}
+                  title={`${h.sectorLabel} (${formatDesimal(h.weightPct, 0)}% bobot)`}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono tnum transition ${
+                    h.signal === "TAILWIND"
+                      ? "bg-[#22C55E]/12 border-[#22C55E]/35 text-[#22C55E] hover:bg-[#22C55E]/20"
+                      : h.signal === "HEADWIND"
+                      ? "bg-[#EF4444]/12 border-[#EF4444]/35 text-[#F87171] hover:bg-[#EF4444]/20"
+                      : "bg-[#080A0F] border-white/[0.08] text-slate-300 hover:text-white"
+                  }`}
+                >
+                  <span className="font-bold">{h.ticker}</span>
+                  <span>{formatPersen(h.estimatedImpactPct, 1, true)}</span>
+                </button>
+              ))}
+            </div>
+            {(portfolioShock.mostExposedTicker || portfolioShock.bestHedgeTicker) && (
+              <span className="text-[9.5px] font-mono">
+                {portfolioShock.mostExposedTicker && (
+                  <span className="text-[#F87171] mr-2">
+                    Rentan: {portfolioShock.mostExposedTicker}
+                  </span>
+                )}
+                {portfolioShock.bestHedgeTicker && (
+                  <span className="text-[#22C55E]">Lindung Nilai: {portfolioShock.bestHedgeTicker}</span>
+                )}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Live Transmission Inspector Strip */}
       <div className="rounded-lg bg-[#0B0E15] border border-white/[0.07] p-2.5 space-y-1.5">
