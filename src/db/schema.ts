@@ -12,7 +12,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { DEFAULT_PAPER_CASH_RP } from "../lib/paper-trading";
-import type { CanvasWorkspaceState } from "../lib/research-canvas";
+import type { CanvasBoard, CanvasWorkspaceState } from "../lib/research-canvas";
 
 // ============================================================================
 // Better Auth Core Tables (aligned with better-auth v1.7.x Drizzle adapter)
@@ -205,6 +205,67 @@ export const researchCanvasWorkspaces = pgTable("research_canvas_workspaces", {
   workspaceJson: jsonb("workspace_json").$type<CanvasWorkspaceState>().notNull(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+export const chartDrawings = pgTable(
+  "chart_drawings",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ticker: varchar("ticker", { length: 4 }).notNull(),
+    price: integer("price").notNull(),
+    kind: varchar("kind", { length: 16 }).notNull(), // "support" | "resistance" | "note"
+    label: varchar("label", { length: 24 }).notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("chart_drawings_user_ticker_price_uidx").on(
+      table.userId,
+      table.ticker,
+      table.price
+    ),
+    index("chart_drawings_user_ticker_idx").on(table.userId, table.ticker),
+  ]
+);
+
+export const tradeJournalEntries = pgTable(
+  "trade_journal_entries",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    tradeId: varchar("trade_id", { length: 120 }).notNull(),
+    strategy: varchar("strategy", { length: 16 }).notNull(), // "VALUE" | "BREAKOUT" | "DIVIDEND" | "SWING" | "MACRO"
+    note: varchar("note", { length: 180 }).notNull().default(""),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("trade_journal_entries_user_trade_uidx").on(table.userId, table.tradeId),
+    index("trade_journal_entries_user_updated_idx").on(table.userId, table.updatedAt),
+  ]
+);
+
+export const canvasSharedSnapshots = pgTable(
+  "canvas_shared_snapshots",
+  {
+    id: varchar("id", { length: 32 }).primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    boardId: varchar("board_id", { length: 80 }).notNull(),
+    title: varchar("title", { length: 120 }).notNull(),
+    theme: varchar("theme", { length: 16 }).notNull().default("warm"),
+    authorLabel: varchar("author_label", { length: 64 }).notNull().default("Analis StocksSense"),
+    boardJson: jsonb("board_json").$type<CanvasBoard>().notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("canvas_shared_snapshots_user_created_idx").on(table.userId, table.createdAt),
+  ]
+);
 
 // ============================================================================
 // Security: Serverless Sliding-Window Rate Limiter Storage

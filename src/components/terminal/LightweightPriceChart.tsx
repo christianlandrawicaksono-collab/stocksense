@@ -18,18 +18,10 @@ import {
   TickMarkType,
   SeriesMarker,
 } from "lightweight-charts";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { SPRING_SNAP } from "./terminalMotion";
 import { MarketHistoryPoint, HistoryRange, HISTORY_RANGES, MarketProvider } from "@/lib/market-data";
 import { computeLiveCandleBar } from "@/lib/live-candle";
-import {
-  addChartHorizontalLine,
-  clearChartHorizontalLines,
-  getChartDrawingsServerSnapshot,
-  parseChartDrawingsJson,
-  readChartDrawingsStorageSnapshot,
-  removeChartHorizontalLine,
-  subscribeChartDrawingsStorage,
-} from "@/lib/chart-drawings";
 import {
   getChartPrefsServerSnapshot,
   parseChartPreferencesJson,
@@ -57,6 +49,7 @@ import {
   AlertCircle,
   AlertTriangle,
   BarChart2,
+  Cloud,
   Crosshair,
   Maximize2,
   Minimize2,
@@ -155,18 +148,20 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   }>({ viewKey: "", range: null });
   const pointByTimeRef = useRef<Map<string, MarketHistoryPoint>>(new Map());
 
-  // Persistent Horizontal S/R Drawings + Click-to-Set Entry/SL/TP Setup
-  const drawingsJson = useSyncExternalStore(
-    subscribeChartDrawingsStorage,
-    readChartDrawingsStorageSnapshot,
-    getChartDrawingsServerSnapshot
-  );
+  // Persistent Horizontal S/R Drawings (Cloud when authenticated, localStorage when Guest)
+  const {
+    isAuthenticated,
+    syncStatus,
+    chartDrawings,
+    addChartDrawing,
+    removeChartDrawing,
+    clearChartDrawings,
+  } = useUserCloudData();
   const tickerDrawings = useMemo(() => {
     const cleanTicker = ticker.trim().toUpperCase();
     if (!cleanTicker) return [];
-    const parsed = parseChartDrawingsJson(drawingsJson);
-    return parsed[cleanTicker] ?? [];
-  }, [drawingsJson, ticker]);
+    return chartDrawings[cleanTicker] ?? [];
+  }, [chartDrawings, ticker]);
 
   const [drawMode, setDrawMode] = useState<"none" | "sr" | "setup">("none");
   const [draftSetupState, setDraftSetupState] = useState<{
@@ -187,12 +182,14 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   const tickerRef = useRef(ticker);
   const currentPriceRef = useRef(currentPrice);
   const draftSetupRef = useRef(activeDraftSetup);
+  const addChartDrawingRef = useRef(addChartDrawing);
   useEffect(() => {
     drawModeRef.current = drawMode;
     tickerRef.current = ticker;
     currentPriceRef.current = currentPrice;
     draftSetupRef.current = activeDraftSetup;
-  }, [drawMode, ticker, currentPrice, activeDraftSetup]);
+    addChartDrawingRef.current = addChartDrawing;
+  }, [drawMode, ticker, currentPrice, activeDraftSetup, addChartDrawing]);
 
   useEffect(() => {
     if (drawMode === "none") return;
@@ -1001,7 +998,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       if (!activeTkr) return;
 
       if (mode === "sr") {
-        addChartHorizontalLine(activeTkr, {
+        addChartDrawingRef.current(activeTkr, {
           price: snapped,
           currentPrice: currentPriceRef.current,
         });
@@ -1663,7 +1660,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => removeChartHorizontalLine(ticker, line.id)}
+                  onClick={() => removeChartDrawing(ticker, line.id)}
                   aria-label={`Hapus garis ${line.label} ${formatNumber(line.price)}`}
                   className="hover:text-white transition"
                 >
@@ -1674,13 +1671,27 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
             {tickerDrawings.length > 0 && (
               <button
                 type="button"
-                onClick={() => clearChartHorizontalLines(ticker)}
+                onClick={() => clearChartDrawings(ticker)}
                 title={`Bersihkan semua garis S/R ${ticker}`}
                 className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/[0.04] hover:bg-[#EF4444]/20 border border-white/[0.08] text-[10px] text-slate-400 hover:text-[#FCA5A5] font-sans transition"
               >
                 <Trash2 className="w-2.5 h-2.5" aria-hidden="true" />
                 <span>Bersihkan</span>
               </button>
+            )}
+            {isAuthenticated && tickerDrawings.length > 0 && (
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-sans ${
+                  syncStatus === "error"
+                    ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
+                    : syncStatus === "saving"
+                    ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                    : "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]"
+                }`}
+              >
+                <Cloud className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>{syncStatus === "saving" ? "Menyimpan..." : "Cloud"}</span>
+              </span>
             )}
             {drawMode !== "none" && (
               <button

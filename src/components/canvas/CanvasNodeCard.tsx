@@ -45,6 +45,7 @@ interface CanvasNodeCardProps {
   isDragging: boolean;
   isConnectSource: boolean;
   isConnectMode: boolean;
+  readOnly?: boolean;
   dragTilt?: { rx: number; ry: number };
   onSelect: (nodeId: string) => void;
   onCardPointerDown: (nodeId: string, e: React.PointerEvent<HTMLDivElement>) => void;
@@ -340,6 +341,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
   isDragging,
   isConnectSource,
   isConnectMode,
+  readOnly = false,
   dragTilt,
   onSelect,
   onCardPointerDown,
@@ -372,54 +374,62 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
           isSelected ? "ring-1 ring-[#2DD4BF]/60" : ""
         }`}
       >
-        {/* Header Bar yang bisa digeser & diedit */}
+        {/* Header Bar */}
         <div
-          onPointerDown={(e) => onCardPointerDown(node.id, e)}
-          onClick={() => onSelect(node.id)}
-          className={`pointer-events-auto touch-none inline-flex items-center gap-2 px-2.5 py-1 -mt-3.5 ml-3 rounded-[3px] border text-[11px] font-mono uppercase tracking-wider cursor-grab active:cursor-grabbing ${zStyle.label}`}
+          onPointerDown={readOnly ? undefined : (e) => onCardPointerDown(node.id, e)}
+          onClick={readOnly ? undefined : () => onSelect(node.id)}
+          className={`pointer-events-auto touch-none inline-flex items-center gap-2 px-2.5 py-1 -mt-3.5 ml-3 rounded-[3px] border text-[11px] font-mono uppercase tracking-wider ${
+            readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing"
+          } ${zStyle.label}`}
         >
-          <input
-            id={`zone-title-${node.id}`}
-            name={`zone-title-${node.id}`}
-            type="text"
-            aria-label="Judul zona investigasi"
-            value={node.title}
-            onPointerDown={(e) => e.stopPropagation()}
-            onChange={(e) => onUpdateNode(node.id, { title: e.target.value })}
-            className="bg-transparent focus:outline-none w-56 sm:w-72 font-semibold truncate"
-          />
-          <div
-            className="flex items-center gap-1 pl-1 border-l border-current/20"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            {(["teal", "amber", "crimson"] as const).map((tone) => (
-              <button
-                key={tone}
-                type="button"
-                aria-label={`Warna zona ${tone}`}
-                onClick={() => onUpdateNode(node.id, { tone })}
-                className={`w-2.5 h-2.5 rounded-full transition-transform ${
-                  tone === "teal"
-                    ? "bg-[#2DD4BF]"
-                    : tone === "amber"
-                    ? "bg-[#F59E0B]"
-                    : "bg-[#EF4444]"
-                } ${node.tone === tone ? "scale-125 ring-1 ring-white/70" : "opacity-55 hover:opacity-100"}`}
-              />
-            ))}
-            <button
-              type="button"
-              aria-label="Hapus zona"
-              onClick={() => onDeleteNode(node.id)}
-              className="ml-1 opacity-65 hover:opacity-100 hover:text-[#EF4444] transition"
+          {readOnly ? (
+            <span className="font-semibold truncate max-w-[288px]">{node.title}</span>
+          ) : (
+            <input
+              id={`zone-title-${node.id}`}
+              name={`zone-title-${node.id}`}
+              type="text"
+              aria-label="Judul zona investigasi"
+              value={node.title}
+              onPointerDown={(e) => e.stopPropagation()}
+              onChange={(e) => onUpdateNode(node.id, { title: e.target.value })}
+              className="bg-transparent focus:outline-none w-56 sm:w-72 font-semibold truncate"
+            />
+          )}
+          {!readOnly && (
+            <div
+              className="flex items-center gap-1 pl-1 border-l border-current/20"
+              onPointerDown={(e) => e.stopPropagation()}
             >
-              <Trash2 className="w-3 h-3" />
-            </button>
-          </div>
+              {(["teal", "amber", "crimson"] as const).map((tone) => (
+                <button
+                  key={tone}
+                  type="button"
+                  aria-label={`Warna zona ${tone}`}
+                  onClick={() => onUpdateNode(node.id, { tone })}
+                  className={`w-2.5 h-2.5 rounded-full transition-transform ${
+                    tone === "teal"
+                      ? "bg-[#2DD4BF]"
+                      : tone === "amber"
+                      ? "bg-[#F59E0B]"
+                      : "bg-[#EF4444]"
+                  } ${node.tone === tone ? "scale-125 ring-1 ring-white/70" : "opacity-55 hover:opacity-100"}`}
+                />
+              ))}
+              <button
+                type="button"
+                aria-label="Hapus zona"
+                onClick={() => onDeleteNode(node.id)}
+                className="ml-1 opacity-65 hover:opacity-100 hover:text-[#EF4444] transition"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Handle Resize pojok kanan bawah */}
-        {onResizeZonePointerDown && (
+        {!readOnly && onResizeZonePointerDown && (
           <button
             type="button"
             aria-label="Ubah ukuran zona"
@@ -469,11 +479,15 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
   return (
     <div
       data-node-id={node.id}
-      onPointerDown={(e) => onCardPointerDown(node.id, e)}
-      onClick={(e) => {
-        e.stopPropagation();
-        onSelect(node.id);
-      }}
+      onPointerDown={readOnly ? undefined : (e) => onCardPointerDown(node.id, e)}
+      onClick={
+        readOnly
+          ? undefined
+          : (e) => {
+              e.stopPropagation();
+              onSelect(node.id);
+            }
+      }
       style={{
         left: node.x,
         top: node.y,
@@ -484,7 +498,9 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
           ? "box-shadow 160ms ease"
           : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease",
       }}
-      className={`group/card absolute touch-none select-none rounded-[4px] border cursor-grab active:cursor-grabbing ${elevationClass} ${selectionRing} ${
+      className={`group/card absolute touch-none select-none rounded-[4px] border ${
+        readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing"
+      } ${elevationClass} ${selectionRing} ${
         node.type === "note"
           ? NOTE_TONE_STYLES[boardTheme][node.tone].card
           : isWarm
@@ -493,70 +509,85 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
       }`}
     >
       {/* Push-Pin 3D Top-Center — area sentuh 36x36px dengan pin visual 20x20px */}
-      <button
-        type="button"
-        data-pin-node-id={node.id}
-        aria-label={`Pin penghubung tali untuk ${
-          node.type === "stock"
-            ? node.ticker
-            : node.type === "macro"
-            ? node.symbol
-            : node.title
-        }`}
-        title="Tarik dari pin ini ke kartu lain untuk menyambungkan benang merah"
-        onPointerDown={(e) => onPinPointerDown(node.id, e)}
-        onClick={(e) => onPinClick(node.id, e)}
-        className="group/pin touch-none absolute -top-[18px] left-1/2 -translate-x-1/2 z-30 w-9 h-9 flex items-center justify-center cursor-crosshair focus-visible:outline-none"
-      >
-        <span
-          className={`w-5 h-5 rounded-full shadow-[0_3px_6px_rgba(0,0,0,0.45),inset_-1px_-1px_2px_rgba(0,0,0,0.5)] transition-transform group-hover/pin:scale-125 group-focus-visible/pin:ring-2 group-focus-visible/pin:ring-[#1E7B85] flex items-center justify-center ${pinColorStyle}`}
+      {readOnly ? (
+        <div
+          aria-hidden="true"
+          className="absolute -top-[18px] left-1/2 -translate-x-1/2 z-30 w-9 h-9 flex items-center justify-center pointer-events-none"
         >
           <span
-            aria-hidden="true"
-            className="w-1.5 h-1.5 rounded-full bg-white/70 -translate-x-0.5 -translate-y-0.5"
-          />
-        </span>
-      </button>
+            className={`w-5 h-5 rounded-full shadow-[0_3px_6px_rgba(0,0,0,0.45),inset_-1px_-1px_2px_rgba(0,0,0,0.5)] flex items-center justify-center ${pinColorStyle}`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-white/70 -translate-x-0.5 -translate-y-0.5" />
+          </span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          data-pin-node-id={node.id}
+          aria-label={`Pin penghubung tali untuk ${
+            node.type === "stock"
+              ? node.ticker
+              : node.type === "macro"
+              ? node.symbol
+              : node.title
+          }`}
+          title="Tarik dari pin ini ke kartu lain untuk menyambungkan benang merah"
+          onPointerDown={(e) => onPinPointerDown(node.id, e)}
+          onClick={(e) => onPinClick(node.id, e)}
+          className="group/pin touch-none absolute -top-[18px] left-1/2 -translate-x-1/2 z-30 w-9 h-9 flex items-center justify-center cursor-crosshair focus-visible:outline-none"
+        >
+          <span
+            className={`w-5 h-5 rounded-full shadow-[0_3px_6px_rgba(0,0,0,0.45),inset_-1px_-1px_2px_rgba(0,0,0,0.5)] transition-transform group-hover/pin:scale-125 group-focus-visible/pin:ring-2 group-focus-visible/pin:ring-[#1E7B85] flex items-center justify-center ${pinColorStyle}`}
+          >
+            <span
+              aria-hidden="true"
+              className="w-1.5 h-1.5 rounded-full bg-white/70 -translate-x-0.5 -translate-y-0.5"
+            />
+          </span>
+        </button>
+      )}
 
       {/* Mini Quick Actions di Pojok Kanan Atas (muncul saat hover/selected) */}
-      <div
-        onPointerDown={(e) => e.stopPropagation()}
-        className={`absolute top-1.5 right-1.5 z-20 flex items-center gap-0.5 transition-opacity ${
-          isSelected ? "opacity-100" : "opacity-0 group-hover/card:opacity-100"
-        }`}
-      >
-        <button
-          type="button"
-          onClick={(e) => onPinClick(node.id, e)}
-          title="Hubungkan benang ke kartu lain"
-          aria-label="Hubungkan benang"
-          className={`p-1 rounded-[2px] transition ${
-            isConnectSource
-              ? "bg-[#DC2626] text-white"
-              : isWarm
-              ? "hover:bg-[#E9E6DE] text-[#5A6068] hover:text-[#990F3D]"
-              : "hover:bg-[#1A2233] text-slate-400 hover:text-[#F87171]"
+      {!readOnly && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className={`absolute top-1.5 right-1.5 z-20 flex items-center gap-0.5 transition-opacity ${
+            isSelected ? "opacity-100" : "opacity-0 group-hover/card:opacity-100"
           }`}
         >
-          <Link2 className="w-3 h-3" />
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDeleteNode(node.id);
-          }}
-          title="Hapus kartu dari kanvas"
-          aria-label="Hapus kartu"
-          className={`p-1 rounded-[2px] transition ${
-            isWarm
-              ? "hover:bg-[#FEE2E2] text-[#5A6068] hover:text-[#990F3D]"
-              : "hover:bg-red-950/60 text-slate-400 hover:text-red-400"
-          }`}
-        >
-          <Trash2 className="w-3 h-3" />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={(e) => onPinClick(node.id, e)}
+            title="Hubungkan benang ke kartu lain"
+            aria-label="Hubungkan benang"
+            className={`p-1 rounded-[2px] transition ${
+              isConnectSource
+                ? "bg-[#DC2626] text-white"
+                : isWarm
+                ? "hover:bg-[#E9E6DE] text-[#5A6068] hover:text-[#990F3D]"
+                : "hover:bg-[#1A2233] text-slate-400 hover:text-[#F87171]"
+            }`}
+          >
+            <Link2 className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDeleteNode(node.id);
+            }}
+            title="Hapus kartu dari kanvas"
+            aria-label="Hapus kartu"
+            className={`p-1 rounded-[2px] transition ${
+              isWarm
+                ? "hover:bg-[#FEE2E2] text-[#5A6068] hover:text-[#990F3D]"
+                : "hover:bg-red-950/60 text-slate-400 hover:text-red-400"
+            }`}
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        </div>
+      )}
 
       {/* KONTEN 1: KARTU KLIPING BERITA */}
       {node.type === "news" && (
@@ -767,24 +798,36 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
               onPointerDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center gap-1">
-                {(["1Bl", "3Bl", "1Th"] as const).map((tf) => (
-                  <button
-                    key={tf}
-                    type="button"
-                    onClick={() => onUpdateNode(node.id, { range: tf })}
-                    className={`px-1.5 py-0.5 rounded-[2px] border transition ${
-                      node.range === tf
-                        ? isWarm
-                          ? "bg-[#1D1F23] border-[#1D1F23] text-white font-semibold"
-                          : "bg-[#161E2B] border-[#2DD4BF]/50 text-[#2DD4BF] font-semibold"
-                        : isWarm
-                        ? "bg-[#F4F3EE] border-[#DFDAD0] text-[#5A6068] hover:text-[#1D1F23]"
-                        : "bg-[#080B11] border-[#1B2230] text-slate-400 hover:text-slate-200"
+                {readOnly ? (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-[2px] border font-semibold ${
+                      isWarm
+                        ? "bg-[#1D1F23] border-[#1D1F23] text-white"
+                        : "bg-[#161E2B] border-[#2DD4BF]/50 text-[#2DD4BF]"
                     }`}
                   >
-                    {tf}
-                  </button>
-                ))}
+                    {node.range}
+                  </span>
+                ) : (
+                  (["1Bl", "3Bl", "1Th"] as const).map((tf) => (
+                    <button
+                      key={tf}
+                      type="button"
+                      onClick={() => onUpdateNode(node.id, { range: tf })}
+                      className={`px-1.5 py-0.5 rounded-[2px] border transition ${
+                        node.range === tf
+                          ? isWarm
+                            ? "bg-[#1D1F23] border-[#1D1F23] text-white font-semibold"
+                            : "bg-[#161E2B] border-[#2DD4BF]/50 text-[#2DD4BF] font-semibold"
+                          : isWarm
+                          ? "bg-[#F4F3EE] border-[#DFDAD0] text-[#5A6068] hover:text-[#1D1F23]"
+                          : "bg-[#080B11] border-[#1B2230] text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      {tf}
+                    </button>
+                  ))
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -823,52 +866,64 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
           >
             <div className="flex items-center gap-1.5 min-w-0 flex-1">
               <StickyNote className="w-3.5 h-3.5 shrink-0 opacity-80" aria-hidden="true" />
-              <input
-                id={`note-title-${node.id}`}
-                name={`note-title-${node.id}`}
-                type="text"
-                aria-label="Judul catatan tesis"
-                value={node.title}
-                onPointerDown={(e) => e.stopPropagation()}
-                onChange={(e) => onUpdateNode(node.id, { title: e.target.value })}
-                placeholder="Judul catatan..."
-                className="w-full bg-transparent text-xs font-semibold focus:outline-none truncate"
-              />
-            </div>
-          </div>
-
-          <textarea
-            id={`note-body-${node.id}`}
-            name={`note-body-${node.id}`}
-            aria-label="Isi catatan tesis"
-            rows={5}
-            value={node.body}
-            onPointerDown={(e) => e.stopPropagation()}
-            onChange={(e) => onUpdateNode(node.id, { body: e.target.value })}
-            placeholder="Tulis tesis investasi, katalis, atau risiko utama di sini..."
-            style={{ colorScheme: isWarm ? "light" : "dark" }}
-            className="w-full bg-transparent text-[11.5px] leading-relaxed resize-y focus:outline-none placeholder:opacity-45"
-          />
-
-          <div
-            className="flex items-center justify-between pt-1"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-1.5">
-              {(["slate", "ivory", "emerald", "crimson"] as const).map((tone) => (
-                <button
-                  key={tone}
-                  type="button"
-                  aria-label={`Warna catatan ${tone}`}
-                  onClick={() => onUpdateNode(node.id, { tone })}
-                  className={`w-3 h-3 rounded-full transition-transform ${
-                    NOTE_TONE_STYLES[boardTheme][tone].dot
-                  } ${node.tone === tone ? "scale-125 ring-2 ring-current/40" : "opacity-50 hover:opacity-100"}`}
+              {readOnly ? (
+                <h4 className="w-full text-xs font-semibold truncate">{node.title || "Catatan"}</h4>
+              ) : (
+                <input
+                  id={`note-title-${node.id}`}
+                  name={`note-title-${node.id}`}
+                  type="text"
+                  aria-label="Judul catatan tesis"
+                  value={node.title}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onChange={(e) => onUpdateNode(node.id, { title: e.target.value })}
+                  placeholder="Judul catatan..."
+                  className="w-full bg-transparent text-xs font-semibold focus:outline-none truncate"
                 />
-              ))}
+              )}
             </div>
-            <span className="font-mono text-[9.5px] opacity-55">Tesis</span>
           </div>
+
+          {readOnly ? (
+            <p className="w-full text-[11.5px] leading-relaxed whitespace-pre-wrap select-text">
+              {node.body}
+            </p>
+          ) : (
+            <textarea
+              id={`note-body-${node.id}`}
+              name={`note-body-${node.id}`}
+              aria-label="Isi catatan tesis"
+              rows={5}
+              value={node.body}
+              onPointerDown={(e) => e.stopPropagation()}
+              onChange={(e) => onUpdateNode(node.id, { body: e.target.value })}
+              placeholder="Tulis tesis investasi, katalis, atau risiko utama di sini..."
+              style={{ colorScheme: isWarm ? "light" : "dark" }}
+              className="w-full bg-transparent text-[11.5px] leading-relaxed resize-y focus:outline-none placeholder:opacity-45"
+            />
+          )}
+
+          {!readOnly && (
+            <div
+              className="flex items-center justify-between pt-1"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-1.5">
+                {(["slate", "ivory", "emerald", "crimson"] as const).map((tone) => (
+                  <button
+                    key={tone}
+                    type="button"
+                    aria-label={`Warna catatan ${tone}`}
+                    onClick={() => onUpdateNode(node.id, { tone })}
+                    className={`w-3 h-3 rounded-full transition-transform ${
+                      NOTE_TONE_STYLES[boardTheme][tone].dot
+                    } ${node.tone === tone ? "scale-125 ring-2 ring-current/40" : "opacity-50 hover:opacity-100"}`}
+                  />
+                ))}
+              </div>
+              <span className="font-mono text-[9.5px] opacity-55">Tesis</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -932,22 +987,34 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
               </div>
             </div>
 
-            <textarea
-              id={`macro-note-${node.id}`}
-              name={`macro-note-${node.id}`}
-              aria-label={`Catatan transmisi makro ${node.symbol}`}
-              rows={2}
-              value={node.note}
-              onPointerDown={(e) => e.stopPropagation()}
-              onChange={(e) => onUpdateNode(node.id, { note: e.target.value })}
-              placeholder="Catat jalur transmisi makro ke saham BEI..."
-              style={{ colorScheme: isWarm ? "light" : "dark" }}
-              className={`w-full rounded-[3px] border px-2 py-1.5 text-[10.5px] leading-snug resize-none focus:outline-none ${
-                isWarm
-                  ? "bg-[#F6F3EB] border-[#E2DDD0] text-[#3B4048] focus:border-[#0D7680]"
-                  : "bg-[#080B11] border-[#1B2230] text-slate-300 focus:border-[#2DD4BF]/50"
-              }`}
-            />
+            {readOnly ? (
+              <p
+                className={`w-full rounded-[3px] border px-2 py-1.5 text-[10.5px] leading-snug whitespace-pre-wrap ${
+                  isWarm
+                    ? "bg-[#F6F3EB] border-[#E2DDD0] text-[#3B4048]"
+                    : "bg-[#080B11] border-[#1B2230] text-slate-300"
+                }`}
+              >
+                {node.note}
+              </p>
+            ) : (
+              <textarea
+                id={`macro-note-${node.id}`}
+                name={`macro-note-${node.id}`}
+                aria-label={`Catatan transmisi makro ${node.symbol}`}
+                rows={2}
+                value={node.note}
+                onPointerDown={(e) => e.stopPropagation()}
+                onChange={(e) => onUpdateNode(node.id, { note: e.target.value })}
+                placeholder="Catat jalur transmisi makro ke saham BEI..."
+                style={{ colorScheme: isWarm ? "light" : "dark" }}
+                className={`w-full rounded-[3px] border px-2 py-1.5 text-[10.5px] leading-snug resize-none focus:outline-none ${
+                  isWarm
+                    ? "bg-[#F6F3EB] border-[#E2DDD0] text-[#3B4048] focus:border-[#0D7680]"
+                    : "bg-[#080B11] border-[#1B2230] text-slate-300 focus:border-[#2DD4BF]/50"
+                }`}
+              />
+            )}
           </div>
         );
       })()}

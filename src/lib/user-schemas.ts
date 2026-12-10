@@ -1,10 +1,23 @@
 import { z } from "zod";
+import {
+  defaultDrawingLabel,
+  MAX_DRAWINGS_PER_TICKER,
+  MAX_DRAWING_TICKERS,
+  type ChartDrawingsMap,
+  type ChartHorizontalLine,
+} from "./chart-drawings";
 import { MAX_BOOKMARKED_NEWS } from "./news-bookmarks";
 import { MAX_PENDING_ORDERS } from "./paper-orders";
 import { MAX_PAPER_HISTORY } from "./paper-trading";
-import { sanitizeCanvasWorkspace, type CanvasWorkspaceState } from "./research-canvas";
+import {
+  sanitizeCanvasBoard,
+  sanitizeCanvasWorkspace,
+  type CanvasBoard,
+  type CanvasWorkspaceState,
+} from "./research-canvas";
+import { MAX_JOURNAL_ENTRIES, MAX_JOURNAL_NOTE_LENGTH, type TradeJournalMap } from "./trade-journal";
 import { snapToIdxTick } from "./trading-tools";
-import { MAX_CUSTOM_WATCHLIST, MAX_WATCHLIST_NOTE_LENGTH } from "./watchlist";
+import { MAX_CUSTOM_WATCHLIST, MAX_WATCHLIST_NOTE_LENGTH, normalizeIdxTicker } from "./watchlist";
 
 export function isSafeHttpUrl(raw: string): boolean {
   try {
@@ -162,6 +175,134 @@ export const canvasWorkspacePutSchema = z.object({
   workspace: canvasWorkspaceSchema,
 });
 
+export const chartHorizontalLineSchema = z.object({
+  id: z.string().trim().max(64).optional().default(""),
+  price: z
+    .number()
+    .finite()
+    .min(50, "Harga garis minimal Rp 50.")
+    .max(10_000_000)
+    .transform((val) => snapToIdxTick(val, "nearest")),
+  kind: z.enum(["support", "resistance", "note"]).default("note"),
+  label: z.string().trim().max(24).optional().default(""),
+  createdAt: z.string().trim().max(64).optional().default(""),
+});
+
+export const chartDrawingsMapSchema = z
+  .record(
+    z.string(),
+    z
+      .array(chartHorizontalLineSchema)
+      .max(MAX_DRAWINGS_PER_TICKER, `Maksimum ${MAX_DRAWINGS_PER_TICKER} garis per saham.`)
+  )
+  .transform((raw, ctx): ChartDrawingsMap => {
+    const clean: ChartDrawingsMap = {};
+    const entries = Object.entries(raw);
+    if (entries.length > MAX_DRAWING_TICKERS) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Maksimum ${MAX_DRAWING_TICKERS} saham dengan garis S/R tersimpan.`,
+      });
+      return z.NEVER;
+    }
+
+    for (const [rawTicker, lines] of entries) {
+      const ticker = normalizeIdxTicker(rawTicker);
+      if (!ticker) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Kode emiten IDX pada garis chart tidak valid.",
+        });
+        return z.NEVER;
+      }
+
+      const seenPrices = new Set<number>();
+      const deduped: ChartHorizontalLine[] = [];
+      for (const line of lines) {
+        if (seenPrices.has(line.price)) continue;
+        seenPrices.add(line.price);
+        deduped.push({
+          id: line.id || `sr-${ticker}-${line.price}`,
+          price: line.price,
+          kind: line.kind,
+          label: line.label || defaultDrawingLabel(line.kind),
+          createdAt: line.createdAt,
+        });
+      }
+
+      if (deduped.length > 0) {
+        deduped.sort((a, b) => b.price - a.price);
+        clean[ticker] = deduped;
+      }
+    }
+
+    return clean;
+  });
+
+export const chartDrawingsPutSchema = z.object({
+  drawings: chartDrawingsMapSchema,
+});
+
+export const tradeStrategyTagSchema = z.enum(["VALUE", "BREAKOUT", "DIVIDEND", "SWING", "MACRO"]);
+
+export const tradeJournalEntryInputSchema = z.object({
+  tradeId: z.string().trim().min(1, "ID transaksi wajib diisi.").max(120),
+  strategy: tradeStrategyTagSchema,
+  note: z.string().trim().max(MAX_JOURNAL_NOTE_LENGTH).optional().default(""),
+  updatedAt: z.string().trim().max(64).optional().default(""),
+});
+
+export const tradeJournalPutSchema = z.object({
+  entry: tradeJournalEntryInputSchema,
+});
+
+export const tradeJournalMapSchema = z
+  .record(z.string(), tradeJournalEntryInputSchema)
+  .transform((raw, ctx): TradeJournalMap => {
+    const entries = Object.entries(raw);
+    if (entries.length > MAX_JOURNAL_ENTRIES) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Maksimum ${MAX_JOURNAL_ENTRIES} catatan jurnal tersimpan.`,
+      });
+      return z.NEVER;
+    }
+    const clean: TradeJournalMap = {};
+    for (const [key, item] of entries) {
+      const tradeId = (item.tradeId || key).trim().slice(0, 120);
+      if (!tradeId) continue;
+      clean[tradeId] = {
+        tradeId,
+        strategy: item.strategy,
+        note: item.note,
+        updatedAt: item.updatedAt,
+      };
+    }
+    return clean;
+  });
+
+export const canvasBoardSchema = z.unknown().transform((raw, ctx): CanvasBoard => {
+  const sanitized = sanitizeCanvasBoard(raw);
+  if (!sanitized) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Struktur papan Research Canvas tidak valid.",
+    });
+    return z.NEVER;
+  }
+  return sanitized;
+});
+
+export const canvasShareCreateSchema = z.object({
+  board: canvasBoardSchema,
+  authorLabel: z.string().trim().max(64).optional(),
+});
+
+export const canvasShareSlugSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{8,32}$/, "Kode snapshot tidak valid.");
+
 export const guestSyncPayloadSchema = z.object({
   watchlist: z.array(idxTickerSchema).max(MAX_CUSTOM_WATCHLIST).optional().default([]),
   watchlistNotes: z.record(z.string(), watchlistEntryMetaSchema).optional().default({}),
@@ -169,6 +310,8 @@ export const guestSyncPayloadSchema = z.object({
   pendingOrders: z.array(paperPendingOrderSchema).max(MAX_PENDING_ORDERS).optional().default([]),
   bookmarks: z.array(newsBookmarkItemSchema).max(MAX_BOOKMARKED_NEWS).optional().default([]),
   canvasWorkspace: canvasWorkspaceSchema.optional(),
+  chartDrawings: chartDrawingsMapSchema.optional().default({}),
+  tradeJournal: tradeJournalMapSchema.optional().default({}),
 });
 
 export const aiAnalyzeRequestSchema = z.object({

@@ -12,6 +12,21 @@ import React, {
 } from "react";
 import { authClient, useSession } from "@/lib/auth-client";
 import {
+  addChartHorizontalLine,
+  addHorizontalDrawingToMap,
+  clearChartHorizontalLines,
+  clearTickerDrawingsInMap,
+  getChartDrawingsServerSnapshot,
+  parseChartDrawingsJson,
+  readChartDrawingsStorageSnapshot,
+  removeChartHorizontalLine,
+  removeHorizontalDrawingFromMap,
+  subscribeChartDrawingsStorage,
+  type ChartDrawingKind,
+  type ChartDrawingsMap,
+  type ChartHorizontalLine,
+} from "@/lib/chart-drawings";
+import {
   getNewsBookmarksServerSnapshot,
   parseNewsBookmarksJson,
   readNewsBookmarksStorageSnapshot,
@@ -47,17 +62,32 @@ import {
   createStarterInvestigationBoard,
   createThesisBoardFromStock,
   createThesisBoardFromStory,
+  generateCanvasId,
   getCanvasServerSnapshot,
   MAX_CANVAS_BOARDS,
   parseCanvasWorkspaceJson,
   pinNewsToActiveCanvasBoard,
   pinStockToActiveCanvasBoard,
   readCanvasStorageSnapshot,
+  sanitizeCanvasBoard,
   subscribeCanvasStorage,
   writeCanvasWorkspaceStorage,
+  type CanvasBoard,
   type CanvasTheme,
   type CanvasWorkspaceState,
 } from "@/lib/research-canvas";
+import {
+  getTradeJournalServerSnapshot,
+  parseTradeJournalJson,
+  readTradeJournalStorageSnapshot,
+  removeTradeJournalEntry,
+  removeTradeJournalEntryStorage,
+  saveTradeJournalEntry,
+  subscribeTradeJournalStorage,
+  upsertTradeJournalEntry,
+  type TradeJournalMap,
+  type TradeStrategyTag,
+} from "@/lib/trade-journal";
 import type { MarketQuote } from "@/lib/market-data";
 import type { NewsVideoItem } from "@/lib/news-video";
 import {
@@ -93,6 +123,8 @@ export interface GuestDataPresence {
   hasPaperActivity: boolean;
   pendingOrdersCount: number;
   hasCanvasWorkspace: boolean;
+  chartDrawingsCount: number;
+  tradeJournalCount: number;
 }
 
 interface CloudDataSlice {
@@ -103,6 +135,8 @@ interface CloudDataSlice {
   pendingOrders: PaperPendingOrder[];
   bookmarks: LiveMarketNewsItem[];
   canvas: CanvasWorkspaceState | null;
+  chartDrawings: ChartDrawingsMap;
+  tradeJournal: TradeJournalMap;
   status: CloudSyncStatus;
   error: string | null;
 }
@@ -138,10 +172,31 @@ interface UserCloudDataContextValue {
   // News bookmarks
   bookmarkedItems: LiveMarketNewsItem[];
   toggleBookmark: (story: LiveMarketNewsItem) => void;
+  // Chart S/R Drawings
+  chartDrawings: ChartDrawingsMap;
+  addChartDrawing: (
+    ticker: string,
+    params: { price: number; currentPrice?: number; kind?: ChartDrawingKind; label?: string }
+  ) => ChartHorizontalLine | null;
+  removeChartDrawing: (ticker: string, lineId: string) => void;
+  clearChartDrawings: (ticker: string) => void;
+  // Trade Journal
+  tradeJournal: TradeJournalMap;
+  saveTradeJournal: (params: {
+    tradeId: string;
+    strategy: TradeStrategyTag;
+    note?: string;
+  }) => void;
+  deleteTradeJournal: (tradeId: string) => void;
   // Research Canvas
   canvasWorkspace: CanvasWorkspaceState | null;
   canvasTheme: CanvasTheme;
   saveCanvasWorkspace: (next: CanvasWorkspaceState, opts?: { immediate?: boolean }) => void;
+  importBoardIntoCanvasWorkspace: (board: CanvasBoard) => {
+    imported: boolean;
+    boardTitle: string;
+    isFull?: boolean;
+  };
   pinNewsToCanvas: (story: LiveMarketNewsItem) => { boardTitle: string; alreadyPinned: boolean };
   pinStockToCanvas: (stock: {
     ticker: string;
@@ -218,6 +273,8 @@ function createEmptyCloudSlice(): CloudDataSlice {
     pendingOrders: [],
     bookmarks: [],
     canvas: null,
+    chartDrawings: {},
+    tradeJournal: {},
     status: "guest",
     error: null,
   };
@@ -270,6 +327,16 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     readCanvasStorageSnapshot,
     getCanvasServerSnapshot
   );
+  const guestChartDrawingsJson = useSyncExternalStore(
+    subscribeChartDrawingsStorage,
+    readChartDrawingsStorageSnapshot,
+    getChartDrawingsServerSnapshot
+  );
+  const guestTradeJournalJson = useSyncExternalStore(
+    subscribeTradeJournalStorage,
+    readTradeJournalStorageSnapshot,
+    getTradeJournalServerSnapshot
+  );
   const dismissedSyncJson = useSyncExternalStore(
     subscribeDismissedSync,
     readDismissedSyncSnapshot,
@@ -299,6 +366,14 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
   const guestCanvas = useMemo(
     () => parseCanvasWorkspaceJson(guestCanvasJson),
     [guestCanvasJson]
+  );
+  const guestChartDrawings = useMemo(
+    () => parseChartDrawingsJson(guestChartDrawingsJson),
+    [guestChartDrawingsJson]
+  );
+  const guestTradeJournal = useMemo(
+    () => parseTradeJournalJson(guestTradeJournalJson),
+    [guestTradeJournalJson]
   );
   const dismissedUserIds = useMemo(() => {
     try {
@@ -331,6 +406,11 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     const bookmarksCount = guestBookmarks.length;
     const pendingOrdersCount = guestPendingOrders.length;
     const hasCanvasWorkspace = Boolean(guestCanvas);
+    const chartDrawingsCount = Object.values(guestChartDrawings).reduce(
+      (sum, list) => sum + list.length,
+      0
+    );
+    const tradeJournalCount = Object.keys(guestTradeJournal).length;
     return {
       hasAny:
         watchlistCount > 0 ||
@@ -338,12 +418,16 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         bookmarksCount > 0 ||
         hasPaperActivity ||
         pendingOrdersCount > 0 ||
-        hasCanvasWorkspace,
+        hasCanvasWorkspace ||
+        chartDrawingsCount > 0 ||
+        tradeJournalCount > 0,
       watchlistCount,
       bookmarksCount,
       hasPaperActivity,
       pendingOrdersCount,
       hasCanvasWorkspace,
+      chartDrawingsCount,
+      tradeJournalCount,
     };
   }, [
     guestWatchlist,
@@ -352,6 +436,8 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     guestPaper,
     guestPendingOrders,
     guestCanvas,
+    guestChartDrawings,
+    guestTradeJournal,
   ]);
 
   const fetchCloudForUser = useCallback(async (targetUserId: string) => {
@@ -360,27 +446,41 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     fetchAbortRef.current = controller;
 
     try {
-      const [wlRes, paperRes, bmRes, poRes, canvasRes] = await Promise.all([
-        fetch("/api/user/watchlist", { signal: controller.signal, cache: "no-store" }),
-        fetch("/api/user/paper-trading", { signal: controller.signal, cache: "no-store" }),
-        fetch("/api/user/bookmarks", { signal: controller.signal, cache: "no-store" }),
-        fetch("/api/user/paper-orders", { signal: controller.signal, cache: "no-store" }),
-        fetch("/api/user/canvas", { signal: controller.signal, cache: "no-store" }),
-      ]);
+      const [wlRes, paperRes, bmRes, poRes, canvasRes, drawingsRes, journalRes] =
+        await Promise.all([
+          fetch("/api/user/watchlist", { signal: controller.signal, cache: "no-store" }),
+          fetch("/api/user/paper-trading", { signal: controller.signal, cache: "no-store" }),
+          fetch("/api/user/bookmarks", { signal: controller.signal, cache: "no-store" }),
+          fetch("/api/user/paper-orders", { signal: controller.signal, cache: "no-store" }),
+          fetch("/api/user/canvas", { signal: controller.signal, cache: "no-store" }),
+          fetch("/api/user/chart-drawings", { signal: controller.signal, cache: "no-store" }),
+          fetch("/api/user/trade-journal", { signal: controller.signal, cache: "no-store" }),
+        ]);
 
       if (controller.signal.aborted) return;
 
-      if (!wlRes.ok || !paperRes.ok || !bmRes.ok || !poRes.ok || !canvasRes.ok) {
+      if (
+        !wlRes.ok ||
+        !paperRes.ok ||
+        !bmRes.ok ||
+        !poRes.ok ||
+        !canvasRes.ok ||
+        !drawingsRes.ok ||
+        !journalRes.ok
+      ) {
         throw new Error("Sebagian data cloud gagal dimuat.");
       }
 
-      const [wlData, paperData, bmData, poData, canvasData] = await Promise.all([
-        wlRes.json() as Promise<{ tickers: string[]; notes: Record<string, WatchlistEntryMeta> }>,
-        paperRes.json() as Promise<{ state: PaperPortfolioState }>,
-        bmRes.json() as Promise<{ items: LiveMarketNewsItem[] }>,
-        poRes.json() as Promise<{ orders: PaperPendingOrder[] }>,
-        canvasRes.json() as Promise<{ workspace: CanvasWorkspaceState | null }>,
-      ]);
+      const [wlData, paperData, bmData, poData, canvasData, drawingsData, journalData] =
+        await Promise.all([
+          wlRes.json() as Promise<{ tickers: string[]; notes: Record<string, WatchlistEntryMeta> }>,
+          paperRes.json() as Promise<{ state: PaperPortfolioState }>,
+          bmRes.json() as Promise<{ items: LiveMarketNewsItem[] }>,
+          poRes.json() as Promise<{ orders: PaperPendingOrder[] }>,
+          canvasRes.json() as Promise<{ workspace: CanvasWorkspaceState | null }>,
+          drawingsRes.json() as Promise<{ drawings: ChartDrawingsMap }>,
+          journalRes.json() as Promise<{ entries: TradeJournalMap }>,
+        ]);
 
       if (controller.signal.aborted) return;
 
@@ -392,6 +492,8 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         pendingOrders: Array.isArray(poData.orders) ? poData.orders : [],
         bookmarks: Array.isArray(bmData.items) ? bmData.items : [],
         canvas: canvasData.workspace ?? null,
+        chartDrawings: drawingsData.drawings ?? {},
+        tradeJournal: journalData.entries ?? {},
         status: "synced",
         error: null,
       });
@@ -445,6 +547,8 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
   const paperPendingOrders = isAuthenticated ? activeCloud.pendingOrders : guestPendingOrders;
   const bookmarkedItems = isAuthenticated ? activeCloud.bookmarks : guestBookmarks;
   const canvasWorkspace = isAuthenticated ? activeCloud.canvas : guestCanvas;
+  const chartDrawings = isAuthenticated ? activeCloud.chartDrawings : guestChartDrawings;
+  const tradeJournal = isAuthenticated ? activeCloud.tradeJournal : guestTradeJournal;
   const canvasTheme: CanvasTheme = useMemo(() => {
     if (!canvasWorkspace || canvasWorkspace.boards.length === 0) return "warm";
     const active =
@@ -660,6 +764,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         ownerId: userId,
         paper: data.state ?? createDefaultPaperPortfolio(),
+        tradeJournal: {},
         status: "synced",
         error: null,
       }));
@@ -723,6 +828,223 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       })();
     },
     [userId, activeCloud.pendingOrders]
+  );
+
+  // --- Chart S/R Drawings Mutations ---
+  const persistCloudChartDrawings = useCallback(
+    async (
+      targetUserId: string,
+      nextDrawings: ChartDrawingsMap,
+      prevDrawings: ChartDrawingsMap
+    ) => {
+      setCloud((prev) => ({
+        ...prev,
+        ownerId: targetUserId,
+        chartDrawings: nextDrawings,
+        status: "saving",
+        error: null,
+      }));
+      try {
+        const res = await fetch("/api/user/chart-drawings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ drawings: nextDrawings }),
+        });
+        const data = (await res.json()) as {
+          drawings?: ChartDrawingsMap;
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(data.error || "Gagal menyimpan garis S/R chart ke cloud.");
+        }
+        setCloud((prev) =>
+          prev.ownerId === targetUserId
+            ? {
+                ...prev,
+                chartDrawings: data.drawings ?? nextDrawings,
+                status: "synced",
+                error: null,
+              }
+            : prev
+        );
+      } catch (err: unknown) {
+        setCloud((prev) =>
+          prev.ownerId === targetUserId
+            ? {
+                ...prev,
+                chartDrawings: prevDrawings,
+                status: "error",
+                error: err instanceof Error ? err.message : "Gagal menyimpan garis S/R chart.",
+              }
+            : prev
+        );
+      }
+    },
+    []
+  );
+
+  const addChartDrawing = useCallback(
+    (
+      ticker: string,
+      params: { price: number; currentPrice?: number; kind?: ChartDrawingKind; label?: string }
+    ): ChartHorizontalLine | null => {
+      if (!userId) {
+        return addChartHorizontalLine(ticker, params);
+      }
+      const prevMap = activeCloud.chartDrawings;
+      const { map: nextMap, added } = addHorizontalDrawingToMap(prevMap, ticker, params);
+      if (!added) return null;
+      void persistCloudChartDrawings(userId, nextMap, prevMap);
+      return added;
+    },
+    [userId, activeCloud.chartDrawings, persistCloudChartDrawings]
+  );
+
+  const removeChartDrawing = useCallback(
+    (ticker: string, lineId: string) => {
+      if (!userId) {
+        removeChartHorizontalLine(ticker, lineId);
+        return;
+      }
+      const prevMap = activeCloud.chartDrawings;
+      const nextMap = removeHorizontalDrawingFromMap(prevMap, ticker, lineId);
+      if (nextMap === prevMap) return;
+      void persistCloudChartDrawings(userId, nextMap, prevMap);
+    },
+    [userId, activeCloud.chartDrawings, persistCloudChartDrawings]
+  );
+
+  const clearChartDrawings = useCallback(
+    (ticker: string) => {
+      if (!userId) {
+        clearChartHorizontalLines(ticker);
+        return;
+      }
+      const prevMap = activeCloud.chartDrawings;
+      const nextMap = clearTickerDrawingsInMap(prevMap, ticker);
+      if (nextMap === prevMap) return;
+      void persistCloudChartDrawings(userId, nextMap, prevMap);
+    },
+    [userId, activeCloud.chartDrawings, persistCloudChartDrawings]
+  );
+
+  // --- Trade Journal Mutations ---
+  const saveTradeJournal = useCallback(
+    (params: { tradeId: string; strategy: TradeStrategyTag; note?: string }) => {
+      if (!userId) {
+        saveTradeJournalEntry(params);
+        return;
+      }
+      const prevJournal = activeCloud.tradeJournal;
+      const nextJournal = upsertTradeJournalEntry(prevJournal, params);
+      const entry = nextJournal[params.tradeId.trim().slice(0, 120)];
+      if (!entry) return;
+
+      setCloud((prev) => ({
+        ...prev,
+        ownerId: userId,
+        tradeJournal: nextJournal,
+        status: "saving",
+        error: null,
+      }));
+
+      void (async () => {
+        try {
+          const res = await fetch("/api/user/trade-journal", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ entry }),
+          });
+          const data = (await res.json()) as {
+            entries?: TradeJournalMap;
+            error?: string;
+          };
+          if (!res.ok) {
+            throw new Error(data.error || "Gagal menyimpan jurnal trading ke cloud.");
+          }
+          setCloud((prev) =>
+            prev.ownerId === userId
+              ? {
+                  ...prev,
+                  tradeJournal: data.entries ?? nextJournal,
+                  status: "synced",
+                  error: null,
+                }
+              : prev
+          );
+        } catch (err: unknown) {
+          setCloud((prev) =>
+            prev.ownerId === userId
+              ? {
+                  ...prev,
+                  tradeJournal: prevJournal,
+                  status: "error",
+                  error: err instanceof Error ? err.message : "Gagal menyimpan jurnal trading.",
+                }
+              : prev
+          );
+        }
+      })();
+    },
+    [userId, activeCloud.tradeJournal]
+  );
+
+  const deleteTradeJournal = useCallback(
+    (tradeId: string) => {
+      if (!userId) {
+        removeTradeJournalEntryStorage(tradeId);
+        return;
+      }
+      const prevJournal = activeCloud.tradeJournal;
+      const nextJournal = removeTradeJournalEntry(prevJournal, tradeId);
+      if (nextJournal === prevJournal) return;
+
+      setCloud((prev) => ({
+        ...prev,
+        ownerId: userId,
+        tradeJournal: nextJournal,
+        status: "saving",
+        error: null,
+      }));
+
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/user/trade-journal?tradeId=${encodeURIComponent(tradeId)}`,
+            { method: "DELETE" }
+          );
+          const data = (await res.json()) as {
+            entries?: TradeJournalMap;
+            error?: string;
+          };
+          if (!res.ok) {
+            throw new Error(data.error || "Gagal menghapus catatan jurnal dari cloud.");
+          }
+          setCloud((prev) =>
+            prev.ownerId === userId
+              ? {
+                  ...prev,
+                  tradeJournal: data.entries ?? nextJournal,
+                  status: "synced",
+                  error: null,
+                }
+              : prev
+          );
+        } catch (err: unknown) {
+          setCloud((prev) =>
+            prev.ownerId === userId
+              ? {
+                  ...prev,
+                  tradeJournal: prevJournal,
+                  status: "error",
+                  error: err instanceof Error ? err.message : "Gagal menghapus catatan jurnal.",
+                }
+              : prev
+          );
+        }
+      })();
+    },
+    [userId, activeCloud.tradeJournal]
   );
 
   // --- Research Canvas Mutations (Debounced Cloud PUT for 60 FPS editing) ---
@@ -944,6 +1266,33 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     [resolveActiveWorkspaceForMutation, saveCanvasWorkspace]
   );
 
+  const importBoardIntoCanvasWorkspace = useCallback(
+    (board: CanvasBoard): { imported: boolean; boardTitle: string; isFull?: boolean } => {
+      const sanitized = sanitizeCanvasBoard(board);
+      if (!sanitized) {
+        return { imported: false, boardTitle: "" };
+      }
+      const baseWs = resolveActiveWorkspaceForMutation();
+      if (baseWs.boards.length >= MAX_CANVAS_BOARDS) {
+        return { imported: false, boardTitle: "", isFull: true };
+      }
+      const cloned: CanvasBoard = {
+        ...sanitized,
+        id: generateCanvasId("board"),
+        title: sanitized.title.slice(0, 72),
+        updatedAt: new Date().toISOString(),
+      };
+      const nextWs: CanvasWorkspaceState = {
+        ...baseWs,
+        activeBoardId: cloned.id,
+        boards: [...baseWs.boards, cloned],
+      };
+      saveCanvasWorkspace(nextWs, { immediate: true });
+      return { imported: true, boardTitle: cloned.title };
+    },
+    [resolveActiveWorkspaceForMutation, saveCanvasWorkspace]
+  );
+
   // --- News Bookmark Mutations ---
   const toggleBookmark = useCallback(
     (story: LiveMarketNewsItem) => {
@@ -1020,6 +1369,8 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
           pendingOrders: guestPendingOrders,
           bookmarks: guestBookmarks,
           canvasWorkspace: guestCanvas ?? undefined,
+          chartDrawings: guestChartDrawings,
+          tradeJournal: guestTradeJournal,
         }),
       });
       const data = (await res.json()) as {
@@ -1030,6 +1381,8 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         pendingOrders?: PaperPendingOrder[];
         bookmarks?: LiveMarketNewsItem[];
         canvasWorkspace?: CanvasWorkspaceState | null;
+        chartDrawings?: ChartDrawingsMap;
+        tradeJournal?: TradeJournalMap;
       };
 
       if (!res.ok || !data.ok) {
@@ -1046,6 +1399,8 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
           : prev.pendingOrders,
         bookmarks: Array.isArray(data.bookmarks) ? data.bookmarks : prev.bookmarks,
         canvas: data.canvasWorkspace !== undefined ? data.canvasWorkspace : prev.canvas,
+        chartDrawings: data.chartDrawings ?? prev.chartDrawings,
+        tradeJournal: data.tradeJournal ?? prev.tradeJournal,
         status: "synced",
         error: null,
       }));
@@ -1071,6 +1426,8 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     guestPendingOrders,
     guestBookmarks,
     guestCanvas,
+    guestChartDrawings,
+    guestTradeJournal,
   ]);
 
   const signOutAccount = useCallback(async () => {
@@ -1118,9 +1475,17 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       savePaperPendingOrders,
       bookmarkedItems,
       toggleBookmark,
+      chartDrawings,
+      addChartDrawing,
+      removeChartDrawing,
+      clearChartDrawings,
+      tradeJournal,
+      saveTradeJournal,
+      deleteTradeJournal,
       canvasWorkspace,
       canvasTheme,
       saveCanvasWorkspace,
+      importBoardIntoCanvasWorkspace,
       pinNewsToCanvas,
       pinStockToCanvas,
       pinVideoToCanvas,
@@ -1153,9 +1518,17 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       savePaperPendingOrders,
       bookmarkedItems,
       toggleBookmark,
+      chartDrawings,
+      addChartDrawing,
+      removeChartDrawing,
+      clearChartDrawings,
+      tradeJournal,
+      saveTradeJournal,
+      deleteTradeJournal,
       canvasWorkspace,
       canvasTheme,
       saveCanvasWorkspace,
+      importBoardIntoCanvasWorkspace,
       pinNewsToCanvas,
       pinStockToCanvas,
       pinVideoToCanvas,

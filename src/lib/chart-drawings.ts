@@ -8,6 +8,7 @@ import { normalizeIdxTicker } from "@/lib/watchlist";
 
 export const CHART_DRAWINGS_STORAGE_KEY = "stocksense:chart-drawings:v1";
 export const MAX_DRAWINGS_PER_TICKER = 8;
+export const MAX_DRAWING_TICKERS = 60;
 
 export type ChartDrawingKind = "support" | "resistance" | "note";
 
@@ -45,57 +46,64 @@ export function defaultDrawingLabel(kind: ChartDrawingKind): string {
   return "Level";
 }
 
+export function sanitizeChartDrawingsMap(raw: unknown): ChartDrawingsMap {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+
+  const clean: ChartDrawingsMap = {};
+  let tickerCount = 0;
+  for (const [rawTicker, rawLines] of Object.entries(raw as Record<string, unknown>)) {
+    if (tickerCount >= MAX_DRAWING_TICKERS) break;
+    const ticker = normalizeIdxTicker(rawTicker);
+    if (!ticker || !Array.isArray(rawLines)) continue;
+
+    const items: ChartHorizontalLine[] = [];
+    const seenPrices = new Set<number>();
+
+    for (const item of rawLines) {
+      if (!item || typeof item !== "object") continue;
+      const r = item as Record<string, unknown>;
+      const rawPrice = Number(r.price);
+      if (!Number.isFinite(rawPrice) || rawPrice < 50 || rawPrice > 10_000_000) continue;
+
+      const price = snapToIdxTick(rawPrice, "nearest");
+      if (seenPrices.has(price)) continue;
+      seenPrices.add(price);
+
+      const kind: ChartDrawingKind =
+        r.kind === "support" || r.kind === "resistance" ? r.kind : "note";
+      const label =
+        typeof r.label === "string" && r.label.trim()
+          ? r.label.trim().slice(0, 24)
+          : defaultDrawingLabel(kind);
+
+      items.push({
+        id:
+          typeof r.id === "string" && r.id.trim()
+            ? r.id.trim().slice(0, 64)
+            : `sr-${ticker}-${price}`,
+        price,
+        kind,
+        label,
+        createdAt: typeof r.createdAt === "string" ? r.createdAt : "",
+      });
+
+      if (items.length >= MAX_DRAWINGS_PER_TICKER) break;
+    }
+
+    if (items.length > 0) {
+      items.sort((a, b) => b.price - a.price);
+      clean[ticker] = items;
+      tickerCount += 1;
+    }
+  }
+
+  return clean;
+}
+
 export function parseChartDrawingsJson(raw: string | null | undefined): ChartDrawingsMap {
   if (!raw) return {};
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-
-    const clean: ChartDrawingsMap = {};
-    for (const [rawTicker, rawLines] of Object.entries(parsed as Record<string, unknown>)) {
-      const ticker = normalizeIdxTicker(rawTicker);
-      if (!ticker || !Array.isArray(rawLines)) continue;
-
-      const items: ChartHorizontalLine[] = [];
-      const seenPrices = new Set<number>();
-
-      for (const item of rawLines) {
-        if (!item || typeof item !== "object") continue;
-        const r = item as Record<string, unknown>;
-        const rawPrice = Number(r.price);
-        if (!Number.isFinite(rawPrice) || rawPrice < 50 || rawPrice > 10_000_000) continue;
-
-        const price = snapToIdxTick(rawPrice, "nearest");
-        if (seenPrices.has(price)) continue;
-        seenPrices.add(price);
-
-        const kind: ChartDrawingKind =
-          r.kind === "support" || r.kind === "resistance" ? r.kind : "note";
-        const label =
-          typeof r.label === "string" && r.label.trim()
-            ? r.label.trim().slice(0, 24)
-            : defaultDrawingLabel(kind);
-
-        items.push({
-          id:
-            typeof r.id === "string" && r.id.trim()
-              ? r.id.trim().slice(0, 64)
-              : `sr-${ticker}-${price}`,
-          price,
-          kind,
-          label,
-          createdAt: typeof r.createdAt === "string" ? r.createdAt : "",
-        });
-
-        if (items.length >= MAX_DRAWINGS_PER_TICKER) break;
-      }
-
-      if (items.length > 0) {
-        clean[ticker] = items;
-      }
-    }
-
-    return clean;
+    return sanitizeChartDrawingsMap(JSON.parse(raw) as unknown);
   } catch {
     return {};
   }
@@ -210,7 +218,7 @@ export function subscribeChartDrawingsStorage(listener: () => void): () => void 
   };
 }
 
-function writeChartDrawingsStorage(map: ChartDrawingsMap): void {
+export function writeChartDrawingsStorage(map: ChartDrawingsMap): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(CHART_DRAWINGS_STORAGE_KEY, JSON.stringify(map));

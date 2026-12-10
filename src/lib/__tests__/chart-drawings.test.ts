@@ -6,6 +6,7 @@ import {
   clearTickerDrawingsInMap,
   parseChartDrawingsJson,
   removeHorizontalDrawingFromMap,
+  sanitizeChartDrawingsMap,
 } from "../chart-drawings";
 
 describe("chart-drawings store & IDX tick snapping", () => {
@@ -58,5 +59,13 @@ describe("chart-drawings store & IDX tick snapping", () => {
     expect(Object.keys(clean)).toEqual(["BBCA"]);
     expect(clean["BBCA"]).toHaveLength(1);
     expect(clean["BBCA"][0].price).toBe(9500);
+
+    const directSanitized = sanitizeChartDrawingsMap({
+      bmri: [
+        { price: 5020, kind: "support" },
+        { price: 6200, kind: "resistance" },
+      ],
+    });
+    expect(directSanitized["BMRI"].map((l) => l.price)).toEqual([6200, 5025]);
   });
 });

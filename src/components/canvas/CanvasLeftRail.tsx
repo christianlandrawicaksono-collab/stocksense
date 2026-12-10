@@ -7,12 +7,17 @@ import {
   Check,
   ChevronRight,
   Cloud,
+  Copy,
   Download,
+  ExternalLink,
   FileCode2,
   FilePlus2,
   FolderKanban,
   GitBranch,
   ImageDown,
+  LayoutTemplate,
+  Link2,
+  Loader2,
   Moon,
   MousePointer2,
   Newspaper,
@@ -21,6 +26,7 @@ import {
   Redo2,
   RotateCcw,
   Search,
+  Share2,
   SquareDashed,
   StickyNote,
   Sun,
@@ -30,8 +36,15 @@ import {
   Upload,
   Video,
 } from "lucide-react";
+import Link from "next/link";
 import type { CloudSyncStatus } from "@/components/auth/UserDataProvider";
-import { MAX_CANVAS_BOARDS, type CanvasBoard } from "@/lib/research-canvas";
+import type { CanvasSharedSnapshotSummary } from "@/lib/user-data-server";
+import {
+  CANVAS_BOARD_TEMPLATES,
+  MAX_CANVAS_BOARDS,
+  type CanvasBoard,
+  type CanvasBoardTemplateId,
+} from "@/lib/research-canvas";
 import type { CanvasInsertTab } from "./CanvasInsertDrawer";
 import { FLYOUT_VARIANTS, LABEL_VARIANTS, RAIL_FOCUS_RING } from "./canvasConstants";
 
@@ -46,6 +59,7 @@ interface CanvasLeftRailProps {
   railTransition: Transition;
   flyoutTransition: Transition;
   isBoardMenuOpen: boolean;
+  isShareFlyoutOpen: boolean;
   isRenamingBoard: boolean;
   boardTitleDraft: string;
   toolMode: "select" | "connect";
@@ -53,11 +67,20 @@ interface CanvasLeftRailProps {
   isSearchOpen: boolean;
   canUndo: boolean;
   canRedo: boolean;
+  sharedSnapshots: CanvasSharedSnapshotSummary[];
+  isLoadingSnapshots: boolean;
+  isPublishingSnapshot: boolean;
+  revokingSnapshotId: string | null;
+  copiedSnapshotId: string | null;
   onRailMouseEnter: () => void;
   onRailMouseLeave: () => void;
   onRailFocusCapture: () => void;
   onRailBlurCapture: (e: React.FocusEvent<HTMLElement>) => void;
   onToggleBoardMenu: () => void;
+  onToggleShareFlyout: () => void;
+  onPublishSnapshot: () => void;
+  onCopySnapshotLink: (snapshotId: string) => void;
+  onRevokeSnapshot: (snapshotId: string) => void;
   onStartRenameBoard: () => void;
   onChangeBoardTitleDraft: (val: string) => void;
   onCommitRenameBoard: () => void;
@@ -77,6 +100,7 @@ interface CanvasLeftRailProps {
   onRequestImportJson: () => void;
   onSelectBoard: (boardId: string) => void;
   onCreateNewBoard: () => void;
+  onCreateBoardFromTemplate: (templateId: CanvasBoardTemplateId) => void;
   onLoadStarterTemplate: () => void;
   onDeleteCurrentBoard: () => void;
 }
@@ -92,6 +116,7 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
   railTransition,
   flyoutTransition,
   isBoardMenuOpen,
+  isShareFlyoutOpen,
   isRenamingBoard,
   boardTitleDraft,
   toolMode,
@@ -99,11 +124,20 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
   isSearchOpen,
   canUndo,
   canRedo,
+  sharedSnapshots,
+  isLoadingSnapshots,
+  isPublishingSnapshot,
+  revokingSnapshotId,
+  copiedSnapshotId,
   onRailMouseEnter,
   onRailMouseLeave,
   onRailFocusCapture,
   onRailBlurCapture,
   onToggleBoardMenu,
+  onToggleShareFlyout,
+  onPublishSnapshot,
+  onCopySnapshotLink,
+  onRevokeSnapshot,
   onStartRenameBoard,
   onChangeBoardTitleDraft,
   onCommitRenameBoard,
@@ -123,6 +157,7 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
   onRequestImportJson,
   onSelectBoard,
   onCreateNewBoard,
+  onCreateBoardFromTemplate,
   onLoadStarterTemplate,
   onDeleteCurrentBoard,
 }) => {
@@ -617,6 +652,27 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
             </span>
             {isRailExpanded && <span className="whitespace-nowrap">Impor JSON</span>}
           </button>
+
+          <button
+            type="button"
+            onClick={onToggleShareFlyout}
+            aria-expanded={isShareFlyoutOpen}
+            aria-haspopup="dialog"
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isShareFlyoutOpen
+                ? "bg-[#1E7B85] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                  : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Bagikan tautan snapshot read-only"
+            aria-label="Bagikan Snapshot"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Bagikan</span>}
+          </button>
         </div>
       </motion.aside>
 
@@ -720,10 +776,50 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
                 <FilePlus2 className="w-3.5 h-3.5 text-[#1E7B85] shrink-0" aria-hidden="true" />
                 <span>
                   {boards.length >= MAX_CANVAS_BOARDS
-                    ? "Slot Papan Penuh (5/5)"
+                    ? `Slot Papan Penuh (${MAX_CANVAS_BOARDS}/${MAX_CANVAS_BOARDS})`
                     : "+ Papan Investigasi Baru"}
                 </span>
               </button>
+
+              {/* Multi-Board Quick Templates BEI */}
+              <div
+                className={`px-2 pt-1.5 pb-1 border-t ${
+                  isWarm ? "border-[#E4DEC9]" : "border-[#1C2536]"
+                }`}
+              >
+                <p
+                  className={`text-[9.5px] font-mono uppercase tracking-wider mb-1 flex items-center gap-1 ${
+                    isWarm ? "text-[#6B6456]" : "text-slate-400"
+                  }`}
+                >
+                  <LayoutTemplate className="w-3 h-3 text-[#1E7B85]" aria-hidden="true" />
+                  <span>Template Cepat BEI</span>
+                </p>
+                <div className="grid grid-cols-1 gap-0.5">
+                  {CANVAS_BOARD_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      disabled={boards.length >= MAX_CANVAS_BOARDS}
+                      onClick={() => onCreateBoardFromTemplate(tpl.id)}
+                      title={tpl.subtitle}
+                      className={`w-full px-2 py-1.5 rounded-[5px] text-left transition-colors disabled:opacity-40 ${RAIL_FOCUS_RING} ${
+                        isWarm ? "hover:bg-[#ECE7DA]" : "hover:bg-[#172030]"
+                      }`}
+                    >
+                      <div className="font-medium text-[11px] truncate">{tpl.title}</div>
+                      <div
+                        className={`text-[9.5px] truncate ${
+                          isWarm ? "text-[#6B6456]" : "text-slate-400"
+                        }`}
+                      >
+                        {tpl.subtitle}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={onLoadStarterTemplate}
@@ -746,6 +842,217 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
                 <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{boards.length > 1 ? "Hapus Papan Ini" : "Bersihkan Papan"}</span>
               </button>
+            </div>
+          </motion.div>
+        )}
+
+        {/* SHARE SNAPSHOT FLYOUT — Sibling bebas clipping untuk publikasi tautan read-only */}
+        {isShareFlyoutOpen && (
+          <motion.div
+            key="share-snapshot-flyout"
+            role="dialog"
+            aria-label="Bagikan Snapshot Read-Only"
+            data-canvas-scrollable="true"
+            variants={FLYOUT_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            transition={flyoutTransition}
+            className={`pointer-events-auto w-[min(300px,calc(100vw-88px))] max-h-[calc(100vh-92px)] rounded-[10px] border shadow-2xl overflow-hidden flex flex-col text-xs ${
+              isWarm
+                ? "bg-[#FCFBF7] border-[#D8D1C2] text-[#1D1B18]"
+                : "bg-[#111622] border-[#233044] text-slate-100"
+            }`}
+          >
+            <div
+              className={`px-3 py-2.5 border-b flex items-center justify-between text-[10px] font-mono uppercase tracking-wider shrink-0 ${
+                isWarm
+                  ? "bg-[#F4F0E6] border-[#E4DEC9] text-[#6B6456]"
+                  : "bg-[#0B0F17] border-[#1C2536] text-slate-400"
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Share2 className="w-3 h-3 text-[#1E7B85]" aria-hidden="true" />
+                <span>Bagikan Snapshot</span>
+              </span>
+              <span className="font-mono text-[9.5px] opacity-75">Read-Only</span>
+            </div>
+
+            <div className="p-3 space-y-3 overflow-y-auto">
+              {!isAuthenticated ? (
+                <div className="space-y-2.5">
+                  <p
+                    className={`text-[11px] leading-relaxed ${
+                      isWarm ? "text-[#5C564C]" : "text-slate-300"
+                    }`}
+                  >
+                    Masuk ke akun gratis untuk menerbitkan tautan snapshot papan investigasi ke
+                    cloud agar bisa dilihat atau disalin oleh orang lain.
+                  </p>
+                  <Link
+                    href="/login?next=%2F%3Fmode%3Dcanvas"
+                    className="w-full px-3 py-2 rounded-[6px] bg-[#1E7B85] hover:bg-[#17646D] text-white font-semibold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Masuk untuk Bagikan Link</span>
+                  </Link>
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={onExportPng}
+                      className={`px-2 py-1.5 rounded-[5px] border text-[11px] font-medium flex items-center justify-center gap-1 transition ${
+                        isWarm
+                          ? "bg-white border-[#D8D1C2] hover:bg-[#EFECE3]"
+                          : "bg-[#0B0F17] border-[#233044] hover:bg-[#172030]"
+                      }`}
+                    >
+                      <ImageDown className="w-3 h-3 text-[#1E7B85]" aria-hidden="true" />
+                      <span>Ekspor PNG</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onExportJson}
+                      className={`px-2 py-1.5 rounded-[5px] border text-[11px] font-medium flex items-center justify-center gap-1 transition ${
+                        isWarm
+                          ? "bg-white border-[#D8D1C2] hover:bg-[#EFECE3]"
+                          : "bg-[#0B0F17] border-[#233044] hover:bg-[#172030]"
+                      }`}
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      <span>Ekspor JSON</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <p
+                      className={`text-[11px] leading-relaxed ${
+                        isWarm ? "text-[#5C564C]" : "text-slate-300"
+                      }`}
+                    >
+                      Buat salinan read-only untuk papan{" "}
+                      <span className="font-semibold">{activeBoard.title}</span> (
+                      {activeBoard.nodes.length} kartu).
+                    </p>
+                    <button
+                      type="button"
+                      disabled={isPublishingSnapshot || activeBoard.nodes.length === 0}
+                      onClick={onPublishSnapshot}
+                      className="w-full px-3 py-2 rounded-[6px] bg-[#1E7B85] hover:bg-[#17646D] text-white font-semibold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                    >
+                      {isPublishingSnapshot ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>
+                        {isPublishingSnapshot
+                          ? "Menerbitkan Snapshot..."
+                          : "Buat Tautan Read-Only"}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div
+                    className={`pt-2 border-t space-y-1.5 ${
+                      isWarm ? "border-[#E4DEC9]" : "border-[#1C2536]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider opacity-75">
+                      <span>Tautan Aktif ({sharedSnapshots.length}/20)</span>
+                      {isLoadingSnapshots && (
+                        <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                      )}
+                    </div>
+
+                    {sharedSnapshots.length === 0 && !isLoadingSnapshots ? (
+                      <p
+                        className={`text-[10.5px] py-2 ${
+                          isWarm ? "text-[#787165]" : "text-slate-500"
+                        }`}
+                      >
+                        Belum ada tautan snapshot yang diterbitkan.
+                      </p>
+                    ) : (
+                      <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
+                        {sharedSnapshots.map((snap) => (
+                          <div
+                            key={snap.id}
+                            className={`rounded-[6px] border p-2 space-y-1.5 ${
+                              isWarm
+                                ? "bg-[#F8F5EC] border-[#E4DEC9]"
+                                : "bg-[#0B0F17] border-[#1C2536]"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-[11px] truncate">{snap.title}</p>
+                                <p
+                                  className={`text-[9.5px] font-mono tnum ${
+                                    isWarm ? "text-[#6B6456]" : "text-slate-400"
+                                  }`}
+                                >
+                                  {snap.nodeCount} kartu · /canvas/share/{snap.id}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onCopySnapshotLink(snap.id)}
+                                className={`flex-1 px-2 py-1 rounded-[4px] border text-[10.5px] font-medium flex items-center justify-center gap-1 transition ${
+                                  copiedSnapshotId === snap.id
+                                    ? "bg-[#1E7B85] border-[#1E7B85] text-white"
+                                    : isWarm
+                                      ? "bg-white border-[#D8D1C2] hover:bg-[#EFECE3]"
+                                      : "bg-[#111622] border-[#253247] hover:bg-[#192334]"
+                                }`}
+                              >
+                                {copiedSnapshotId === snap.id ? (
+                                  <Check className="w-3 h-3" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="w-3 h-3" aria-hidden="true" />
+                                )}
+                                <span>
+                                  {copiedSnapshotId === snap.id ? "Tersalin" : "Salin Link"}
+                                </span>
+                              </button>
+                              <Link
+                                href={`/canvas/share/${snap.id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Buka pratinjau snapshot di tab baru"
+                                className={`p-1.5 rounded-[4px] border transition ${
+                                  isWarm
+                                    ? "bg-white border-[#D8D1C2] hover:bg-[#EFECE3]"
+                                    : "bg-[#111622] border-[#253247] hover:bg-[#192334]"
+                                }`}
+                              >
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </Link>
+                              <button
+                                type="button"
+                                disabled={revokingSnapshotId === snap.id}
+                                onClick={() => onRevokeSnapshot(snap.id)}
+                                title="Cabut tautan snapshot ini"
+                                aria-label={`Cabut snapshot ${snap.title}`}
+                                className={`p-1.5 rounded-[4px] border transition disabled:opacity-50 ${
+                                  isWarm
+                                    ? "bg-white border-[#D8D1C2] text-rose-700 hover:bg-rose-50"
+                                    : "bg-[#111622] border-[#253247] text-rose-400 hover:bg-rose-950/40"
+                                }`}
+                              >
+                                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           </motion.div>
         )}

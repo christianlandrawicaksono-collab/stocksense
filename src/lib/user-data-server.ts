@@ -1,15 +1,26 @@
-import { randomUUID } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, isDatabaseConfigured } from "@/db";
 import {
+  canvasSharedSnapshots,
+  chartDrawings,
   newsBookmarks,
   paperPendingOrders,
   paperPortfolios,
   paperPositions,
   paperTrades,
   researchCanvasWorkspaces,
+  tradeJournalEntries,
   watchlistItems,
 } from "@/db/schema";
+import {
+  defaultDrawingLabel,
+  MAX_DRAWINGS_PER_TICKER,
+  MAX_DRAWING_TICKERS,
+  type ChartDrawingKind,
+  type ChartDrawingsMap,
+  type ChartHorizontalLine,
+} from "./chart-drawings";
 import { MAX_BOOKMARKED_NEWS } from "./news-bookmarks";
 import { MAX_PENDING_ORDERS, type PaperPendingOrder, type PendingOrderKind } from "./paper-orders";
 import {
@@ -25,9 +36,18 @@ import {
 } from "./paper-trading";
 import {
   MAX_CANVAS_BOARDS,
+  sanitizeCanvasBoard,
   sanitizeCanvasWorkspace,
+  type CanvasBoard,
+  type CanvasTheme,
   type CanvasWorkspaceState,
 } from "./research-canvas";
+import {
+  MAX_JOURNAL_ENTRIES,
+  MAX_JOURNAL_NOTE_LENGTH,
+  type TradeJournalMap,
+  type TradeStrategyTag,
+} from "./trade-journal";
 import { snapToIdxTick } from "./trading-tools";
 import {
   MAX_CUSTOM_WATCHLIST,
@@ -36,7 +56,11 @@ import {
   type WatchlistEntryMeta,
 } from "./watchlist";
 import type { LiveMarketNewsItem, LiveNewsCategory, SentimentType } from "@/types/market";
-import type { GuestSyncPayloadInput, PaperTradeActionInput } from "./user-schemas";
+import {
+  canvasShareSlugSchema,
+  type GuestSyncPayloadInput,
+  type PaperTradeActionInput,
+} from "./user-schemas";
 
 // ============================================================================
 // Watchlist DAL (semua query terkunci ke userId dari server session)
@@ -287,6 +311,7 @@ export async function resetUserPaperPortfolio(userId: string): Promise<PaperPort
       }),
     db.delete(paperPositions).where(eq(paperPositions.userId, userId)),
     db.delete(paperTrades).where(eq(paperTrades.userId, userId)),
+    db.delete(tradeJournalEntries).where(eq(tradeJournalEntries.userId, userId)),
   ]);
 
   return createDefaultPaperPortfolio();
@@ -506,6 +531,369 @@ export async function upsertUserResearchCanvas(
 }
 
 // ============================================================================
+// Chart S/R Drawings DAL
+// ============================================================================
+
+export async function getUserChartDrawings(userId: string): Promise<ChartDrawingsMap> {
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(chartDrawings)
+    .where(eq(chartDrawings.userId, userId))
+    .orderBy(asc(chartDrawings.ticker), desc(chartDrawings.price));
+
+  const map: ChartDrawingsMap = {};
+  for (const row of rows) {
+    const ticker = normalizeIdxTicker(row.ticker);
+    if (!ticker) continue;
+    const kind: ChartDrawingKind =
+      row.kind === "support" || row.kind === "resistance" ? row.kind : "note";
+    const line: ChartHorizontalLine = {
+      id: row.id,
+      price: snapToIdxTick(row.price, "nearest"),
+      kind,
+      label: row.label?.trim() || defaultDrawingLabel(kind),
+      createdAt: row.createdAt.toISOString(),
+    };
+    if (!map[ticker]) {
+      if (Object.keys(map).length >= MAX_DRAWING_TICKERS) continue;
+      map[ticker] = [];
+    }
+    if (map[ticker].length < MAX_DRAWINGS_PER_TICKER) {
+      map[ticker].push(line);
+    }
+  }
+
+  return map;
+}
+
+export async function replaceUserChartDrawings(
+  userId: string,
+  rawDrawings: ChartDrawingsMap
+): Promise<ChartDrawingsMap> {
+  const db = getDb();
+  const now = new Date();
+  const cleanMap: ChartDrawingsMap = {};
+  const rowsToInsert: Array<{
+    id: string;
+    userId: string;
+    ticker: string;
+    price: number;
+    kind: ChartDrawingKind;
+    label: string;
+    createdAt: Date;
+  }> = [];
+
+  for (const [rawTicker, lines] of Object.entries(rawDrawings)) {
+    if (Object.keys(cleanMap).length >= MAX_DRAWING_TICKERS) break;
+    const ticker = normalizeIdxTicker(rawTicker);
+    if (!ticker || !Array.isArray(lines)) continue;
+
+    const seenPrices = new Set<number>();
+    const cleanLines: ChartHorizontalLine[] = [];
+
+    for (const line of lines) {
+      if (cleanLines.length >= MAX_DRAWINGS_PER_TICKER) break;
+      if (!Number.isFinite(line.price) || line.price < 50 || line.price > 10_000_000) continue;
+      const price = snapToIdxTick(line.price, "nearest");
+      if (seenPrices.has(price)) continue;
+      seenPrices.add(price);
+
+      const kind: ChartDrawingKind =
+        line.kind === "support" || line.kind === "resistance" ? line.kind : "note";
+      const label = line.label?.trim().slice(0, 24) || defaultDrawingLabel(kind);
+      const parsedDate = line.createdAt ? new Date(line.createdAt) : now;
+      const createdAt = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
+      const id = randomUUID();
+
+      cleanLines.push({
+        id,
+        price,
+        kind,
+        label,
+        createdAt: createdAt.toISOString(),
+      });
+      rowsToInsert.push({
+        id,
+        userId,
+        ticker,
+        price,
+        kind,
+        label,
+        createdAt,
+      });
+    }
+
+    if (cleanLines.length > 0) {
+      cleanLines.sort((a, b) => b.price - a.price);
+      cleanMap[ticker] = cleanLines;
+    }
+  }
+
+  if (rowsToInsert.length === 0) {
+    await db.delete(chartDrawings).where(eq(chartDrawings.userId, userId));
+    return {};
+  }
+
+  await db.batch([
+    db.delete(chartDrawings).where(eq(chartDrawings.userId, userId)),
+    db.insert(chartDrawings).values(rowsToInsert),
+  ]);
+
+  return cleanMap;
+}
+
+// ============================================================================
+// Trade Journal DAL
+// ============================================================================
+
+function normalizeTradeStrategy(raw: string): TradeStrategyTag {
+  if (
+    raw === "VALUE" ||
+    raw === "BREAKOUT" ||
+    raw === "DIVIDEND" ||
+    raw === "SWING" ||
+    raw === "MACRO"
+  ) {
+    return raw;
+  }
+  return "VALUE";
+}
+
+export async function getUserTradeJournal(userId: string): Promise<TradeJournalMap> {
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(tradeJournalEntries)
+    .where(eq(tradeJournalEntries.userId, userId))
+    .orderBy(desc(tradeJournalEntries.updatedAt))
+    .limit(MAX_JOURNAL_ENTRIES);
+
+  const map: TradeJournalMap = {};
+  for (const row of rows) {
+    map[row.tradeId] = {
+      tradeId: row.tradeId,
+      strategy: normalizeTradeStrategy(row.strategy),
+      note: row.note ?? "",
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+  return map;
+}
+
+export async function upsertUserTradeJournalEntry(
+  userId: string,
+  input: { tradeId: string; strategy: TradeStrategyTag; note?: string; updatedAt?: string }
+): Promise<TradeJournalMap> {
+  const db = getDb();
+  const tradeId = input.tradeId.trim().slice(0, 120);
+  if (!tradeId) {
+    return getUserTradeJournal(userId);
+  }
+  const strategy = normalizeTradeStrategy(input.strategy);
+  const note = (input.note ?? "").trim().slice(0, MAX_JOURNAL_NOTE_LENGTH);
+  const parsedDate = input.updatedAt ? new Date(input.updatedAt) : new Date();
+  const updatedAt = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+
+  await db
+    .insert(tradeJournalEntries)
+    .values({
+      id: randomUUID(),
+      userId,
+      tradeId,
+      strategy,
+      note,
+      updatedAt,
+    })
+    .onConflictDoUpdate({
+      target: [tradeJournalEntries.userId, tradeJournalEntries.tradeId],
+      set: {
+        strategy,
+        note,
+        updatedAt,
+      },
+    });
+
+  return getUserTradeJournal(userId);
+}
+
+export async function deleteUserTradeJournalEntry(
+  userId: string,
+  tradeId: string
+): Promise<TradeJournalMap> {
+  const db = getDb();
+  const cleanId = tradeId.trim().slice(0, 120);
+  if (cleanId) {
+    await db
+      .delete(tradeJournalEntries)
+      .where(
+        and(eq(tradeJournalEntries.userId, userId), eq(tradeJournalEntries.tradeId, cleanId))
+      );
+  }
+  return getUserTradeJournal(userId);
+}
+
+// ============================================================================
+// Canvas Shared Snapshots DAL (Read-Only Public Links)
+// ============================================================================
+
+export const MAX_CANVAS_SHARED_SNAPSHOTS_PER_USER = 20;
+
+export interface CanvasSharedSnapshotSummary {
+  id: string;
+  boardId: string;
+  title: string;
+  theme: CanvasTheme;
+  authorLabel: string;
+  nodeCount: number;
+  edgeCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicCanvasSnapshot {
+  id: string;
+  title: string;
+  theme: CanvasTheme;
+  authorLabel: string;
+  board: CanvasBoard;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function sanitizeSnapshotAuthorLabel(raw: string | undefined): string {
+  const trimmed = (raw ?? "").replace(/[\r\n\t]+/g, " ").trim();
+  if (!trimmed || trimmed.includes("@")) return "Analis StocksSense";
+  return trimmed.slice(0, 48);
+}
+
+export async function listUserCanvasSnapshots(
+  userId: string
+): Promise<CanvasSharedSnapshotSummary[]> {
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(canvasSharedSnapshots)
+    .where(eq(canvasSharedSnapshots.userId, userId))
+    .orderBy(desc(canvasSharedSnapshots.createdAt))
+    .limit(MAX_CANVAS_SHARED_SNAPSHOTS_PER_USER);
+
+  return rows.map((row) => {
+    const board = sanitizeCanvasBoard(row.boardJson);
+    return {
+      id: row.id,
+      boardId: row.boardId,
+      title: row.title,
+      theme: row.theme === "obsidian" ? "obsidian" : "warm",
+      authorLabel: row.authorLabel,
+      nodeCount: board?.nodes.length ?? 0,
+      edgeCount: board?.edges.length ?? 0,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  });
+}
+
+export async function createUserCanvasSnapshot(
+  userId: string,
+  input: { board: CanvasBoard; authorLabel?: string }
+): Promise<CanvasSharedSnapshotSummary> {
+  const sanitized = sanitizeCanvasBoard(input.board);
+  if (!sanitized) {
+    throw new Error("Struktur papan Research Canvas tidak valid.");
+  }
+
+  const db = getDb();
+  const existing = await db
+    .select({ id: canvasSharedSnapshots.id })
+    .from(canvasSharedSnapshots)
+    .where(eq(canvasSharedSnapshots.userId, userId));
+
+  if (existing.length >= MAX_CANVAS_SHARED_SNAPSHOTS_PER_USER) {
+    throw new Error(
+      `Maksimum ${MAX_CANVAS_SHARED_SNAPSHOTS_PER_USER} tautan snapshot aktif. Cabut tautan lama terlebih dahulu.`
+    );
+  }
+
+  const slug = randomBytes(9).toString("base64url");
+  const now = new Date();
+  const authorLabel = sanitizeSnapshotAuthorLabel(input.authorLabel);
+  const title = sanitized.title.slice(0, 120) || "Papan Riset IDX";
+
+  await db.insert(canvasSharedSnapshots).values({
+    id: slug,
+    userId,
+    boardId: sanitized.id.slice(0, 80),
+    title,
+    theme: sanitized.theme,
+    authorLabel,
+    boardJson: sanitized,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  return {
+    id: slug,
+    boardId: sanitized.id.slice(0, 80),
+    title,
+    theme: sanitized.theme,
+    authorLabel,
+    nodeCount: sanitized.nodes.length,
+    edgeCount: sanitized.edges.length,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  };
+}
+
+export async function deleteUserCanvasSnapshot(
+  userId: string,
+  snapshotId: string
+): Promise<boolean> {
+  const parsed = canvasShareSlugSchema.safeParse(snapshotId);
+  if (!parsed.success) return false;
+  const db = getDb();
+  const deleted = await db
+    .delete(canvasSharedSnapshots)
+    .where(
+      and(eq(canvasSharedSnapshots.id, parsed.data), eq(canvasSharedSnapshots.userId, userId))
+    )
+    .returning({ id: canvasSharedSnapshots.id });
+  return deleted.length > 0;
+}
+
+export async function getPublicCanvasSnapshot(
+  snapshotId: string
+): Promise<PublicCanvasSnapshot | null> {
+  const parsed = canvasShareSlugSchema.safeParse(snapshotId);
+  if (!parsed.success || !isDatabaseConfigured()) {
+    return null;
+  }
+
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(canvasSharedSnapshots)
+    .where(eq(canvasSharedSnapshots.id, parsed.data))
+    .limit(1);
+
+  const row = rows[0];
+  if (!row) return null;
+
+  const board = sanitizeCanvasBoard(row.boardJson);
+  if (!board) return null;
+
+  return {
+    id: row.id,
+    title: row.title,
+    theme: row.theme === "obsidian" ? "obsidian" : "warm",
+    authorLabel: sanitizeSnapshotAuthorLabel(row.authorLabel),
+    board,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+// ============================================================================
 // One-time Guest -> Cloud Merge (Idempotent)
 // ============================================================================
 
@@ -515,20 +903,31 @@ export interface GuestSyncSummary {
   paperImported: boolean;
   pendingOrdersCount: number;
   canvasSynced: boolean;
+  chartDrawingsCount: number;
+  tradeJournalCount: number;
 }
 
 export async function mergeGuestDataIntoUserAccount(
   userId: string,
   payload: GuestSyncPayloadInput
 ): Promise<GuestSyncSummary> {
-  const [cloudWatchlist, cloudPaper, cloudBookmarks, cloudPendingOrders, cloudCanvas] =
-    await Promise.all([
-      getUserWatchlist(userId),
-      getUserPaperPortfolio(userId),
-      getUserNewsBookmarks(userId),
-      getUserPaperPendingOrders(userId),
-      getUserResearchCanvas(userId),
-    ]);
+  const [
+    cloudWatchlist,
+    cloudPaper,
+    cloudBookmarks,
+    cloudPendingOrders,
+    cloudCanvas,
+    cloudDrawings,
+    cloudJournal,
+  ] = await Promise.all([
+    getUserWatchlist(userId),
+    getUserPaperPortfolio(userId),
+    getUserNewsBookmarks(userId),
+    getUserPaperPendingOrders(userId),
+    getUserResearchCanvas(userId),
+    getUserChartDrawings(userId),
+    getUserTradeJournal(userId),
+  ]);
 
   // 1. Merge Watchlist + Notes (preserve existing cloud data, fill missing from guest)
   const mergedTickers = Array.from(
@@ -589,6 +988,7 @@ export async function mergeGuestDataIntoUserAccount(
   );
 
   let paperImported = false;
+  const importedTradeIdMap = new Map<string, string>();
   if (isCloudPaperUntouched && hasGuestPaperActivity && guestPaper) {
     const now = new Date();
     const posEntries = Object.values(guestPaper.positions).filter((p) => p.lots > 0);
@@ -630,24 +1030,25 @@ export async function mergeGuestDataIntoUserAccount(
     }
 
     if (tradeEntries.length > 0) {
-      await db
-        .insert(paperTrades)
-        .values(
-          tradeEntries.map((t) => ({
-            id: randomUUID(),
-            userId,
-            side: t.side,
-            ticker: t.ticker,
-            lots: t.lots,
-            price: t.price,
-            grossRp: Math.round(t.grossRp),
-            feeRp: Math.round(t.feeRp),
-            realizedPnlRp:
-              typeof t.realizedPnlRp === "number" ? Math.round(t.realizedPnlRp) : null,
-            executedAt: t.timestamp ? new Date(t.timestamp) : now,
-          }))
-        )
-        .onConflictDoNothing();
+      const mappedTrades = tradeEntries.map((t) => {
+        const nextId = randomUUID();
+        importedTradeIdMap.set(t.id, nextId);
+        return {
+          id: nextId,
+          userId,
+          side: t.side,
+          ticker: t.ticker,
+          lots: t.lots,
+          price: t.price,
+          grossRp: Math.round(t.grossRp),
+          feeRp: Math.round(t.feeRp),
+          realizedPnlRp:
+            typeof t.realizedPnlRp === "number" ? Math.round(t.realizedPnlRp) : null,
+          executedAt: t.timestamp ? new Date(t.timestamp) : now,
+        };
+      });
+
+      await db.insert(paperTrades).values(mappedTrades).onConflictDoNothing();
     }
 
     paperImported = true;
@@ -701,11 +1102,76 @@ export async function mergeGuestDataIntoUserAccount(
     }
   }
 
+  // 6. Merge Chart S/R Drawings (preserve cloud lines, append non-duplicate prices per ticker)
+  const mergedDrawings: ChartDrawingsMap = {};
+  for (const [ticker, lines] of Object.entries(cloudDrawings)) {
+    mergedDrawings[ticker] = [...lines];
+  }
+  let drawingsChanged = false;
+  for (const [rawTicker, guestLines] of Object.entries(payload.chartDrawings ?? {})) {
+    const ticker = normalizeIdxTicker(rawTicker);
+    if (!ticker || !Array.isArray(guestLines) || guestLines.length === 0) continue;
+    const currentLines = mergedDrawings[ticker] ?? [];
+    if (!mergedDrawings[ticker] && Object.keys(mergedDrawings).length >= MAX_DRAWING_TICKERS) {
+      continue;
+    }
+    const seenPrices = new Set(currentLines.map((l) => l.price));
+    const additions: ChartHorizontalLine[] = [];
+    for (const line of guestLines) {
+      if (currentLines.length + additions.length >= MAX_DRAWINGS_PER_TICKER) break;
+      const snapped = snapToIdxTick(line.price, "nearest");
+      if (seenPrices.has(snapped)) continue;
+      seenPrices.add(snapped);
+      additions.push({ ...line, price: snapped });
+    }
+    if (additions.length > 0) {
+      mergedDrawings[ticker] = [...currentLines, ...additions].sort((a, b) => b.price - a.price);
+      drawingsChanged = true;
+    }
+  }
+  const finalDrawings = drawingsChanged
+    ? await replaceUserChartDrawings(userId, mergedDrawings)
+    : cloudDrawings;
+  const chartDrawingsCount = Object.values(finalDrawings).reduce((sum, list) => sum + list.length, 0);
+
+  // 7. Merge Trade Journal entries (remap imported paper trade IDs so notes stay attached)
+  const existingJournalIds = new Set(Object.keys(cloudJournal));
+  const journalInsertRows: Array<{
+    id: string;
+    userId: string;
+    tradeId: string;
+    strategy: TradeStrategyTag;
+    note: string;
+    updatedAt: Date;
+  }> = [];
+  const nowJournal = new Date();
+  for (const entry of Object.values(payload.tradeJournal ?? {})) {
+    if (existingJournalIds.size + journalInsertRows.length >= MAX_JOURNAL_ENTRIES) break;
+    const targetTradeId = (importedTradeIdMap.get(entry.tradeId) ?? entry.tradeId).trim().slice(0, 120);
+    if (!targetTradeId || existingJournalIds.has(targetTradeId)) continue;
+    existingJournalIds.add(targetTradeId);
+    const parsedUpdated = entry.updatedAt ? new Date(entry.updatedAt) : nowJournal;
+    journalInsertRows.push({
+      id: randomUUID(),
+      userId,
+      tradeId: targetTradeId,
+      strategy: normalizeTradeStrategy(entry.strategy),
+      note: (entry.note ?? "").trim().slice(0, MAX_JOURNAL_NOTE_LENGTH),
+      updatedAt: Number.isNaN(parsedUpdated.getTime()) ? nowJournal : parsedUpdated,
+    });
+  }
+  if (journalInsertRows.length > 0) {
+    await db.insert(tradeJournalEntries).values(journalInsertRows).onConflictDoNothing();
+  }
+  const tradeJournalCount = Object.keys(cloudJournal).length + journalInsertRows.length;
+
   return {
     watchlistCount: finalWatchlist.tickers.length,
     bookmarksCount: cloudBookmarks.length + toInsertBookmarks.length,
     paperImported,
     pendingOrdersCount: finalPendingOrders.length,
     canvasSynced,
+    chartDrawingsCount,
+    tradeJournalCount,
   };
 }
