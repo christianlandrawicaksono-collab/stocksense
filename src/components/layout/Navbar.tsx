@@ -466,6 +466,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenAiModal}
+                aria-label="Buka asisten konsultasi AI"
                 className={`min-h-[38px] sm:min-h-[44px] flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans transition ${isLight
                     ? "text-[#2D3339] bg-[#EFEFEA] hover:bg-[#E5E5DC] border border-[#D5D5CA]"
                     : "text-slate-300 bg-[#111622] hover:bg-[#1A2230] border border-[#1E2736]"
@@ -474,7 +475,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Bot className="w-3.5 h-3.5 text-[#1E7B85]" />
                 <span className="hidden sm:inline">Konsultasi AI</span>
-                <span className="sm:hidden">AI</span>
+                <span className="hidden min-[430px]:inline sm:hidden">AI</span>
               </button>
             )}
 
@@ -488,28 +489,28 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => onModeChange("berita")}
-                className={`min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "berita"
+                className={`min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-1.5 min-[430px]:px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "berita"
                     ? "bg-[#1E7B85] text-white shadow-sm"
                     : isLight
                       ? "text-[#5A6068] hover:text-[#1A1C1E]"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
               >
-                <Newspaper className="w-3.5 h-3.5" />
+                <Newspaper className="hidden min-[430px]:block w-3.5 h-3.5" />
                 <span>Berita</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onModeChange("terminal")}
-                className={`relative min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "terminal"
+                className={`relative min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-1.5 min-[430px]:px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "terminal"
                     ? "bg-[#1E7B85] text-white shadow-sm"
                     : isLight
                       ? "text-[#5A6068] hover:text-[#1A1C1E]"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
               >
-                <TerminalIcon className="w-3.5 h-3.5" />
+                <TerminalIcon className="hidden min-[430px]:block w-3.5 h-3.5" />
                 <span>Terminal</span>
                 {totalActionable > 0 && currentMode === "berita" && (
                   <span
@@ -524,7 +525,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => onModeChange("canvas")}
-                className={`min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "canvas"
+                className={`min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-1.5 min-[430px]:px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "canvas"
                     ? "bg-[#1E7B85] text-white shadow-sm"
                     : isLight
                       ? "text-[#5A6068] hover:text-[#1A1C1E]"
@@ -532,7 +533,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   }`}
                 title="Mode Canvas — Papan Investigasi 2.5D"
               >
-                <Network className="w-3.5 h-3.5" />
+                <Network className="hidden min-[430px]:block w-3.5 h-3.5" />
                 <span>Canvas</span>
               </button>
             </div>

@@ -40,6 +40,7 @@ import type { WatchlistEntryMeta } from "@/lib/watchlist";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import {
   Activity,
+  Calendar,
   Compass,
   ExternalLink,
   Flame,
@@ -51,6 +52,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import { CatalystCalendarPanel } from "./CatalystCalendarPanel";
 import { MacroSensitivityMatrix } from "./MacroSensitivityMatrix";
 import { SectorTreemapCanvas } from "./SectorTreemapCanvas";
 
@@ -75,10 +77,11 @@ const UNIVERSE_SCOPE_OPTIONS: { id: OverviewUniverseScope; label: string }[] = [
 
 const overviewScreenerCache = new Map<string, ScreenerStockRow[]>();
 
-const BENCHMARK_LINE_COLORS = ["#2DD4BF", "#F59E0B", "#A855F7", "#38BDF8"] as const;
+const BENCHMARK_LINE_COLORS = ["#2DD4BF", "#F59E0B", "#A855F7", "#38BDF8", "#22C55E", "#FB7185"] as const;
 const OVERVIEW_RANGES: ("3Bl" | "6Bl" | "1Th")[] = ["3Bl", "6Bl", "1Th"];
 const YAHOO_BENCHMARKS = ["IHSG", "SP500", "GOLD", "BRENT"] as const;
 const ILLUSTRATIVE_BENCHMARKS = ["IHSG", "BBCA", "TLKM", "ADRO"] as const;
+const EXTRA_CURVE_CANDIDATES = ["BBCA", "BBRI", "BMRI", "TLKM", "ADRO", "ANTM"] as const;
 
 function getHeatmapTileStyle(changePercent: number): {
   bg: string;
@@ -138,8 +141,9 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
   const [heatmapViewMode, setHeatmapViewMode] = useState<"treemap" | "grid">("treemap");
   const [moverMode, setMoverMode] = useState<MoverFilterMode>("gainers");
   const [compactSubTab, setCompactSubTab] = useState<
-    "heatmap" | "macro" | "movers" | "benchmark"
+    "heatmap" | "macro" | "movers" | "catalysts" | "benchmark"
   >("heatmap");
+  const [extraCurveTickers, setExtraCurveTickers] = useState<string[]>([]);
   const [universeRowsByKey, setUniverseRowsByKey] = useState<Record<string, ScreenerStockRow[]>>(
     () => {
       const initial: Record<string, ScreenerStockRow[]> = {};
@@ -182,11 +186,33 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
 
-  const activeBenchmarks = useMemo(
-    () =>
-      provider === "yahoo" ? [...YAHOO_BENCHMARKS] : [...ILLUSTRATIVE_BENCHMARKS],
-    [provider]
-  );
+  const activeBenchmarks = useMemo(() => {
+    const base = provider === "yahoo" ? [...YAHOO_BENCHMARKS] : [...ILLUSTRATIVE_BENCHMARKS];
+    return Array.from(new Set([...base, ...extraCurveTickers])).slice(0, 6);
+  }, [provider, extraCurveTickers]);
+
+  const curveQuickCandidates = useMemo(() => {
+    const baseSet = new Set<string>(
+      provider === "yahoo" ? [...YAHOO_BENCHMARKS] : [...ILLUSTRATIVE_BENCHMARKS]
+    );
+    const pool = [...customWatchlist, ...EXTRA_CURVE_CANDIDATES];
+    const list: string[] = [];
+    for (const raw of pool) {
+      const t = raw.trim().toUpperCase();
+      if (!t || baseSet.has(t) || list.includes(t)) continue;
+      list.push(t);
+      if (list.length >= 6) break;
+    }
+    return list;
+  }, [provider, customWatchlist]);
+
+  const toggleExtraCurveTicker = (ticker: string) => {
+    setExtraCurveTickers((prev) => {
+      if (prev.includes(ticker)) return prev.filter((t) => t !== ticker);
+      if (prev.length >= 2) return [...prev.slice(1), ticker];
+      return [...prev, ticker];
+    });
+  };
 
   const fetchKey = `${provider}|${chartRange}|${activeBenchmarks.join(",")}`;
   const isChartLoading = provider === "yahoo" && benchmarkHistState.key !== fetchKey;
@@ -368,6 +394,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 { id: "heatmap", label: "Treemap BEI" },
                 { id: "macro", label: "Makro→Sektor" },
                 { id: "movers", label: "Penggerak" },
+                { id: "catalysts", label: "Kalender" },
                 { id: "benchmark", label: "Kurva" },
               ] as const
             ).map((tab) => (
@@ -630,6 +657,18 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
           </div>
         )}
 
+        {compactSubTab === "catalysts" && (
+          <div className="flex-1 min-h-0">
+            <CatalystCalendarPanel
+              compact
+              provider={provider}
+              customWatchlist={customWatchlist}
+              liveNewsItems={liveNewsItems}
+              onSelectStock={onSelectStock}
+            />
+          </div>
+        )}
+
         {compactSubTab === "benchmark" && (
           <div className="flex-1 flex flex-col space-y-2 rounded-lg bg-[#0B0E15] border border-white/[0.06] p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -686,6 +725,29 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
             ) : (
               <div ref={chartContainerRef} className="w-full h-[185px]" />
             )}
+
+            {curveQuickCandidates.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-white/[0.05] text-[9.5px] font-mono">
+                <span className="text-slate-500 font-sans">Overlay BEI:</span>
+                {curveQuickCandidates.map((t) => {
+                  const isOn = extraCurveTickers.includes(t);
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => toggleExtraCurveTicker(t)}
+                      className={`px-1.5 py-0.2 rounded border transition ${
+                        isOn
+                          ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
+                          : "bg-[#080A0F] border-white/[0.08] text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {isOn ? `✓ ${t}` : `+ ${t}`}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -732,6 +794,28 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   </span>
                 ))}
               </div>
+              {curveQuickCandidates.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-2 font-mono text-[10px]">
+                  <span className="text-slate-400 font-sans">Tambah Saham BEI:</span>
+                  {curveQuickCandidates.map((t) => {
+                    const isOn = extraCurveTickers.includes(t);
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => toggleExtraCurveTicker(t)}
+                        className={`px-1.5 py-0.5 rounded border transition ${
+                          isOn
+                            ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
+                            : "bg-[#080B10] border-[#20293A] text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        {isOn ? `✓ ${t}` : `+ ${t}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center space-x-1 bg-[#080B10] p-1 rounded-lg border border-[#1E2736]">
@@ -1163,25 +1247,47 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
         </div>
       </div>
 
-      {/* Baris Kuantitatif: Matriks Transmisi Makro Global -> Sektor BEI */}
-      <div className="bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg">
-        <div className="px-4 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xs sm:text-sm font-semibold text-slate-100 flex items-center space-x-2">
-            <Compass className="w-4 h-4 text-[#2DD4BF]" />
-            <span>Matriks Transmisi Makro &rarr; Sektor BEI</span>
-          </h2>
-          <span className="text-[10.5px] text-slate-400">
-            Klik atau arahkan kursor ke sel matriks untuk membaca mekanisme dampak makro
-          </span>
+      {/* Baris Kuantitatif: Kalender Katalis IDX + Matriks Transmisi Makro Global -> Sektor BEI */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        <div className="xl:col-span-5 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div className="px-4 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs sm:text-sm font-semibold text-slate-100 flex items-center space-x-2">
+              <Calendar className="w-4 h-4 text-[#2DD4BF]" />
+              <span>Kalender Aksi Korporasi &amp; Katalis</span>
+            </h2>
+            <span className="text-[10.5px] text-slate-400">
+              Dividen, RUPS &amp; Rilis Laba
+            </span>
+          </div>
+          <div className="p-3.5 flex-1">
+            <CatalystCalendarPanel
+              provider={provider}
+              customWatchlist={customWatchlist}
+              liveNewsItems={liveNewsItems}
+              onSelectStock={onSelectStock}
+            />
+          </div>
         </div>
-        <div className="p-3.5">
-          <MacroSensitivityMatrix
-            macroTickers={macroTickers}
-            provider={provider}
-            onSelectStock={onSelectStock}
-            customWatchlist={customWatchlist}
-            quotes={quotes}
-          />
+
+        <div className="xl:col-span-7 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div className="px-4 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs sm:text-sm font-semibold text-slate-100 flex items-center space-x-2">
+              <Compass className="w-4 h-4 text-[#2DD4BF]" />
+              <span>Matriks Transmisi Makro &rarr; Sektor BEI</span>
+            </h2>
+            <span className="text-[10.5px] text-slate-400">
+              Klik atau arahkan kursor ke sel matriks untuk membaca mekanisme dampak makro
+            </span>
+          </div>
+          <div className="p-3.5 flex-1">
+            <MacroSensitivityMatrix
+              macroTickers={macroTickers}
+              provider={provider}
+              onSelectStock={onSelectStock}
+              customWatchlist={customWatchlist}
+              quotes={quotes}
+            />
+          </div>
         </div>
       </div>
     </div>
