@@ -41,6 +41,7 @@ import {
   triggerSafeBrowserNotification,
   writeBrowserAlertsPref,
 } from "@/lib/alert-center";
+import { evaluatePriceAlerts } from "@/lib/price-alerts";
 
 function ChunkLoadingBeacon({
   mode,
@@ -339,6 +340,10 @@ function HomeContent() {
     toggleWatchlist,
     saveWatchlistMeta,
     paperPendingOrders,
+    priceAlerts,
+    addPriceAlertRule,
+    togglePriceAlertRule,
+    removePriceAlertRule,
     canvasWorkspace,
     canvasTheme,
     buildThesisBoardFromNews,
@@ -372,9 +377,22 @@ function HomeContent() {
       .slice(0, 20);
   }, [canvasWorkspace]);
 
+  const activeAlertTickers = useMemo(
+    () => priceAlerts.filter((r) => r.enabled).map((r) => r.ticker),
+    [priceAlerts]
+  );
+
   const trackedTickers = useMemo(
-    () => Array.from(new Set([selectedTicker, ...customWatchlist, ...activeCanvasStockTickers])),
-    [selectedTicker, customWatchlist, activeCanvasStockTickers]
+    () =>
+      Array.from(
+        new Set([
+          selectedTicker,
+          ...customWatchlist,
+          ...activeCanvasStockTickers,
+          ...activeAlertTickers,
+        ])
+      ),
+    [selectedTicker, customWatchlist, activeCanvasStockTickers, activeAlertTickers]
   );
 
   const { quotes, macroTickers, isMacroFallback, isLoading, provider, marketStatus } =
@@ -769,6 +787,11 @@ function HomeContent() {
     return summarizeWatchlistBuySignals(customWatchlist, watchlistNotes, priceByTicker);
   }, [customWatchlist, watchlistNotes, quotes, provider]);
 
+  const evaluatedPriceAlerts = useMemo(
+    () => evaluatePriceAlerts(priceAlerts, quotes, provider),
+    [priceAlerts, quotes, provider]
+  );
+
   const alertSummary = useMemo(
     () =>
       buildAlertCenterSummary({
@@ -776,8 +799,15 @@ function HomeContent() {
         pendingOrders: paperPendingOrders,
         liveNewsItems: liveNews.items,
         customWatchlist,
+        triggeredPriceAlerts: evaluatedPriceAlerts.triggered,
       }),
-    [watchlistBuySummary, paperPendingOrders, liveNews.items, customWatchlist]
+    [
+      watchlistBuySummary,
+      paperPendingOrders,
+      liveNews.items,
+      customWatchlist,
+      evaluatedPriceAlerts.triggered,
+    ]
   );
 
   const browserAlertsFlag = useSyncExternalStore(
@@ -828,6 +858,20 @@ function HomeContent() {
       triggerSafeBrowserNotification("Order Paper Trading Tereksekusi", pendingOrderToast.text);
     }
   }, [browserAlertsEnabled, pendingOrderToast]);
+
+  useEffect(() => {
+    if (!browserAlertsEnabled) return;
+    for (const item of evaluatedPriceAlerts.triggered) {
+      const key = `custom-alert:${item.rule.id}:${item.rule.condition}:${item.rule.threshold}`;
+      if (!notifiedAlertKeysRef.current.has(key)) {
+        notifiedAlertKeysRef.current.add(key);
+        triggerSafeBrowserNotification(
+          `Alert ${item.rule.ticker}: ${item.thresholdSummary}`,
+          `Kondisi tercapai (${item.metricSummary}).`
+        );
+      }
+    }
+  }, [browserAlertsEnabled, evaluatedPriceAlerts.triggered]);
 
   const ihsgChangePercent = useMemo(() => {
     const match = macroTickers.find((m) => m.symbol.trim().toUpperCase() === "IHSG");
@@ -1011,6 +1055,13 @@ function HomeContent() {
         watchlistBuySummary={watchlistBuySummary}
         alertSummary={alertSummary}
         pendingOrders={paperPendingOrders}
+        priceAlerts={priceAlerts}
+        triggeredAlertRuleIds={evaluatedPriceAlerts.triggeredIds}
+        activeTicker={selectedTicker}
+        quotes={quotes}
+        onAddPriceAlert={addPriceAlertRule}
+        onTogglePriceAlert={togglePriceAlertRule}
+        onRemovePriceAlert={removePriceAlertRule}
         onSelectBuySignalTicker={handleSelectTicker}
         onSelectAlertNews={(item) => {
           const targetTicker = item.tickers[0];
@@ -1275,6 +1326,7 @@ function HomeContent() {
                         watchlistBuySummary={watchlistBuySummary}
                         liveNewsItems={liveNews.items}
                         onSaveWatchlistMeta={handleSaveWatchlistMeta}
+                        onQuickAddAlert={addPriceAlertRule}
                         onSelectTicker={handleSelectTicker}
                         onClose={() => setIsQuickRailOpen(false)}
                       />
@@ -1389,6 +1441,7 @@ function HomeContent() {
                         watchlistBuySummary={watchlistBuySummary}
                         liveNewsItems={liveNews.items}
                         onSaveWatchlistMeta={handleSaveWatchlistMeta}
+                        onQuickAddAlert={addPriceAlertRule}
                         onSelectTicker={(t) => {
                           handleSelectTicker(t);
                           setIsMobileDeskDrawerOpen(false);
@@ -1498,6 +1551,7 @@ function HomeContent() {
                   liveNewsUpdatedAtWib={liveNews.updatedAtWib}
                   onRefreshLiveNews={liveNews.refresh}
                   watchlistTickers={customWatchlist}
+                  watchlistNotes={watchlistNotes}
                   onOpenTerminalWatchlist={() => handleModeChange("terminal")}
                   aiMarketBrief={liveNews.aiBrief}
                   aiBriefNotice={liveNews.aiBriefNotice}

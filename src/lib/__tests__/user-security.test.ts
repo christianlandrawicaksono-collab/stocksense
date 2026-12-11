@@ -17,6 +17,7 @@ import {
   isSafeHttpUrl,
   paperPendingOrdersPutSchema,
   paperTradeActionSchema,
+  priceAlertsPutSchema,
   tradeJournalPutSchema,
   watchlistPutSchema,
 } from "../user-schemas";
@@ -369,5 +370,62 @@ describe("Paper Trading server-side authoritative price verification (anti-cheat
       fetchReferencePrice: () => null,
     });
     expect(missing.ok).toBe(false);
+  });
+});
+
+describe("Custom Price & Volume Alert rules schema validation", () => {
+  it("normalizes ticker, snaps price thresholds to BEI ticks, and rejects invalid thresholds", () => {
+    const valid = priceAlertsPutSchema.safeParse({
+      rules: [
+        {
+          id: "al-1",
+          ticker: "bbca",
+          condition: "PRICE_ABOVE",
+          threshold: 10312,
+          note: "Breakout level",
+          enabled: true,
+        },
+        {
+          id: "al-2",
+          ticker: "antm",
+          condition: "VOLUME_SPIKE",
+          threshold: 2.5,
+        },
+      ],
+    });
+
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(valid.data.rules[0].ticker).toBe("BBCA");
+      expect(valid.data.rules[0].threshold).toBe(10300);
+      expect(valid.data.rules[1].ticker).toBe("ANTM");
+      expect(valid.data.rules[1].enabled).toBe(true);
+    }
+
+    expect(
+      priceAlertsPutSchema.safeParse({
+        rules: [
+          {
+            id: "bad-1",
+            ticker: "BBCA",
+            condition: "PRICE_BELOW",
+            threshold: 20, // below Rp 50 IDX regular floor
+          },
+        ],
+      }).success
+    ).toBe(false);
+
+    expect(
+      priceAlertsPutSchema.safeParse({
+        rules: [
+          {
+            id: "bad-2",
+            ticker: "BAD1",
+            condition: "CHANGE_PCT_UP",
+            threshold: 5,
+          },
+        ],
+      }).success
+    ).toBe(false);
   });
 });

@@ -29,6 +29,8 @@ describe("market-server sector localization & custom quote enrichment", () => {
         regularMarketChange: 10,
         regularMarketChangePercent: 1.65,
         regularMarketPreviousClose: 605,
+        regularMarketVolume: 48_500_000,
+        averageDailyVolume3Month: 22_000_000,
         trailingPE: 16.4,
         priceToBook: 4.8,
         dividendYield: 5.2,
@@ -58,6 +60,8 @@ describe("market-server sector localization & custom quote enrichment", () => {
     expect(quotes.SIDO.sector).toBe("Kesehatan");
     expect(quotes.SIDO.roe).toBe(29.4);
     expect(quotes.SIDO.der).toBe(0.14);
+    expect(quotes.SIDO.volume).toBe(48_500_000);
+    expect(quotes.SIDO.avgVolume3M).toBe(22_000_000);
 
     // Resilience: failed profile lookup should not drop price quotes
     expect(quotes.MAPI).toBeDefined();

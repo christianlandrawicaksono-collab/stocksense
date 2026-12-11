@@ -17,8 +17,13 @@ import {
   type WatchlistEntryMeta,
   type WatchlistTargetSummary,
 } from "@/lib/watchlist";
+import type {
+  AlertRuleCondition,
+  BuildPriceAlertOutcome,
+} from "@/lib/price-alerts";
 import type { LiveMarketNewsItem } from "@/types/market";
 import {
+  Bell,
   Calculator,
   ExternalLink,
   Newspaper,
@@ -43,6 +48,12 @@ interface QuickResearchRailProps {
   watchlistBuySummary?: WatchlistTargetSummary;
   liveNewsItems?: LiveMarketNewsItem[];
   onSaveWatchlistMeta?: (ticker: string, meta: WatchlistEntryMeta | null) => void;
+  onQuickAddAlert?: (params: {
+    ticker: string;
+    condition: AlertRuleCondition;
+    rawThreshold: number;
+    note?: string;
+  }) => BuildPriceAlertOutcome;
   onSelectTicker?: (ticker: string) => void;
   onClose?: () => void;
 }
@@ -69,6 +80,7 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
   watchlistBuySummary,
   liveNewsItems = [],
   onSaveWatchlistMeta,
+  onQuickAddAlert,
   onSelectTicker,
   onClose,
 }) => {
@@ -76,6 +88,11 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
   const [topTab, setTopTab] = useState<"lot" | "target">("lot");
   const [bottomTab, setBottomTab] = useState<"signals" | "news">("signals");
   const [budgetStr, setBudgetStr] = useState<string>("5.000.000");
+  const [quickAlertFeedback, setQuickAlertFeedback] = useState<{
+    ticker: string;
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   // Key drafts by ticker so switching stocks resets cleanly without effect-driven setState
   const [targetDraft, setTargetDraft] = useState<{
@@ -462,6 +479,72 @@ export const QuickResearchRail: React.FC<QuickResearchRailProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {onQuickAddAlert && (
+                    <div className="pt-2.5 border-t border-white/[0.06] space-y-1.5">
+                      <div className="flex items-center justify-between text-[10.5px] text-slate-400">
+                        <span className="inline-flex items-center gap-1 font-medium text-slate-300">
+                          <Bell className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+                          <span>Alert Cepat {ticker}</span>
+                        </span>
+                        <span>Ke Pusat Sinyal</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 font-mono text-[10px]">
+                        {[
+                          {
+                            label: "Naik +3%",
+                            condition: "CHANGE_PCT_UP" as AlertRuleCondition,
+                            rawThreshold: 3,
+                            note: "Momentum +3%",
+                          },
+                          {
+                            label: "Turun -3%",
+                            condition: "CHANGE_PCT_DOWN" as AlertRuleCondition,
+                            rawThreshold: 3,
+                            note: "Koreksi -3%",
+                          },
+                          {
+                            label: "Vol ≥ 2×",
+                            condition: "VOLUME_SPIKE" as AlertRuleCondition,
+                            rawThreshold: 2,
+                            note: "Lonjakan volume 2×",
+                          },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              const res = onQuickAddAlert({
+                                ticker,
+                                condition: preset.condition,
+                                rawThreshold: preset.rawThreshold,
+                                note: preset.note,
+                              });
+                              setQuickAlertFeedback({
+                                ticker,
+                                ok: res.ok,
+                                text: res.ok
+                                  ? `Alert ${preset.label} aktif`
+                                  : res.error || "Gagal pasang alert",
+                              });
+                            }}
+                            className="py-1 px-1.5 rounded bg-[#080A0F] hover:bg-[#1E7B85]/20 border border-white/[0.08] hover:border-[#2DD4BF]/50 text-slate-300 hover:text-[#2DD4BF] transition"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      {quickAlertFeedback && quickAlertFeedback.ticker === ticker && (
+                        <p
+                          className={`text-[10px] ${
+                            quickAlertFeedback.ok ? "text-[#2DD4BF]" : "text-[#F87171]"
+                          }`}
+                        >
+                          {quickAlertFeedback.text}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>

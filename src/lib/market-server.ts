@@ -6,7 +6,12 @@
 import { STOCKS_DATA, HISTORICAL_SERIES, IHSG_HISTORICAL } from "@/data/stocksData";
 import { MarketTickerItem } from "@/types/market";
 import { getIdxMarketStatus } from "./market-hours";
-import { localizeYahooSector, normalizeHistoryRange, sliceIllustrativeSeries } from "./market-data";
+import {
+  buildIllustrativeVolumeSnapshot,
+  localizeYahooSector,
+  normalizeHistoryRange,
+  sliceIllustrativeSeries,
+} from "./market-data";
 import { formatDesimal, formatNumber } from "./format";
 import {
   fetchYahooQuotesCached,
@@ -65,6 +70,7 @@ export interface ServerQuoteItem {
   dayLow?: number;
   fiftyTwoWeekHigh?: number;
   fiftyTwoWeekLow?: number;
+  volume?: number;
   avgVolume3M?: number;
 }
 
@@ -193,6 +199,7 @@ export function getIllustrativeQuote(ticker: string): ServerQuoteItem | null {
   const marketStatus = getIdxMarketStatus();
   const eps = stock.peRatio > 0 ? stock.currentPrice / stock.peRatio : undefined;
   const bvps = stock.pbvRatio > 0 ? stock.currentPrice / stock.pbvRatio : undefined;
+  const volSnap = buildIllustrativeVolumeSnapshot(stock.marketCapTrillion, stock.change1D);
 
   return {
     ticker: stock.ticker,
@@ -214,6 +221,8 @@ export function getIllustrativeQuote(ticker: string): ServerQuoteItem | null {
     sector: stock.sector,
     roe: stock.roe,
     der: stock.der,
+    volume: volSnap.volume,
+    avgVolume3M: volSnap.avgVolume3M,
   };
 }
 
@@ -415,6 +424,7 @@ export async function getBatchQuotesServer(
         const dayLow = readPositiveNum(qRec, "regularMarketDayLow");
         const fiftyTwoWeekHigh = readPositiveNum(qRec, "fiftyTwoWeekHigh");
         const fiftyTwoWeekLow = readPositiveNum(qRec, "fiftyTwoWeekLow");
+        const volume = readPositiveNum(qRec, "regularMarketVolume");
         const avgVolume3M = readPositiveNum(qRec, "averageDailyVolume3Month");
 
         const item: ServerQuoteItem = {
@@ -442,6 +452,7 @@ export async function getBatchQuotesServer(
           dayLow,
           fiftyTwoWeekHigh,
           fiftyTwoWeekLow,
+          volume,
           avgVolume3M,
         };
         quotesCache.set(cleanTicker, { data: item, cachedAt: now });

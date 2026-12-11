@@ -9,6 +9,7 @@ import {
   paperPortfolios,
   paperPositions,
   paperTrades,
+  priceAlertRules,
   researchCanvasWorkspaces,
   tradeJournalEntries,
   watchlistItems,
@@ -23,6 +24,11 @@ import {
 } from "./chart-drawings";
 import { MAX_BOOKMARKED_NEWS } from "./news-bookmarks";
 import { MAX_PENDING_ORDERS, type PaperPendingOrder, type PendingOrderKind } from "./paper-orders";
+import {
+  MAX_PRICE_ALERTS,
+  sanitizePriceAlertRules,
+  type PriceAlertRule,
+} from "./price-alerts";
 import {
   DEFAULT_PAPER_CASH_RP,
   MAX_PAPER_HISTORY,
@@ -734,6 +740,74 @@ export async function deleteUserTradeJournalEntry(
 }
 
 // ============================================================================
+// Price & Volume Alert Rules DAL
+// ============================================================================
+
+export async function getUserPriceAlerts(userId: string): Promise<PriceAlertRule[]> {
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(priceAlertRules)
+    .where(eq(priceAlertRules.userId, userId))
+    .orderBy(desc(priceAlertRules.createdAt))
+    .limit(MAX_PRICE_ALERTS);
+
+  return sanitizePriceAlertRules(
+    rows.map((r) => ({
+      id: r.id,
+      ticker: r.ticker,
+      condition: r.condition,
+      threshold: r.threshold,
+      note: r.note ?? undefined,
+      enabled: r.enabled,
+      createdAt: r.createdAt.toISOString(),
+    }))
+  );
+}
+
+export async function replaceUserPriceAlerts(
+  userId: string,
+  rules: readonly PriceAlertRule[]
+): Promise<PriceAlertRule[]> {
+  const db = getDb();
+  const now = new Date();
+  const cleaned = sanitizePriceAlertRules(rules).slice(0, MAX_PRICE_ALERTS);
+
+  if (cleaned.length === 0) {
+    await db.delete(priceAlertRules).where(eq(priceAlertRules.userId, userId));
+    return [];
+  }
+
+  const normalized = cleaned.map((r) => {
+    const parsedDate = r.createdAt ? new Date(r.createdAt) : now;
+    const createdAt = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
+    return {
+      ...r,
+      id: r.id || randomUUID(),
+      createdAt: createdAt.toISOString(),
+    };
+  });
+
+  await db.batch([
+    db.delete(priceAlertRules).where(eq(priceAlertRules.userId, userId)),
+    db.insert(priceAlertRules).values(
+      normalized.map((r) => ({
+        id: r.id,
+        userId,
+        ticker: r.ticker,
+        condition: r.condition,
+        threshold: r.threshold,
+        note: r.note ?? null,
+        enabled: r.enabled,
+        createdAt: new Date(r.createdAt),
+      }))
+    ),
+  ]);
+
+  return normalized;
+}
+
+// ============================================================================
 // Canvas Shared Snapshots DAL (Read-Only Public Links)
 // ============================================================================
 
@@ -905,6 +979,7 @@ export interface GuestSyncSummary {
   canvasSynced: boolean;
   chartDrawingsCount: number;
   tradeJournalCount: number;
+  priceAlertsCount: number;
 }
 
 export async function mergeGuestDataIntoUserAccount(
@@ -919,6 +994,7 @@ export async function mergeGuestDataIntoUserAccount(
     cloudCanvas,
     cloudDrawings,
     cloudJournal,
+    cloudPriceAlerts,
   ] = await Promise.all([
     getUserWatchlist(userId),
     getUserPaperPortfolio(userId),
@@ -927,6 +1003,7 @@ export async function mergeGuestDataIntoUserAccount(
     getUserResearchCanvas(userId),
     getUserChartDrawings(userId),
     getUserTradeJournal(userId),
+    getUserPriceAlerts(userId),
   ]);
 
   // 1. Merge Watchlist + Notes (preserve existing cloud data, fill missing from guest)
@@ -1165,6 +1242,30 @@ export async function mergeGuestDataIntoUserAccount(
   }
   const tradeJournalCount = Object.keys(cloudJournal).length + journalInsertRows.length;
 
+  // 8. Merge Custom Price/Volume Alert Rules (dedupe by signature ticker:condition:threshold)
+  const existingAlertSignatures = new Set(
+    cloudPriceAlerts.map((r) => `${r.ticker}:${r.condition}:${r.threshold}`)
+  );
+  const existingAlertIds = new Set(cloudPriceAlerts.map((r) => r.id));
+  const mergedAlerts: PriceAlertRule[] = [...cloudPriceAlerts];
+  for (const guestRule of payload.priceAlerts ?? []) {
+    if (mergedAlerts.length >= MAX_PRICE_ALERTS) break;
+    const sig = `${guestRule.ticker}:${guestRule.condition}:${guestRule.threshold}`;
+    if (existingAlertSignatures.has(sig)) continue;
+    existingAlertSignatures.add(sig);
+    const id = existingAlertIds.has(guestRule.id) ? randomUUID() : guestRule.id;
+    existingAlertIds.add(id);
+    mergedAlerts.push({
+      ...guestRule,
+      id,
+      createdAt: guestRule.createdAt || new Date().toISOString(),
+    });
+  }
+  const finalAlerts =
+    mergedAlerts.length !== cloudPriceAlerts.length
+      ? await replaceUserPriceAlerts(userId, mergedAlerts)
+      : cloudPriceAlerts;
+
   return {
     watchlistCount: finalWatchlist.tickers.length,
     bookmarksCount: cloudBookmarks.length + toInsertBookmarks.length,
@@ -1173,5 +1274,6 @@ export async function mergeGuestDataIntoUserAccount(
     canvasSynced,
     chartDrawingsCount,
     tradeJournalCount,
+    priceAlertsCount: finalAlerts.length,
   };
 }

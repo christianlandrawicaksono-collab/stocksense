@@ -64,7 +64,23 @@ export interface MarketQuote {
   dayLow?: number;
   fiftyTwoWeekHigh?: number;
   fiftyTwoWeekLow?: number;
+  volume?: number;
   avgVolume3M?: number;
+}
+
+/**
+ * Estimasi deterministik volume harian & rata-rata 3 bulan khusus mode data ilustrasi.
+ */
+export function buildIllustrativeVolumeSnapshot(
+  marketCapTrillion: number,
+  changePercent: number
+): { volume: number; avgVolume3M: number } {
+  const avgVolume3M = Math.max(12_000_000, Math.round(marketCapTrillion * 115_000));
+  const multiplier = Math.abs(changePercent) >= 1.2 ? 1.55 : 0.94;
+  return {
+    volume: Math.round(avgVolume3M * multiplier),
+    avgVolume3M,
+  };
 }
 
 const YAHOO_SECTOR_LABELS: Record<string, string> = {
@@ -219,6 +235,7 @@ export function getIllustrativeQuotesMap(tickers?: string[]): Record<string, Mar
   for (const s of list) {
     const eps = s.peRatio > 0 ? s.currentPrice / s.peRatio : undefined;
     const bvps = s.pbvRatio > 0 ? s.currentPrice / s.pbvRatio : undefined;
+    const volSnap = buildIllustrativeVolumeSnapshot(s.marketCapTrillion, s.change1D);
     result[s.ticker] = {
       ticker: s.ticker,
       name: s.name,
@@ -239,6 +256,8 @@ export function getIllustrativeQuotesMap(tickers?: string[]): Record<string, Mar
       sector: s.sector,
       roe: s.roe,
       der: s.der,
+      volume: volSnap.volume,
+      avgVolume3M: volSnap.avgVolume3M,
     };
   }
   return result;

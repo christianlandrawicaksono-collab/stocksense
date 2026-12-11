@@ -10,8 +10,16 @@ import React, {
 } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
-import { MarketProvider, type MarketQuote } from "@/lib/market-data";
+import { getCatalystsLedger, MarketProvider, type MarketQuote } from "@/lib/market-data";
 import { getJakartaDateKey } from "@/lib/format";
+import {
+  getIllustrativeCatalystFixtures,
+  type IdxCatalystEvent,
+} from "@/lib/catalyst-ledger";
+import {
+  buildMorningIdxDigest,
+  buildWatchlistCatalystGroups,
+} from "@/lib/morning-brief";
 import {
   allocateEditorialBuckets,
   buildLiveMarketBrief,
@@ -25,6 +33,7 @@ import {
   type NewsTimeRange,
 } from "@/lib/news-brief";
 import { resolveBookmarkedNewsPool } from "@/lib/news-bookmarks";
+import type { WatchlistEntryMeta } from "@/lib/watchlist";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { MarketTicker } from "@/components/layout/MarketTicker";
 import {
@@ -48,6 +57,7 @@ import { WireHoverPreview } from "./WireHoverPreview";
 import { NewsFloatingDock } from "./NewsFloatingDock";
 import { NewsReaderDrawer } from "./NewsReaderDrawer";
 import { NewsVideoDesk } from "./NewsVideoDesk";
+import { WatchlistCatalystDigest } from "./WatchlistCatalystDigest";
 import {
   BroadsheetNewsSkeleton,
   EditorialGridCard,
@@ -84,6 +94,7 @@ interface NewsViewProps {
   liveNewsUpdatedAtWib?: string;
   onRefreshLiveNews?: () => void;
   watchlistTickers?: string[];
+  watchlistNotes?: Record<string, WatchlistEntryMeta>;
   onOpenTerminalWatchlist?: () => void;
   aiMarketBrief?: LiveMarketBrief | null;
   aiBriefNotice?: string | null;
@@ -106,6 +117,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
   liveNewsUpdatedAtWib = "",
   onRefreshLiveNews,
   watchlistTickers = [],
+  watchlistNotes: propWatchlistNotes,
   onOpenTerminalWatchlist,
   aiMarketBrief = null,
   aiBriefNotice = null,
@@ -137,9 +149,35 @@ export const NewsView: React.FC<NewsViewProps> = ({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const briefSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const { bookmarkedItems, toggleBookmark } = useUserCloudData();
+  const { bookmarkedItems, toggleBookmark, watchlistNotes: cloudWatchlistNotes } = useUserCloudData();
+  const activeWatchlistNotes = propWatchlistNotes ?? cloudWatchlistNotes;
   const [extraNewsQuotes, setExtraNewsQuotes] = useState<Record<string, MarketQuote>>({});
   const fetchedNewsTickersRef = useRef<Set<string>>(new Set());
+  const [catalystState, setCatalystState] = useState<{
+    key: string;
+    events: IdxCatalystEvent[];
+  }>({ key: "", events: [] });
+
+  const watchlistFetchKey = useMemo(
+    () => `${provider}|${[...watchlistTickers].sort().join(",")}`,
+    [provider, watchlistTickers]
+  );
+  const isCatalystsLoading = catalystState.key !== watchlistFetchKey;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getCatalystsLedger(watchlistTickers, undefined, controller.signal).then((res) => {
+      if (controller.signal.aborted) return;
+      setCatalystState({
+        key: watchlistFetchKey,
+        events: res.events,
+      });
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [watchlistFetchKey, watchlistTickers]);
 
   const missingNewsTickerKey = useMemo(() => {
     if (provider !== "yahoo" || liveNewsItems.length === 0) return "";
@@ -386,6 +424,57 @@ export const NewsView: React.FC<NewsViewProps> = ({
     [liveNewsItems, macroTickers]
   );
   const activeBrief = aiMarketBrief || deterministicBrief;
+
+  const activeCatalystEvents = useMemo(() => {
+    if (catalystState.key === watchlistFetchKey && catalystState.events.length > 0) {
+      return catalystState.events;
+    }
+    return provider === "illustrative" ? getIllustrativeCatalystFixtures(todayWibKey) : [];
+  }, [catalystState, watchlistFetchKey, provider, todayWibKey]);
+
+  const morningDigest = useMemo(
+    () =>
+      buildMorningIdxDigest({
+        liveNewsItems,
+        macroTickers,
+        customWatchlist: watchlistTickers,
+        quotes: allNewsQuotes,
+        provider,
+        watchlistNotes: activeWatchlistNotes,
+        catalystEvents: activeCatalystEvents,
+      }),
+    [
+      liveNewsItems,
+      macroTickers,
+      watchlistTickers,
+      allNewsQuotes,
+      provider,
+      activeWatchlistNotes,
+      activeCatalystEvents,
+    ]
+  );
+
+  const watchlistCatalystDigest = useMemo(
+    () =>
+      buildWatchlistCatalystGroups({
+        customWatchlist: watchlistTickers,
+        quotes: allNewsQuotes,
+        provider,
+        watchlistNotes: activeWatchlistNotes,
+        liveNewsItems,
+        catalystEvents: activeCatalystEvents,
+        todayWibKey,
+      }),
+    [
+      watchlistTickers,
+      allNewsQuotes,
+      provider,
+      activeWatchlistNotes,
+      liveNewsItems,
+      activeCatalystEvents,
+      todayWibKey,
+    ]
+  );
 
   const marketQaItems = useMemo(
     () => buildMarketQaInsights(liveNewsItems, macroTickers),
@@ -665,11 +754,12 @@ export const NewsView: React.FC<NewsViewProps> = ({
             />
           )}
 
-          {/* Ringkasan Pasar Hari Ini — Otomatis Terbuka + Dual-Axis Lensa & Stepper */}
-          {provider === "yahoo" && liveNewsItems.length > 0 && (
+          {/* Ringkasan Pasar & Morning IDX Brief — Otomatis Terbuka + Dual-Axis Lensa & Stepper */}
+          {(liveNewsItems.length > 0 || macroTickers.length > 0) && (
             <div ref={briefSectionRef} className="scroll-mt-20">
               <MarketBriefPanel
                 activeBrief={activeBrief}
+                morningDigest={morningDigest}
                 liveNewsItems={liveNewsItems}
                 macroTickers={macroTickers}
                 todayNewsCount={todayNewsCount}
@@ -745,6 +835,20 @@ export const NewsView: React.FC<NewsViewProps> = ({
             onClearTickerFilter={() => setSelectedTickerFilter(null)}
             onSelectStockFromNews={onSelectStockFromNews}
           />
+
+          {/* Radar Katalis & Berita Per Emiten Watchlist */}
+          {!onlyBookmarked && !onlyVideoView && (
+            <WatchlistCatalystDigest
+              digest={watchlistCatalystDigest}
+              isLoading={isCatalystsLoading}
+              todayWibKey={todayWibKey}
+              selectedTickerFilter={selectedTickerFilter}
+              onFilterByTicker={handleToggleBriefTicker}
+              onOpenStoryPreview={handleOpenPreview}
+              onSelectStockFromNews={onSelectStockFromNews}
+              onOpenTerminalWatchlist={onOpenTerminalWatchlist}
+            />
+          )}
 
           {/* KONTEN BERITA BROADSHEET INTERAKTIF */}
           {provider !== "yahoo" ? (
