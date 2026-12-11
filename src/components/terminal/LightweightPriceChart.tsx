@@ -20,7 +20,16 @@ import {
 } from "lightweight-charts";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { SPRING_SNAP } from "./terminalMotion";
-import { MarketHistoryPoint, HistoryRange, HISTORY_RANGES, MarketProvider } from "@/lib/market-data";
+import {
+  getHistory,
+  getIllustrativeHistoryPoints,
+  MarketHistoryPoint,
+  HistoryRange,
+  HISTORY_RANGES,
+  MarketProvider,
+} from "@/lib/market-data";
+import { normalizeComparisonHistories } from "@/lib/compare";
+import { STOCKS_DATA } from "@/data/stocksData";
 import { computeLiveCandleBar } from "@/lib/live-candle";
 import {
   getChartPrefsServerSnapshot,
@@ -51,14 +60,18 @@ import {
   BarChart2,
   Cloud,
   Crosshair,
+  GitCompareArrows,
   Maximize2,
   Minimize2,
   Minus,
+  Plus,
   RotateCcw,
   Trash2,
   TrendingUp,
   X,
 } from "lucide-react";
+
+const OVERLAY_LINE_COLORS = ["#F59E0B", "#A855F7", "#38BDF8"] as const;
 
 interface LightweightPriceChartProps {
   ticker?: string;
@@ -80,6 +93,7 @@ interface LightweightPriceChartProps {
   error?: string | null;
   onRetry?: () => void;
   onApplyTradeSetup?: (setup: TimeMachineTradeSetup) => void;
+  customWatchlist?: string[];
 }
 
 function computeSMA(points: MarketHistoryPoint[], period: number): { time: Time; value: number }[] {
@@ -121,11 +135,13 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   error,
   onRetry,
   onApplyTradeSetup,
+  customWatchlist = [],
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const mainSeriesRef = useRef<ISeriesApi<"Line"> | ISeriesApi<"Candlestick"> | null>(null);
+  const overlaySeriesRefs = useRef<ISeriesApi<"Line">[]>([]);
   const customPriceLinesRef = useRef<IPriceLine[]>([]);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const ma20SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -224,6 +240,14 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     showTargetBuy,
   } = chartPrefs;
   const isWeeklyTimeframe = timeframe === "5Th" || timeframe === "Semua";
+  const canCompareOverlay = timeframe !== "15m" && Boolean(ticker);
+  const [overlayTickers, setOverlayTickers] = useState<string[]>([]);
+  const [isOverlayStripOpen, setIsOverlayStripOpen] = useState(false);
+  const [customOverlayInput, setCustomOverlayInput] = useState("");
+  const [overlayHistoryState, setOverlayHistoryState] = useState<{
+    key: string;
+    data: Record<string, MarketHistoryPoint[]>;
+  }>({ key: "", data: {} });
   const [isExpanded, setIsExpanded] = useState(false);
   const [hoverData, setHoverData] = useState<{
     time: string | number;
@@ -319,6 +343,127 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   const hasMacdPane = showMacd && macdPoints.length > 0;
   const oscillatorCount = (hasRsiPane ? 1 : 0) + (hasMacdPane ? 1 : 0);
 
+  const activeOverlayTickers = useMemo(
+    () =>
+      canCompareOverlay
+        ? overlayTickers
+            .map((t) => t.trim().toUpperCase())
+            .filter((t) => t.length > 0 && t !== ticker.trim().toUpperCase())
+            .slice(0, 3)
+        : [],
+    [canCompareOverlay, overlayTickers, ticker]
+  );
+
+  const overlayFetchKey = `${provider}|${timeframe}|${activeOverlayTickers.join(",")}`;
+  const isOverlayLoading =
+    provider === "yahoo" &&
+    activeOverlayTickers.length > 0 &&
+    overlayHistoryState.key !== overlayFetchKey;
+
+  useEffect(() => {
+    if (provider !== "yahoo" || activeOverlayTickers.length === 0 || !canCompareOverlay) {
+      return;
+    }
+    let cancelled = false;
+    Promise.allSettled(
+      activeOverlayTickers.map((sym) => getHistory(sym, timeframe))
+    ).then((results) => {
+      if (cancelled) return;
+      const next: Record<string, MarketHistoryPoint[]> = {};
+      results.forEach((res, idx) => {
+        const sym = activeOverlayTickers[idx];
+        if (res.status === "fulfilled" && res.value.points.length > 0) {
+          next[sym] = res.value.points;
+        }
+      });
+      setOverlayHistoryState({ key: overlayFetchKey, data: next });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [provider, timeframe, activeOverlayTickers, canCompareOverlay, overlayFetchKey]);
+
+  const normalizedOverlaySeries = useMemo(() => {
+    if (!canCompareOverlay || activeOverlayTickers.length === 0 || sortedPoints.length < 2) {
+      return [];
+    }
+    const historyMap: Record<string, MarketHistoryPoint[]> = {
+      [ticker]: sortedPoints,
+    };
+    if (provider === "yahoo") {
+      const loaded = overlayHistoryState.key === overlayFetchKey ? overlayHistoryState.data : {};
+      for (const sym of activeOverlayTickers) {
+        if (loaded[sym]) historyMap[sym] = loaded[sym];
+      }
+    } else {
+      for (const sym of activeOverlayTickers) {
+        const pts = getIllustrativeHistoryPoints(sym, timeframe);
+        if (pts.length > 0) historyMap[sym] = pts;
+      }
+    }
+    return normalizeComparisonHistories(historyMap, [ticker, ...activeOverlayTickers]);
+  }, [
+    canCompareOverlay,
+    activeOverlayTickers,
+    sortedPoints,
+    ticker,
+    provider,
+    overlayHistoryState,
+    overlayFetchKey,
+    timeframe,
+  ]);
+
+  const isComparisonMode =
+    canCompareOverlay && activeOverlayTickers.length > 0 && normalizedOverlaySeries.length >= 1;
+
+  const overlayReturnByTickerAndTime = useMemo(() => {
+    const outer = new Map<string, Map<string, number>>();
+    for (const s of normalizedOverlaySeries) {
+      const inner = new Map<string, number>();
+      for (const pt of s.points) {
+        inner.set(pt.time, pt.value);
+      }
+      outer.set(s.ticker, inner);
+    }
+    return outer;
+  }, [normalizedOverlaySeries]);
+
+  const quickOverlayCandidates = useMemo(() => {
+    const upperActive = ticker.trim().toUpperCase();
+    const candidates = ["IHSG", ...customWatchlist, ...STOCKS_DATA.slice(0, 6).map((s) => s.ticker)];
+    const unique: string[] = [];
+    for (const raw of candidates) {
+      const clean = raw.trim().toUpperCase();
+      if (!clean || clean === upperActive || unique.includes(clean)) continue;
+      unique.push(clean);
+      if (unique.length >= 8) break;
+    }
+    return unique;
+  }, [ticker, customWatchlist]);
+
+  const toggleOverlayTicker = (rawSym: string) => {
+    const sym = rawSym.trim().toUpperCase();
+    if (!sym || sym === ticker.trim().toUpperCase()) return;
+    setOverlayTickers((prev) => {
+      if (prev.includes(sym)) return prev.filter((item) => item !== sym);
+      if (prev.length >= 3) return [...prev.slice(1), sym];
+      return [...prev, sym];
+    });
+  };
+
+  const handleAddCustomOverlay = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = customOverlayInput.trim().toUpperCase();
+    if (!clean || clean === ticker.trim().toUpperCase()) return;
+    if (clean !== "IHSG" && !/^[A-Z]{4}$/.test(clean)) return;
+    setOverlayTickers((prev) => {
+      if (prev.includes(clean)) return prev;
+      if (prev.length >= 3) return [...prev.slice(1), clean];
+      return [...prev, clean];
+    });
+    setCustomOverlayInput("");
+  };
+
   // Pemeriksaan konsistensi harga antara bar terakhir riwayat dan quote live di header
   const priceConsistency = useMemo(() => {
     if (!currentPrice || currentPrice <= 0 || sortedPoints.length === 0) {
@@ -346,6 +491,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       resizeObserverRef.current?.disconnect();
       resizeObserverRef.current = null;
       customPriceLinesRef.current = [];
+      overlaySeriesRefs.current = [];
       mainSeriesRef.current = null;
       volumeSeriesRef.current = null;
       ma20SeriesRef.current = null;
@@ -373,6 +519,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       resizeObserverRef.current?.disconnect();
       resizeObserverRef.current = null;
       customPriceLinesRef.current = [];
+      overlaySeriesRefs.current = [];
       mainSeriesRef.current = null;
       volumeSeriesRef.current = null;
       ma20SeriesRef.current = null;
@@ -404,20 +551,24 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     pointByTimeRef.current = new Map(pointByTime);
 
     const viewKey = `${ticker}::${timeframe}`;
-    const isCandleMode = chartType === "candle" && hasValidOHLC;
-    const showVolumeSeries = hasValidVolume && showVolume;
+    const isCandleMode = !isComparisonMode && chartType === "candle" && hasValidOHLC;
+    const showVolumeSeries = !isComparisonMode && hasValidVolume && showVolume;
+    const comparisonKey = isComparisonMode
+      ? `cmp:${normalizedOverlaySeries.map((s) => `${s.ticker}:${s.points.length}`).join(",")}`
+      : "abs";
     const structureKey = [
       viewKey,
+      comparisonKey,
       isCandleMode ? "candle" : "line",
       showVolumeSeries ? "vol1" : "vol0",
-      showMa20 ? "ma20" : "no20",
-      showMa50 ? "ma50" : "no50",
-      showEma20 && ema20Points.length > 0 ? "ema20" : "noema20",
-      showBollinger && bbPoints.length > 0 ? "bb1" : "bb0",
-      hasRsiPane ? "rsi1" : "rsi0",
-      hasMacdPane ? "macd1" : "macd0",
-      showFairValue && fairValuePrice ? `fv:${fairValuePrice}` : "fv0",
-      showTargetBuy && targetBuyPrice ? `tb:${targetBuyPrice}` : "tb0",
+      !isComparisonMode && showMa20 ? "ma20" : "no20",
+      !isComparisonMode && showMa50 ? "ma50" : "no50",
+      !isComparisonMode && showEma20 && ema20Points.length > 0 ? "ema20" : "noema20",
+      !isComparisonMode && showBollinger && bbPoints.length > 0 ? "bb1" : "bb0",
+      !isComparisonMode && hasRsiPane ? "rsi1" : "rsi0",
+      !isComparisonMode && hasMacdPane ? "macd1" : "macd0",
+      !isComparisonMode && showFairValue && fairValuePrice ? `fv:${fairValuePrice}` : "fv0",
+      !isComparisonMode && showTargetBuy && targetBuyPrice ? `tb:${targetBuyPrice}` : "tb0",
       isIntradaySeries ? "intra" : "daily",
     ].join("|");
 
@@ -440,6 +591,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     // FAST PATH: Saat background poll (60s/180s) masuk pada ticker & konfigurasi yang sama,
     // update data in-place tanpa membongkar instance chart dan tanpa mereset zoom/pan pengguna!
     if (
+      !isComparisonMode &&
       chartRef.current &&
       mainSeriesRef.current &&
       activeStructureKeyRef.current === structureKey
@@ -555,7 +707,8 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         fontSize: 11,
       },
       localization: {
-        priceFormatter: (price: number) => formatNumber(price),
+        priceFormatter: (price: number) =>
+          isComparisonMode ? formatPersen(price, 1, true) : formatNumber(price),
         timeFormatter: (time: Time) => {
           if (typeof time === "number") {
             return (
@@ -632,7 +785,64 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
 
     let series: ISeriesApi<"Line"> | ISeriesApi<"Candlestick">;
 
-    if (chartType === "candle" && hasValidOHLC) {
+    if (isComparisonMode) {
+      const baseNormalized = normalizedOverlaySeries[0];
+      const baseLineSeries = chart.addSeries(LineSeries, {
+        color: "#2DD4BF",
+        lineWidth: 2,
+        title: baseNormalized.ticker,
+        crosshairMarkerVisible: true,
+        crosshairMarkerRadius: 4,
+        crosshairMarkerBorderColor: "#2DD4BF",
+        crosshairMarkerBackgroundColor: "#FFFFFF",
+        priceFormat: {
+          type: "custom",
+          formatter: (val: number) => formatPersen(val, 1, true),
+        },
+      });
+      baseLineSeries.setData(
+        baseNormalized.points.map((pt) => ({
+          time: pt.time as Time,
+          value: pt.value,
+        }))
+      );
+      baseLineSeries.createPriceLine({
+        price: 0,
+        color: "rgba(148, 163, 184, 0.45)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: false,
+        title: "0%",
+      });
+
+      const peerSeriesList: ISeriesApi<"Line">[] = [];
+      normalizedOverlaySeries.slice(1).forEach((peerSeries, idx) => {
+        const peerColor = OVERLAY_LINE_COLORS[idx % OVERLAY_LINE_COLORS.length];
+        const line = chart.addSeries(LineSeries, {
+          color: peerColor,
+          lineWidth: 2,
+          title: peerSeries.ticker,
+          crosshairMarkerVisible: true,
+          crosshairMarkerRadius: 3,
+          priceFormat: {
+            type: "custom",
+            formatter: (val: number) => formatPersen(val, 1, true),
+          },
+        });
+        line.setData(
+          peerSeries.points.map((pt) => ({
+            time: pt.time as Time,
+            value: pt.value,
+          }))
+        );
+        peerSeriesList.push(line);
+      });
+
+      overlaySeriesRefs.current = peerSeriesList;
+      series = baseLineSeries;
+      mainSeriesRef.current = series;
+      mainSeriesModeRef.current = "line";
+    } else if (chartType === "candle" && hasValidOHLC) {
       const candleSeries = chart.addSeries(CandlestickSeries, {
         upColor: "#2EB886",
         downColor: "#DC525F",
@@ -676,11 +886,13 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       series = lineSeries;
     }
 
-    mainSeriesRef.current = series;
-    mainSeriesModeRef.current = chartType === "candle" && hasValidOHLC ? "candle" : "line";
+    if (!isComparisonMode) {
+      mainSeriesRef.current = series;
+      mainSeriesModeRef.current = chartType === "candle" && hasValidOHLC ? "candle" : "line";
+    }
 
     // Pasang Histogram Volume di bawah grafik harga bila tersedia volume nyata
-    if (showVolumeSeries) {
+    if (!isComparisonMode && showVolumeSeries) {
       const volumeSeries = chart.addSeries(HistogramSeries, {
         priceFormat: { type: "volume" },
         priceScaleId: "volume",
@@ -702,7 +914,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     }
 
     // Overlay Moving Average (MA20 / MA50)
-    if (showMa20) {
+    if (!isComparisonMode && showMa20) {
       const ma20Data = computeSMA(sortedPoints, 20);
       if (ma20Data.length > 0) {
         const ma20Series = chart.addSeries(LineSeries, {
@@ -716,7 +928,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         ma20SeriesRef.current = ma20Series;
       }
     }
-    if (showMa50) {
+    if (!isComparisonMode && showMa50) {
       const ma50Data = computeSMA(sortedPoints, 50);
       if (ma50Data.length > 0) {
         const ma50Series = chart.addSeries(LineSeries, {
@@ -730,7 +942,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         ma50SeriesRef.current = ma50Series;
       }
     }
-    if (showEma20 && ema20Points.length > 0) {
+    if (!isComparisonMode && showEma20 && ema20Points.length > 0) {
       const ema20Series = chart.addSeries(LineSeries, {
         color: "#2DD4BF",
         lineWidth: 1,
@@ -741,7 +953,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       ema20Series.setData(ema20Points.map((p) => ({ time: p.time as Time, value: p.value })));
       ema20SeriesRef.current = ema20Series;
     }
-    if (showBollinger && bbPoints.length > 0) {
+    if (!isComparisonMode && showBollinger && bbPoints.length > 0) {
       const bbUpper = chart.addSeries(LineSeries, {
         color: "rgba(148, 163, 184, 0.72)",
         lineWidth: 1,
@@ -775,7 +987,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     }
 
     // Garis horizontal Target Harga Wajar (P/E Mean)
-    if (showFairValue && fairValuePrice && fairValuePrice > 0) {
+    if (!isComparisonMode && showFairValue && fairValuePrice && fairValuePrice > 0) {
       series.createPriceLine({
         price: fairValuePrice,
         color: "#2DD4BF",
@@ -787,7 +999,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     }
 
     // Garis horizontal Target Harga Beli Pribadi (Watchlist)
-    if (showTargetBuy && targetBuyPrice && targetBuyPrice > 0) {
+    if (!isComparisonMode && showTargetBuy && targetBuyPrice && targetBuyPrice > 0) {
       series.createPriceLine({
         price: targetBuyPrice,
         color: "#2EB886",
@@ -799,14 +1011,16 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     }
 
     // Pasang penanda dividen (markers) titik oranye tanpa teks di atas grafik
-    const dividendMarkers = buildDividendMarkers();
-    if (dividendMarkers.length > 0) {
-      markersApiRef.current = createSeriesMarkers(series, dividendMarkers);
+    if (!isComparisonMode) {
+      const dividendMarkers = buildDividendMarkers();
+      if (dividendMarkers.length > 0) {
+        markersApiRef.current = createSeriesMarkers(series, dividendMarkers);
+      }
     }
 
     // Sub-pane indikator RSI (14) & MACD (12, 26, 9) pada pane bawaan lightweight-charts v5
     let nextPaneIndex = 1;
-    if (hasRsiPane) {
+    if (!isComparisonMode && hasRsiPane) {
       const rsiPaneIdx = nextPaneIndex;
       nextPaneIndex += 1;
       const rsiSeries = chart.addSeries(
@@ -852,7 +1066,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       });
     }
 
-    if (hasMacdPane) {
+    if (!isComparisonMode && hasMacdPane) {
       const macdPaneIdx = nextPaneIndex;
       nextPaneIndex += 1;
       const macdHistSeries = chart.addSeries(
@@ -927,7 +1141,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       });
     }
 
-    if (oscillatorCount > 0) {
+    if (!isComparisonMode && oscillatorCount > 0) {
       const panes = chart.panes();
       if (oscillatorCount === 1) {
         panes[0]?.setStretchFactor(0.73);
@@ -1053,11 +1267,13 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     fairValuePrice,
     targetBuyPrice,
     priceConsistency.isConsistent,
+    isComparisonMode,
+    normalizedOverlaySeries,
   ]);
 
   // Sinkronkan tick harga quote terbaru ke candle/line berjalan tanpa membuat ulang instance chart
   useEffect(() => {
-    if (!liveBarUpdate || !mainSeriesRef.current || !chartRef.current) return;
+    if (isComparisonMode || !liveBarUpdate || !mainSeriesRef.current || !chartRef.current) return;
     const bar = liveBarUpdate.point;
     pointByTimeRef.current.set(String(bar.time), bar);
     if (mainSeriesModeRef.current === "candle") {
@@ -1074,7 +1290,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         value: bar.close,
       });
     }
-  }, [liveBarUpdate]);
+  }, [liveBarUpdate, isComparisonMode]);
 
   // Terapkan garis Support/Resistance & draf Setup Entry/SL/TP secara imperatif tanpa recreate chart
   useEffect(() => {
@@ -1087,6 +1303,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       } catch {
         // Abaikan jika series baru dibangun ulang
       }
+    }
+    if (isComparisonMode) {
+      customPriceLinesRef.current = [];
+      return;
     }
     const nextHandles: IPriceLine[] = [];
 
@@ -1163,6 +1383,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     showMacd,
     showFairValue,
     showTargetBuy,
+    isComparisonMode,
   ]);
 
   // Format tanggal Indonesia untuk tooltip
@@ -1408,6 +1629,32 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
               <Crosshair className="w-3 h-3" aria-hidden="true" />
               <span>Setup R/R</span>
             </button>
+
+            <button
+              type="button"
+              disabled={!canCompareOverlay}
+              onClick={() => setIsOverlayStripOpen((prev) => !prev)}
+              className={`px-2 py-1 rounded text-[11px] font-sans border transition inline-flex items-center gap-1 ${
+                !canCompareOverlay
+                  ? "bg-[#080B10] border-[#1B2230] text-slate-600 cursor-not-allowed"
+                  : isComparisonMode || isOverlayStripOpen
+                  ? "bg-[#1E7B85]/25 border-[#2DD4BF]/60 text-[#2DD4BF] font-semibold"
+                  : "bg-[#080B10] border-[#1E2736] text-slate-400 hover:text-slate-200"
+              }`}
+              title={
+                canCompareOverlay
+                  ? "Tumpuk perbandingan kinerja relatif (%) terhadap IHSG atau saham pembanding"
+                  : "Overlay perbandingan relatif (%) tersedia pada timeframe 1Bl ke atas"
+              }
+            >
+              <GitCompareArrows className="w-3 h-3" aria-hidden="true" />
+              <span>Bandingkan (%)</span>
+              {activeOverlayTickers.length > 0 && (
+                <span className="px-1 rounded-full bg-black/30 text-[9.5px] font-mono tnum">
+                  +{activeOverlayTickers.length}
+                </span>
+              )}
+            </button>
           </div>
 
           <div className="hidden md:flex items-center space-x-1.5 text-[11px] text-slate-400">
@@ -1475,7 +1722,34 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
 
       {/* Tooltip Bar di atas kanvas: Nilai saat crosshair aktif atau bar terakhir */}
       <div className="px-3.5 py-1.5 bg-[#0B0E15] border-b border-white/[0.06] min-h-[32px] flex items-center justify-between gap-2 text-xs text-slate-300 font-mono tnum">
-        {activeBar ? (
+        {isComparisonMode && activeBar ? (
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+            <span className="text-slate-400 font-sans text-[11px]">
+              {hoverData ? formatTooltipDate(activeBar.time) : `Akhir · ${formatTooltipDate(activeBar.time)}`}
+            </span>
+            {normalizedOverlaySeries.map((seriesItem, idx) => {
+              const hoveredVal = overlayReturnByTickerAndTime
+                .get(seriesItem.ticker)
+                ?.get(String(activeBar.time));
+              const val = hoveredVal !== undefined ? hoveredVal : seriesItem.totalReturnPct;
+              const dotColor =
+                idx === 0 ? "#2DD4BF" : OVERLAY_LINE_COLORS[(idx - 1) % OVERLAY_LINE_COLORS.length];
+              return (
+                <span key={seriesItem.ticker} className="inline-flex items-center gap-1.5 text-[11px]">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: dotColor }}
+                    aria-hidden="true"
+                  />
+                  <span className="font-semibold text-slate-100">{seriesItem.ticker}:</span>
+                  <span className={val >= 0 ? "text-[#2EB886] font-semibold" : "text-[#DC525F] font-semibold"}>
+                    {formatPersen(val, 1, true)}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+        ) : activeBar ? (
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
             <span className="text-slate-400 font-sans text-[11px]">
               {hoverData ? formatTooltipDate(activeBar.time) : `Bar terakhir · ${formatTooltipDate(activeBar.time)}`}
@@ -1553,12 +1827,71 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
           </div>
         )}
 
-        {isLoading && (
+        {(isLoading || isOverlayLoading) && (
           <span className="text-[11px] text-[#2DD4BF] animate-pulse font-sans shrink-0">
             Memperbarui...
           </span>
         )}
       </div>
+
+      {/* Strip Overlay Perbandingan Kinerja Relatif (%) */}
+      {canCompareOverlay && (isOverlayStripOpen || activeOverlayTickers.length > 0) && (
+        <div className="px-3.5 py-2 bg-[#0D131D] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] font-sans">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-1.5 py-0.5 rounded bg-[#1E7B85]/20 border border-[#2DD4BF]/35 text-[#2DD4BF] font-mono text-[10px] font-semibold">
+              Overlay %
+            </span>
+            {quickOverlayCandidates.map((sym) => {
+              const isSelected = activeOverlayTickers.includes(sym);
+              return (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() => toggleOverlayTicker(sym)}
+                  className={`px-2 py-0.5 rounded border font-mono text-[10.5px] transition ${
+                    isSelected
+                      ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
+                      : "bg-[#080B10] border-[#1E2736] text-slate-300 hover:border-slate-500 hover:text-white"
+                  }`}
+                >
+                  {isSelected ? `✓ ${sym}` : `+ ${sym}`}
+                </button>
+              );
+            })}
+
+            <form onSubmit={handleAddCustomOverlay} className="inline-flex items-center gap-1">
+              <input
+                id="chart-overlay-ticker-input"
+                name="chartOverlayTicker"
+                type="text"
+                value={customOverlayInput}
+                onChange={(e) => setCustomOverlayInput(e.target.value.toUpperCase())}
+                placeholder="Kode (mis. BBRI)"
+                maxLength={5}
+                aria-label="Tambah kode saham pembanding"
+                className="w-24 px-2 py-0.5 rounded bg-[#080B10] border border-[#1E2736] text-[10.5px] font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#2DD4BF]"
+              />
+              <button
+                type="submit"
+                aria-label="Tambahkan ticker pembanding"
+                className="p-1 rounded bg-[#161E2B] hover:bg-[#1E7B85] border border-[#25354A] text-slate-200 transition"
+              >
+                <Plus className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </form>
+          </div>
+
+          {activeOverlayTickers.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setOverlayTickers([])}
+              className="px-2 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[10.5px] text-slate-300 hover:text-white transition"
+            >
+              Kembali ke Harga (Rp)
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Strip Interaktif Alat Gambar S/R & Setup Entry/SL/TP */}
       {(drawMode !== "none" || tickerDrawings.length > 0) && (

@@ -10,6 +10,12 @@ import { MAX_BOOKMARKED_NEWS } from "./news-bookmarks";
 import { MAX_PENDING_ORDERS } from "./paper-orders";
 import { MAX_PAPER_HISTORY } from "./paper-trading";
 import {
+  MAX_ALERT_NOTE_LENGTH,
+  MAX_PRICE_ALERTS,
+  normalizeAlertThreshold,
+  type PriceAlertRule,
+} from "./price-alerts";
+import {
   sanitizeCanvasBoard,
   sanitizeCanvasWorkspace,
   type CanvasBoard,
@@ -303,6 +309,55 @@ export const canvasShareSlugSchema = z
   .trim()
   .regex(/^[A-Za-z0-9_-]{8,32}$/, "Kode snapshot tidak valid.");
 
+export const alertRuleConditionSchema = z.enum([
+  "PRICE_ABOVE",
+  "PRICE_BELOW",
+  "CHANGE_PCT_UP",
+  "CHANGE_PCT_DOWN",
+  "VOLUME_SPIKE",
+]);
+
+export const priceAlertRuleSchema = z
+  .object({
+    id: z.string().trim().min(1).max(120),
+    ticker: idxTickerSchema,
+    condition: alertRuleConditionSchema,
+    threshold: z.number().finite().positive("Ambang alert harus bernilai positif."),
+    note: z
+      .string()
+      .trim()
+      .max(MAX_ALERT_NOTE_LENGTH)
+      .transform((v) => (v.length > 0 ? v : undefined))
+      .optional(),
+    enabled: z.boolean().optional().default(true),
+    createdAt: z.string().trim().max(64).optional().default(""),
+  })
+  .transform((rule, ctx): PriceAlertRule => {
+    const normalized = normalizeAlertThreshold(rule.condition, rule.threshold);
+    if (normalized === null) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Nilai ambang alert berada di luar rentang valid BEI.",
+      });
+      return z.NEVER;
+    }
+    return {
+      id: rule.id,
+      ticker: rule.ticker,
+      condition: rule.condition,
+      threshold: normalized,
+      ...(rule.note ? { note: rule.note } : {}),
+      enabled: rule.enabled,
+      createdAt: rule.createdAt,
+    };
+  });
+
+export const priceAlertsPutSchema = z.object({
+  rules: z
+    .array(priceAlertRuleSchema)
+    .max(MAX_PRICE_ALERTS, `Maksimum ${MAX_PRICE_ALERTS} aturan alert aktif/tersimpan.`),
+});
+
 export const guestSyncPayloadSchema = z.object({
   watchlist: z.array(idxTickerSchema).max(MAX_CUSTOM_WATCHLIST).optional().default([]),
   watchlistNotes: z.record(z.string(), watchlistEntryMetaSchema).optional().default({}),
@@ -312,6 +367,7 @@ export const guestSyncPayloadSchema = z.object({
   canvasWorkspace: canvasWorkspaceSchema.optional(),
   chartDrawings: chartDrawingsMapSchema.optional().default({}),
   tradeJournal: tradeJournalMapSchema.optional().default({}),
+  priceAlerts: z.array(priceAlertRuleSchema).max(MAX_PRICE_ALERTS).optional().default([]),
 });
 
 export const aiAnalyzeRequestSchema = z.object({

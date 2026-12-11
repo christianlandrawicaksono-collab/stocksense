@@ -267,6 +267,23 @@ export const canvasSharedSnapshots = pgTable(
   ]
 );
 
+export const priceAlertRules = pgTable(
+  "price_alert_rules",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ticker: varchar("ticker", { length: 4 }).notNull(),
+    condition: varchar("condition", { length: 24 }).notNull(),
+    threshold: doublePrecision("threshold").notNull(),
+    note: varchar("note", { length: 80 }),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("price_alert_rules_user_created_idx").on(table.userId, table.createdAt)]
+);
+
 // ============================================================================
 // Security: Serverless Sliding-Window Rate Limiter Storage
 // ============================================================================

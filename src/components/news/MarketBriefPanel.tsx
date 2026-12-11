@@ -2,10 +2,11 @@
 
 import React, { useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, ChevronDown, Quote, Sparkles } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Copy, Quote, Sparkles } from "lucide-react";
 import type { LiveMarketNewsItem, LiveNewsCategory, MarketTickerItem } from "@/types/market";
 import type { LiveMarketBrief } from "@/lib/news-brief";
-import { formatNewsCategoryLabel, formatNewsTimestamp } from "@/lib/format";
+import type { MorningIdxDigest } from "@/lib/morning-brief";
+import { formatNewsCategoryLabel, formatNewsTimestamp, formatPersen, formatRupiah } from "@/lib/format";
 import {
   CountUpNumber,
   EASE_PREMIUM,
@@ -25,6 +26,7 @@ const BRIEF_LENSES: readonly { id: BriefLensId; label: string }[] = [
 
 interface MarketBriefPanelProps {
   activeBrief: LiveMarketBrief;
+  morningDigest?: MorningIdxDigest;
   liveNewsItems: LiveMarketNewsItem[];
   macroTickers: MarketTickerItem[];
   todayNewsCount: number;
@@ -47,6 +49,7 @@ interface MarketBriefPanelProps {
 
 export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
   activeBrief,
+  morningDigest,
   liveNewsItems,
   macroTickers,
   todayNewsCount,
@@ -64,6 +67,7 @@ export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
   const shouldReduceMotion = useReducedMotion();
   const [activeLens, setActiveLens] = useState<BriefLensId>("ALL");
   const [activeSignalIdx, setActiveSignalIdx] = useState<number>(0);
+  const [copiedBrief, setCopiedBrief] = useState<boolean>(false);
 
   const totalSentiment =
     activeBrief.sentimentCounts.bullish +
@@ -110,6 +114,19 @@ export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
     setActiveSignalIdx(0);
   };
 
+  const handleCopyDigest = async () => {
+    if (!morningDigest?.copyText || typeof navigator === "undefined" || !navigator.clipboard) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(morningDigest.copyText);
+      setCopiedBrief(true);
+      window.setTimeout(() => setCopiedBrief(false), 1800);
+    } catch {
+      // Abaikan bila clipboard ditolak browser
+    }
+  };
+
   return (
     <SpotlightSurface className="bg-[#F4F3EE]/90 backdrop-blur-[2px] border border-[#E5E5DC] border-l-[3px] border-l-[#1E7B85] text-xs overflow-hidden">
       <section aria-label="Ringkasan pasar hari ini" className="relative z-10">
@@ -126,8 +143,21 @@ export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
               00 /
             </span>
             <h2 className="font-serif font-bold text-sm sm:text-[15px] text-[#1D1F23]">
-              Ringkasan pasar hari ini
+              {morningDigest ? morningDigest.editionLabel : "Ringkasan pasar hari ini"}
             </h2>
+            {morningDigest && (
+              <span
+                className={`px-2 py-0.5 text-[10px] font-mono font-semibold border ${
+                  morningDigest.overnightTone === "RISK_ON"
+                    ? "bg-[#2EB886]/10 text-[#0D6343] border-[#2EB886]/35"
+                    : morningDigest.overnightTone === "RISK_OFF"
+                    ? "bg-[#B91C1C]/8 text-[#B91C1C] border-[#B91C1C]/30"
+                    : "bg-[#FBFBFA] text-[#4E5563] border-[#D5D7DC]"
+                }`}
+              >
+                {morningDigest.overnightToneLabel}
+              </span>
+            )}
             <span
               className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
                 activeBrief.source === "gemini"
@@ -182,7 +212,23 @@ export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
               </div>
             )}
 
-            {onRequestAiBrief && activeBrief.source !== "gemini" && (
+            {morningDigest && (
+              <button
+                type="button"
+                onClick={() => void handleCopyDigest()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#FBFBFA] hover:bg-[#1D1F23] text-[#4E5563] hover:text-white border border-[#D5D7DC] hover:border-[#1D1F23] font-semibold text-[11px] transition"
+                title="Salin ringkasan Morning IDX Brief ke clipboard"
+              >
+                {copiedBrief ? (
+                  <Check className="w-3 h-3 text-[#2EB886]" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3 h-3" aria-hidden="true" />
+                )}
+                <span>{copiedBrief ? "Tersalin" : "Salin Brief"}</span>
+              </button>
+            )}
+
+            {onRequestAiBrief && activeBrief.source !== "gemini" && liveNewsItems.length > 0 && (
               <MagneticButton
                 onClick={() => {
                   if (!isExpanded) onToggleExpanded();
@@ -230,12 +276,71 @@ export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
               className="overflow-hidden"
             >
               <div className="px-4 pb-4 pt-3 border-t border-[#D5D7DC] grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                {/* Kiri (6 kolom): Kutipan Sintesis + Distribusi Sentimen + Emiten Disorot */}
-                <div className="lg:col-span-6 flex flex-col justify-between space-y-4">
+                {/* Kiri (6 kolom): Kutipan Sintesis + Digest Pagi BEI + Distribusi Sentimen + Emiten Disorot */}
+                <div className={`flex flex-col justify-between space-y-4 ${lensSignals.length > 0 ? "lg:col-span-6" : "lg:col-span-12"}`}>
                   <div className="space-y-3.5">
+                    {morningDigest && (
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] font-mono text-[#676E7E] tnum">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#1D1F23]">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              morningDigest.isMarketOpen ? "bg-[#2EB886]" : "bg-[#848B99]"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>{morningDigest.sessionText}</span>
+                        </span>
+                        <span className="text-[#C5C7CE]">&bull;</span>
+                        <span>
+                          {morningDigest.dateWibLabel}, {morningDigest.timeWibLabel}
+                        </span>
+                      </div>
+                    )}
+
                     <p className="text-sm sm:text-[15px] italic text-[#1D1F23] leading-[1.7] font-serif">
                       &ldquo;{activeBrief.summary}&rdquo;
                     </p>
+
+                    {/* 3 Poin Morning Brief Deterministik + Macro Strip */}
+                    {morningDigest && morningDigest.themeBullets.length > 0 && (
+                      <div className="bg-[#FBFBFA] border border-[#E5E5DC] p-3 space-y-2">
+                        {morningDigest.macroHighlights.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-[#E5E5DC] font-mono text-[10px] tnum">
+                            {morningDigest.macroHighlights.slice(0, 5).map((m) => (
+                              <span
+                                key={m.symbol}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#F4F3EE] border border-[#E5E5DC] text-[#1D1F23]"
+                              >
+                                <span className="font-semibold text-[#676E7E]">{m.label}</span>
+                                <span>{m.value}</span>
+                                <span
+                                  className={
+                                    m.isPositive
+                                      ? "text-[#0D6343] font-semibold"
+                                      : "text-[#B91C1C] font-semibold"
+                                  }
+                                >
+                                  {formatPersen(m.change, 2, true)}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <ul className="space-y-1.5">
+                          {morningDigest.themeBullets.map((bullet, idx) => (
+                            <li
+                              key={idx}
+                              className="flex items-start gap-2 text-[11.5px] leading-relaxed text-[#3E4450]"
+                            >
+                              <span className="font-mono text-[10px] font-bold text-[#1E7B85] pt-0.5 shrink-0 tnum">
+                                0{idx + 1}
+                              </span>
+                              <span>{bullet}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
                     {/* Bar Rasio Sentimen Visual */}
                     {totalSentiment > 0 && (
@@ -278,8 +383,40 @@ export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
                     )}
                   </div>
 
-                  {/* Emiten Disorot (klik untuk saring) */}
+                  {/* Emiten Disorot & Watchlist Movers */}
                   <div className="space-y-2 pt-2 border-t border-[#E5E5DC]">
+                    {morningDigest && morningDigest.watchlistMovers.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tnum">
+                        <span className="font-sans text-[#676E7E]">Pantauan:</span>
+                        {morningDigest.watchlistMovers.map((mover) => (
+                          <button
+                            key={mover.ticker}
+                            type="button"
+                            onClick={() =>
+                              onSelectStockFromNews
+                                ? onSelectStockFromNews(mover.ticker, "", activeBrief.headline)
+                                : onToggleBriefTicker(mover.ticker)
+                            }
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 border text-[10.5px] transition ${
+                              mover.targetStatus === "hit"
+                                ? "bg-[#2EB886]/12 border-[#2EB886]/45 text-[#0D6343] hover:bg-[#2EB886]/20"
+                                : "bg-[#FBFBFA] border-[#D5D7DC] text-[#1D1F23] hover:border-[#1E7B85]"
+                            }`}
+                            title={`Buka ${mover.ticker} di Terminal (${formatRupiah(mover.price)})`}
+                          >
+                            <span className="font-bold">{mover.ticker}</span>
+                            <span
+                              className={
+                                mover.changePercent >= 0 ? "text-[#0D6343]" : "text-[#B91C1C]"
+                              }
+                            >
+                              {formatPersen(mover.changePercent, 1, true)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     {activeBrief.topTickers.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#676E7E]">
                         <span>Banyak disorot (klik untuk saring):</span>

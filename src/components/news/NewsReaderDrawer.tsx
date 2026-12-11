@@ -8,6 +8,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bookmark,
+  Calendar,
   Check,
   Copy,
   Network,
@@ -18,7 +19,13 @@ import {
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import type { LiveMarketNewsItem } from "@/types/market";
-import type { MarketQuote } from "@/lib/market-data";
+import { getCatalystsLedger, type MarketQuote } from "@/lib/market-data";
+import {
+  extractCatalystsFromNews,
+  getCatalystKindMeta,
+  mergeAndSortCatalysts,
+  type IdxCatalystEvent,
+} from "@/lib/catalyst-ledger";
 import { formatNewsCategoryLabel, formatNewsTimestamp, formatPersen, formatRupiah } from "@/lib/format";
 import { isNewsFromToday } from "@/lib/news-brief";
 import { EASE_DRAWER, EASE_PREMIUM, MagneticButton } from "./newsMotion";
@@ -97,6 +104,38 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
+  const [catalystState, setCatalystState] = useState<{
+    key: string;
+    events: IdxCatalystEvent[];
+  }>({ key: "", events: [] });
+
+  const storyTickersKey = story ? story.tickers.slice(0, 5).join(",") : "";
+  const isCatalystsLoading = Boolean(story && storyTickersKey && catalystState.key !== storyTickersKey);
+
+  useEffect(() => {
+    if (!story || !storyTickersKey) return;
+    const controller = new AbortController();
+    getCatalystsLedger(story.tickers, undefined, controller.signal).then((res) => {
+      if (controller.signal.aborted) return;
+      setCatalystState({
+        key: storyTickersKey,
+        events: res.events,
+      });
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [story, storyTickersKey]);
+
+  const storyCatalysts = React.useMemo(() => {
+    if (!story || story.tickers.length === 0) return [];
+    const inlineEvents = extractCatalystsFromNews([story]);
+    const apiEvents = catalystState.key === storyTickersKey ? catalystState.events : [];
+    return mergeAndSortCatalysts([apiEvents, inlineEvents], {
+      tickersFilter: story.tickers,
+      limit: 5,
+    });
+  }, [story, catalystState, storyTickersKey]);
 
   // Kunci scroll latar belakang & tangkap pintasan keyboard Escape / Panah Kiri-Kanan
   useEffect(() => {
@@ -409,6 +448,78 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                             </button>
                           );
                         })}
+                      </div>
+
+                      {/* Agenda & Katalis Emiten Terkait (FT Broadsheet Hairline Strip) */}
+                      <div className="mt-3 pt-3 border-t border-[#E5E5DC] space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-[#4E5563]">
+                            <Calendar className="w-3 h-3 text-[#0D7680]" aria-hidden="true" />
+                            <span>Agenda &amp; Katalis Emiten</span>
+                          </span>
+                          <span className="font-mono text-[9.5px] text-[#676E7E]">
+                            Kalender &amp; Aksi Korporasi
+                          </span>
+                        </div>
+
+                        {isCatalystsLoading && storyCatalysts.length === 0 ? (
+                          <div className="space-y-1.5">
+                            <div className="h-9 bg-[#EFECE3] animate-pulse" />
+                            <div className="h-9 bg-[#EFECE3] animate-pulse" />
+                          </div>
+                        ) : storyCatalysts.length === 0 ? (
+                          <p className="text-[11px] text-[#676E7E] leading-relaxed">
+                            Belum ada jadwal dividen, RUPS, atau rilis laba terdekat yang tercatat untuk emiten terkait.
+                          </p>
+                        ) : (
+                          <div className="divide-y divide-[#E5E5DC] border border-[#E5E5DC] bg-[#F4F3EE]">
+                            {storyCatalysts.map((ev) => {
+                              const kindMeta = getCatalystKindMeta(ev.kind);
+                              const tierLabel =
+                                ev.epistemic.tier === "verified_live"
+                                  ? "Terverifikasi"
+                                  : ev.epistemic.tier === "scheduled_catalyst"
+                                  ? "Estimasi"
+                                  : ev.epistemic.tier === "media_claim"
+                                  ? "Sinyal Berita"
+                                  : "Acuan";
+                              return (
+                                <button
+                                  key={ev.id}
+                                  type="button"
+                                  onClick={() => {
+                                    onClose();
+                                    onSelectStockFromNews(ev.ticker, "", story.title, story);
+                                  }}
+                                  className="w-full px-3 py-2 text-left hover:bg-[#EAE8DF] transition flex items-start justify-between gap-2.5"
+                                >
+                                  <div className="min-w-0 space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-mono text-[10px] font-bold text-[#1D1F23]">
+                                        {ev.ticker}
+                                      </span>
+                                      <span className="text-[10px] font-medium text-[#0D7680]">
+                                        {kindMeta.shortLabel}
+                                      </span>
+                                      <span className="font-mono text-[9px] px-1 py-0.2 border border-[#D5D7DC] text-[#4E5563] bg-[#FBFBFA]">
+                                        {tierLabel}
+                                      </span>
+                                    </div>
+                                    <p className="text-[11.5px] text-[#1D1F23] font-medium leading-snug line-clamp-1">
+                                      {ev.title}
+                                    </p>
+                                    <span className="block text-[10px] text-[#676E7E] truncate">
+                                      {ev.epistemic.sourceLabel}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 font-mono text-[10px] font-semibold tabular-nums text-[#1D1F23] bg-[#FBFBFA] border border-[#D5D7DC] px-1.5 py-0.5">
+                                    {ev.dateLabel}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}

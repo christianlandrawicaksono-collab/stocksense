@@ -43,6 +43,9 @@ export const GuestSyncBanner: React.FC<GuestSyncBannerProps> = ({ isLight }) => 
   if (guestDataPresence.tradeJournalCount > 0) {
     summaryParts.push(`${guestDataPresence.tradeJournalCount} catatan jurnal`);
   }
+  if (guestDataPresence.priceAlertsCount > 0) {
+    summaryParts.push(`${guestDataPresence.priceAlertsCount} aturan alert`);
+  }
 
   const handleSync = async () => {
     const res = await syncGuestDataToCloud();

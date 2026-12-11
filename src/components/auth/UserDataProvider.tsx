@@ -43,6 +43,17 @@ import {
   type PaperPendingOrder,
 } from "@/lib/paper-orders";
 import {
+  getPriceAlertsServerSnapshot,
+  parsePriceAlertsJson,
+  readPriceAlertsSnapshot,
+  savePriceAlertsStorage,
+  subscribePriceAlerts,
+  validateAndBuildPriceAlert,
+  type AlertRuleCondition,
+  type BuildPriceAlertOutcome,
+  type PriceAlertRule,
+} from "@/lib/price-alerts";
+import {
   DEFAULT_PAPER_CASH_RP,
   createDefaultPaperPortfolio,
   executePaperBuy,
@@ -125,6 +136,7 @@ export interface GuestDataPresence {
   hasCanvasWorkspace: boolean;
   chartDrawingsCount: number;
   tradeJournalCount: number;
+  priceAlertsCount: number;
 }
 
 interface CloudDataSlice {
@@ -137,6 +149,7 @@ interface CloudDataSlice {
   canvas: CanvasWorkspaceState | null;
   chartDrawings: ChartDrawingsMap;
   tradeJournal: TradeJournalMap;
+  priceAlerts: PriceAlertRule[];
   status: CloudSyncStatus;
   error: string | null;
 }
@@ -169,6 +182,16 @@ interface UserCloudDataContextValue {
   // Paper pending orders
   paperPendingOrders: PaperPendingOrder[];
   savePaperPendingOrders: (orders: PaperPendingOrder[]) => void;
+  // Custom price/volume alert rules
+  priceAlerts: PriceAlertRule[];
+  addPriceAlertRule: (params: {
+    ticker: string;
+    condition: AlertRuleCondition;
+    rawThreshold: number;
+    note?: string;
+  }) => BuildPriceAlertOutcome;
+  togglePriceAlertRule: (ruleId: string) => void;
+  removePriceAlertRule: (ruleId: string) => void;
   // News bookmarks
   bookmarkedItems: LiveMarketNewsItem[];
   toggleBookmark: (story: LiveMarketNewsItem) => void;
@@ -275,6 +298,7 @@ function createEmptyCloudSlice(): CloudDataSlice {
     canvas: null,
     chartDrawings: {},
     tradeJournal: {},
+    priceAlerts: [],
     status: "guest",
     error: null,
   };
@@ -337,6 +361,11 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     readTradeJournalStorageSnapshot,
     getTradeJournalServerSnapshot
   );
+  const guestPriceAlertsJson = useSyncExternalStore(
+    subscribePriceAlerts,
+    readPriceAlertsSnapshot,
+    getPriceAlertsServerSnapshot
+  );
   const dismissedSyncJson = useSyncExternalStore(
     subscribeDismissedSync,
     readDismissedSyncSnapshot,
@@ -375,6 +404,10 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     () => parseTradeJournalJson(guestTradeJournalJson),
     [guestTradeJournalJson]
   );
+  const guestPriceAlerts = useMemo(
+    () => parsePriceAlertsJson(guestPriceAlertsJson),
+    [guestPriceAlertsJson]
+  );
   const dismissedUserIds = useMemo(() => {
     try {
       const parsed = JSON.parse(dismissedSyncJson);
@@ -411,6 +444,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       0
     );
     const tradeJournalCount = Object.keys(guestTradeJournal).length;
+    const priceAlertsCount = guestPriceAlerts.length;
     return {
       hasAny:
         watchlistCount > 0 ||
@@ -420,7 +454,8 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         pendingOrdersCount > 0 ||
         hasCanvasWorkspace ||
         chartDrawingsCount > 0 ||
-        tradeJournalCount > 0,
+        tradeJournalCount > 0 ||
+        priceAlertsCount > 0,
       watchlistCount,
       bookmarksCount,
       hasPaperActivity,
@@ -428,6 +463,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       hasCanvasWorkspace,
       chartDrawingsCount,
       tradeJournalCount,
+      priceAlertsCount,
     };
   }, [
     guestWatchlist,
@@ -438,6 +474,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     guestCanvas,
     guestChartDrawings,
     guestTradeJournal,
+    guestPriceAlerts,
   ]);
 
   const fetchCloudForUser = useCallback(async (targetUserId: string) => {
@@ -446,7 +483,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     fetchAbortRef.current = controller;
 
     try {
-      const [wlRes, paperRes, bmRes, poRes, canvasRes, drawingsRes, journalRes] =
+      const [wlRes, paperRes, bmRes, poRes, canvasRes, drawingsRes, journalRes, alertsRes] =
         await Promise.all([
           fetch("/api/user/watchlist", { signal: controller.signal, cache: "no-store" }),
           fetch("/api/user/paper-trading", { signal: controller.signal, cache: "no-store" }),
@@ -455,6 +492,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
           fetch("/api/user/canvas", { signal: controller.signal, cache: "no-store" }),
           fetch("/api/user/chart-drawings", { signal: controller.signal, cache: "no-store" }),
           fetch("/api/user/trade-journal", { signal: controller.signal, cache: "no-store" }),
+          fetch("/api/user/alerts", { signal: controller.signal, cache: "no-store" }),
         ]);
 
       if (controller.signal.aborted) return;
@@ -471,7 +509,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         throw new Error("Sebagian data cloud gagal dimuat.");
       }
 
-      const [wlData, paperData, bmData, poData, canvasData, drawingsData, journalData] =
+      const [wlData, paperData, bmData, poData, canvasData, drawingsData, journalData, alertsData] =
         await Promise.all([
           wlRes.json() as Promise<{ tickers: string[]; notes: Record<string, WatchlistEntryMeta> }>,
           paperRes.json() as Promise<{ state: PaperPortfolioState }>,
@@ -480,6 +518,9 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
           canvasRes.json() as Promise<{ workspace: CanvasWorkspaceState | null }>,
           drawingsRes.json() as Promise<{ drawings: ChartDrawingsMap }>,
           journalRes.json() as Promise<{ entries: TradeJournalMap }>,
+          alertsRes.ok
+            ? (alertsRes.json() as Promise<{ rules: PriceAlertRule[] }>)
+            : Promise.resolve({ rules: [] as PriceAlertRule[] }),
         ]);
 
       if (controller.signal.aborted) return;
@@ -494,6 +535,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         canvas: canvasData.workspace ?? null,
         chartDrawings: drawingsData.drawings ?? {},
         tradeJournal: journalData.entries ?? {},
+        priceAlerts: Array.isArray(alertsData.rules) ? alertsData.rules : [],
         status: "synced",
         error: null,
       });
@@ -549,6 +591,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
   const canvasWorkspace = isAuthenticated ? activeCloud.canvas : guestCanvas;
   const chartDrawings = isAuthenticated ? activeCloud.chartDrawings : guestChartDrawings;
   const tradeJournal = isAuthenticated ? activeCloud.tradeJournal : guestTradeJournal;
+  const priceAlerts = isAuthenticated ? activeCloud.priceAlerts : guestPriceAlerts;
   const canvasTheme: CanvasTheme = useMemo(() => {
     if (!canvasWorkspace || canvasWorkspace.boards.length === 0) return "warm";
     const active =
@@ -828,6 +871,116 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       })();
     },
     [userId, activeCloud.pendingOrders]
+  );
+
+  // --- Custom Price/Volume Alert Rules Mutations ---
+  const persistCloudPriceAlerts = useCallback(
+    async (
+      targetUserId: string,
+      nextRules: PriceAlertRule[],
+      prevRules: PriceAlertRule[]
+    ) => {
+      setCloud((prev) => ({
+        ...prev,
+        ownerId: targetUserId,
+        priceAlerts: nextRules,
+        status: "saving",
+        error: null,
+      }));
+      try {
+        const res = await fetch("/api/user/alerts", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rules: nextRules }),
+        });
+        const data = (await res.json()) as {
+          rules?: PriceAlertRule[];
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(data.error || "Gagal menyimpan aturan alert ke cloud.");
+        }
+        setCloud((prev) =>
+          prev.ownerId === targetUserId
+            ? {
+                ...prev,
+                priceAlerts: Array.isArray(data.rules) ? data.rules : nextRules,
+                status: "synced",
+                error: null,
+              }
+            : prev
+        );
+      } catch (err: unknown) {
+        setCloud((prev) =>
+          prev.ownerId === targetUserId
+            ? {
+                ...prev,
+                priceAlerts: prevRules,
+                status: "error",
+                error: err instanceof Error ? err.message : "Gagal menyimpan aturan alert.",
+              }
+            : prev
+        );
+      }
+    },
+    []
+  );
+
+  const addPriceAlertRule = useCallback(
+    (params: {
+      ticker: string;
+      condition: AlertRuleCondition;
+      rawThreshold: number;
+      note?: string;
+    }): BuildPriceAlertOutcome => {
+      const baseRules = userId ? activeCloud.priceAlerts : guestPriceAlerts;
+      const outcome = validateAndBuildPriceAlert({
+        ...params,
+        existingRules: baseRules,
+      });
+      if (!outcome.ok || !outcome.rule) {
+        return outcome;
+      }
+
+      const nextRules = [outcome.rule, ...baseRules];
+      if (!userId) {
+        savePriceAlertsStorage(nextRules);
+        return outcome;
+      }
+
+      void persistCloudPriceAlerts(userId, nextRules, baseRules);
+      return outcome;
+    },
+    [userId, activeCloud.priceAlerts, guestPriceAlerts, persistCloudPriceAlerts]
+  );
+
+  const togglePriceAlertRule = useCallback(
+    (ruleId: string) => {
+      const baseRules = userId ? activeCloud.priceAlerts : guestPriceAlerts;
+      const nextRules = baseRules.map((r) =>
+        r.id === ruleId ? { ...r, enabled: !r.enabled } : r
+      );
+      if (!userId) {
+        savePriceAlertsStorage(nextRules);
+        return;
+      }
+      void persistCloudPriceAlerts(userId, nextRules, baseRules);
+    },
+    [userId, activeCloud.priceAlerts, guestPriceAlerts, persistCloudPriceAlerts]
+  );
+
+  const removePriceAlertRule = useCallback(
+    (ruleId: string) => {
+      const baseRules = userId ? activeCloud.priceAlerts : guestPriceAlerts;
+      const nextRules = baseRules.filter((r) => r.id !== ruleId);
+      if (nextRules.length === baseRules.length) return;
+      if (!userId) {
+        savePriceAlertsStorage(nextRules);
+        return;
+      }
+      void persistCloudPriceAlerts(userId, nextRules, baseRules);
+    },
+    [userId, activeCloud.priceAlerts, guestPriceAlerts, persistCloudPriceAlerts]
   );
 
   // --- Chart S/R Drawings Mutations ---
@@ -1371,6 +1524,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
           canvasWorkspace: guestCanvas ?? undefined,
           chartDrawings: guestChartDrawings,
           tradeJournal: guestTradeJournal,
+          priceAlerts: guestPriceAlerts,
         }),
       });
       const data = (await res.json()) as {
@@ -1383,6 +1537,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         canvasWorkspace?: CanvasWorkspaceState | null;
         chartDrawings?: ChartDrawingsMap;
         tradeJournal?: TradeJournalMap;
+        priceAlerts?: PriceAlertRule[];
       };
 
       if (!res.ok || !data.ok) {
@@ -1401,6 +1556,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
         canvas: data.canvasWorkspace !== undefined ? data.canvasWorkspace : prev.canvas,
         chartDrawings: data.chartDrawings ?? prev.chartDrawings,
         tradeJournal: data.tradeJournal ?? prev.tradeJournal,
+        priceAlerts: Array.isArray(data.priceAlerts) ? data.priceAlerts : prev.priceAlerts,
         status: "synced",
         error: null,
       }));
@@ -1428,6 +1584,7 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
     guestCanvas,
     guestChartDrawings,
     guestTradeJournal,
+    guestPriceAlerts,
   ]);
 
   const signOutAccount = useCallback(async () => {
@@ -1473,6 +1630,10 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       resetPaperPortfolio,
       paperPendingOrders,
       savePaperPendingOrders,
+      priceAlerts,
+      addPriceAlertRule,
+      togglePriceAlertRule,
+      removePriceAlertRule,
       bookmarkedItems,
       toggleBookmark,
       chartDrawings,
@@ -1516,6 +1677,10 @@ export function UserDataProvider({ children }: { children: React.ReactNode }) {
       resetPaperPortfolio,
       paperPendingOrders,
       savePaperPendingOrders,
+      priceAlerts,
+      addPriceAlertRule,
+      togglePriceAlertRule,
+      removePriceAlertRule,
       bookmarkedItems,
       toggleBookmark,
       chartDrawings,

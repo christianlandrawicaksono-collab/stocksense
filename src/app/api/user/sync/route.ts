@@ -5,6 +5,7 @@ import {
   getUserNewsBookmarks,
   getUserPaperPendingOrders,
   getUserPaperPortfolio,
+  getUserPriceAlerts,
   getUserResearchCanvas,
   getUserTradeJournal,
   getUserWatchlist,
@@ -52,6 +53,7 @@ export async function POST(request: NextRequest) {
       canvasWorkspace,
       chartDrawings,
       tradeJournal,
+      priceAlerts,
     ] = await Promise.all([
       getUserWatchlist(auth.user.id),
       getUserPaperPortfolio(auth.user.id),
@@ -60,6 +62,7 @@ export async function POST(request: NextRequest) {
       getUserResearchCanvas(auth.user.id),
       getUserChartDrawings(auth.user.id),
       getUserTradeJournal(auth.user.id),
+      getUserPriceAlerts(auth.user.id),
     ]);
 
     return NextResponse.json(
@@ -73,6 +76,7 @@ export async function POST(request: NextRequest) {
         canvasWorkspace,
         chartDrawings,
         tradeJournal,
+        priceAlerts,
       },
       { headers: NO_STORE_HEADERS }
     );

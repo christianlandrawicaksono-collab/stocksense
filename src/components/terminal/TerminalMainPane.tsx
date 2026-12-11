@@ -57,6 +57,7 @@ import { StockAllocationTab } from "./StockAllocationTab";
 import { TerminalAssetHeader } from "./TerminalAssetHeader";
 import { StockValuationTab } from "./StockValuationTab";
 import { StockDcaSimulatorTab } from "./StockDcaSimulatorTab";
+import { StrategyReplayPanel } from "./StrategyReplayPanel";
 import { StockFundamentalTab } from "./StockFundamentalTab";
 import { StockNewsTab } from "./StockNewsTab";
 import { IdxScreenerPane } from "./IdxScreenerPane";
@@ -194,6 +195,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
     [activeJumpSeq]
   );
   const [isMarketStatsOpen, setIsMarketStatsOpen] = useState<boolean>(false);
+  const [simulatorSubMode, setSimulatorSubMode] = useState<"dca" | "replay">("dca");
   const tabsDeckRef = useRef<HTMLDivElement | null>(null);
   const chartPrefsJson = useSyncExternalStore(
     subscribeChartPrefsStorage,
@@ -1291,6 +1293,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
           error={effectiveHistoryError}
           onRetry={handleRetry}
           onApplyTradeSetup={onApplySetupToRiskDesk}
+          customWatchlist={customWatchlist}
         />
         </div>
       </TerminalSpotlightCard>
@@ -1312,8 +1315,8 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             {
               id: "simulator" as const,
               shortLabel: "Simulasi",
-              fullLabel: "Simulasi DCA",
-              title: "Simulasi Strategi DCA",
+              fullLabel: "Simulasi & Replay",
+              title: "Simulasi DCA & Replay Strategi Paper Trading",
               icon: <Calculator className="w-3.5 h-3.5" />,
             },
             {
@@ -1426,29 +1429,74 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
           />
         )}
 
-        {/* TAB 2: SIMULASI STRATEGI DCA */}
+        {/* TAB 2: SIMULASI DCA & REPLAY STRATEGI */}
         {activeTab === "simulator" && (
-          <StockDcaSimulatorTab
-            selectedTicker={selectedTicker}
-            provider={provider}
-            useYahooSimulator={useYahooSimulator}
-            simSourcePref={simSourcePref}
-            onChangeSimSourcePref={setSimSourcePref}
-            dcaInputStr={dcaInputStr}
-            quarterlyDCA={quarterlyDCA}
-            onDcaChange={handleDcaChange}
-            lumpSumInputStr={lumpSumInputStr}
-            onLumpSumChange={handleLumpSumChange}
-            effectiveSimStartYear={effectiveSimStartYear}
-            simYearOptions={simYearOptions}
-            onChangeSimStartYear={setSimStartYear}
-            reinvestDividends={reinvestDividends}
-            onToggleReinvestDividends={() => setReinvestDividends(!reinvestDividends)}
-            isSimLoading={isSimLoading}
-            simError={simYahooData.error}
-            onSimRetry={handleSimRetry}
-            simulationResults={simulationResults}
-          />
+          <div>
+            <div className="px-4 md:px-5 pt-3.5 flex flex-wrap items-center justify-between gap-2">
+              <div
+                className="inline-flex bg-[#080A0F] p-0.5 rounded-lg border border-[#1E2736] text-xs"
+                role="tablist"
+                aria-label="Mode simulasi dan backtest"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={simulatorSubMode === "dca"}
+                  onClick={() => setSimulatorSubMode("dca")}
+                  className={`px-3 py-1.5 rounded-md transition ${
+                    simulatorSubMode === "dca"
+                      ? "bg-[#1E7B85] text-white font-semibold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  DCA &amp; Lump-Sum
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={simulatorSubMode === "replay"}
+                  onClick={() => setSimulatorSubMode("replay")}
+                  className={`px-3 py-1.5 rounded-md transition ${
+                    simulatorSubMode === "replay"
+                      ? "bg-[#1E7B85] text-white font-semibold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Replay Strategi (Backtest)
+                </button>
+              </div>
+            </div>
+
+            {simulatorSubMode === "dca" ? (
+              <StockDcaSimulatorTab
+                selectedTicker={selectedTicker}
+                provider={provider}
+                useYahooSimulator={useYahooSimulator}
+                simSourcePref={simSourcePref}
+                onChangeSimSourcePref={setSimSourcePref}
+                dcaInputStr={dcaInputStr}
+                quarterlyDCA={quarterlyDCA}
+                onDcaChange={handleDcaChange}
+                lumpSumInputStr={lumpSumInputStr}
+                onLumpSumChange={handleLumpSumChange}
+                effectiveSimStartYear={effectiveSimStartYear}
+                simYearOptions={simYearOptions}
+                onChangeSimStartYear={setSimStartYear}
+                reinvestDividends={reinvestDividends}
+                onToggleReinvestDividends={() => setReinvestDividends(!reinvestDividends)}
+                isSimLoading={isSimLoading}
+                simError={simYahooData.error}
+                onSimRetry={handleSimRetry}
+                simulationResults={simulationResults}
+              />
+            ) : (
+              <StrategyReplayPanel
+                ticker={selectedTicker}
+                provider={provider}
+                onApplySetupToRiskDesk={onApplySetupToRiskDesk}
+              />
+            )}
+          </div>
         )}
 
         {/* TAB 3: TIME MACHINE 3D PROBABILITY TERRAIN */}

@@ -15,6 +15,7 @@ import { getIdxMarketStatus, MarketStatus } from "./market-hours";
 import { MAX_NEWS_WATCHLIST_ENRICHMENT, sanitizeWatchlistTickers } from "./watchlist";
 import type { IdxUniverseId } from "./idx-universe";
 import type { ScreenerApiResponse } from "./stock-screener";
+import type { IdxCatalystEvent } from "./catalyst-ledger";
 
 export type MarketProvider = "illustrative" | "yahoo";
 export const HISTORY_RANGES = ["15m", "1Bl", "3Bl", "6Bl", "1Th", "3Th", "5Th", "Semua"] as const;
@@ -63,7 +64,23 @@ export interface MarketQuote {
   dayLow?: number;
   fiftyTwoWeekHigh?: number;
   fiftyTwoWeekLow?: number;
+  volume?: number;
   avgVolume3M?: number;
+}
+
+/**
+ * Estimasi deterministik volume harian & rata-rata 3 bulan khusus mode data ilustrasi.
+ */
+export function buildIllustrativeVolumeSnapshot(
+  marketCapTrillion: number,
+  changePercent: number
+): { volume: number; avgVolume3M: number } {
+  const avgVolume3M = Math.max(12_000_000, Math.round(marketCapTrillion * 115_000));
+  const multiplier = Math.abs(changePercent) >= 1.2 ? 1.55 : 0.94;
+  return {
+    volume: Math.round(avgVolume3M * multiplier),
+    avgVolume3M,
+  };
 }
 
 const YAHOO_SECTOR_LABELS: Record<string, string> = {
@@ -218,6 +235,7 @@ export function getIllustrativeQuotesMap(tickers?: string[]): Record<string, Mar
   for (const s of list) {
     const eps = s.peRatio > 0 ? s.currentPrice / s.peRatio : undefined;
     const bvps = s.pbvRatio > 0 ? s.currentPrice / s.pbvRatio : undefined;
+    const volSnap = buildIllustrativeVolumeSnapshot(s.marketCapTrillion, s.change1D);
     result[s.ticker] = {
       ticker: s.ticker,
       name: s.name,
@@ -238,6 +256,8 @@ export function getIllustrativeQuotesMap(tickers?: string[]): Record<string, Mar
       sector: s.sector,
       roe: s.roe,
       der: s.der,
+      volume: volSnap.volume,
+      avgVolume3M: volSnap.avgVolume3M,
     };
   }
   return result;
@@ -493,6 +513,51 @@ export async function getScreenerUniverse(
     return Array.isArray(data.rows) ? data : null;
   } catch {
     return null;
+  }
+}
+
+export interface CatalystsResponse {
+  provider: MarketProvider;
+  events: IdxCatalystEvent[];
+  isFallback: boolean;
+  timestamp: string;
+}
+
+export async function getCatalystsLedger(
+  watchlistTickers: readonly string[] = [],
+  focusTicker?: string,
+  signal?: AbortSignal
+): Promise<CatalystsResponse> {
+  const fallback: CatalystsResponse = {
+    provider: getActiveMarketProvider(),
+    events: [],
+    isFallback: true,
+    timestamp: new Date().toISOString(),
+  };
+
+  try {
+    const params = new URLSearchParams();
+    if (watchlistTickers.length > 0) {
+      params.set("watchlist", watchlistTickers.slice(0, MAX_NEWS_WATCHLIST_ENRICHMENT).join(","));
+    }
+    if (focusTicker && /^[A-Z]{4}$/.test(focusTicker.trim().toUpperCase())) {
+      params.set("ticker", focusTicker.trim().toUpperCase());
+    }
+    const qs = params.toString();
+    const res = await fetch(qs ? `/api/catalysts?${qs}` : "/api/catalysts", {
+      method: "GET",
+      signal,
+    });
+    if (!res.ok) return fallback;
+    const data = (await res.json()) as Partial<CatalystsResponse>;
+    return {
+      provider: data.provider || fallback.provider,
+      events: Array.isArray(data.events) ? data.events : [],
+      isFallback: Boolean(data.isFallback),
+      timestamp: typeof data.timestamp === "string" ? data.timestamp : fallback.timestamp,
+    };
+  } catch {
+    return fallback;
   }
 }
 

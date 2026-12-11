@@ -4,6 +4,7 @@
  */
 
 import type { PaperPendingOrder } from "@/lib/paper-orders";
+import type { TriggeredPriceAlert } from "@/lib/price-alerts";
 import type { WatchlistTargetSummary } from "@/lib/watchlist";
 import type { LiveMarketNewsItem } from "@/types/market";
 
@@ -13,9 +14,11 @@ export interface AlertCenterSummary {
   buyHitCount: number;
   buyNearCount: number;
   pendingOrdersCount: number;
+  triggeredPriceAlertsCount: number;
   watchlistNewsCount: number;
   totalBadgeCount: number;
   watchlistNewsItems: LiveMarketNewsItem[];
+  triggeredPriceAlerts: TriggeredPriceAlert[];
 }
 
 export function buildAlertCenterSummary(params: {
@@ -23,10 +26,13 @@ export function buildAlertCenterSummary(params: {
   pendingOrders?: readonly PaperPendingOrder[];
   liveNewsItems?: readonly LiveMarketNewsItem[];
   customWatchlist?: readonly string[];
+  triggeredPriceAlerts?: readonly TriggeredPriceAlert[];
 }): AlertCenterSummary {
   const buyHitCount = params.watchlistBuySummary?.hitItems.length ?? 0;
   const buyNearCount = params.watchlistBuySummary?.nearItems.length ?? 0;
   const pendingOrdersCount = params.pendingOrders?.length ?? 0;
+  const triggeredPriceAlerts = [...(params.triggeredPriceAlerts ?? [])];
+  const triggeredPriceAlertsCount = triggeredPriceAlerts.length;
 
   const watchSet = new Set(
     (params.customWatchlist ?? []).map((t) => t.trim().toUpperCase()).filter(Boolean)
@@ -37,15 +43,21 @@ export function buildAlertCenterSummary(params: {
 
   const watchlistNewsCount = watchlistNewsItems.length;
   const totalBadgeCount =
-    buyHitCount + buyNearCount + pendingOrdersCount + (watchlistNewsCount > 0 ? 1 : 0);
+    buyHitCount +
+    buyNearCount +
+    pendingOrdersCount +
+    triggeredPriceAlertsCount +
+    (watchlistNewsCount > 0 ? 1 : 0);
 
   return {
     buyHitCount,
     buyNearCount,
     pendingOrdersCount,
+    triggeredPriceAlertsCount,
     watchlistNewsCount,
     totalBadgeCount,
     watchlistNewsItems,
+    triggeredPriceAlerts,
   };
 }
 
