@@ -12,6 +12,7 @@ import { Activity, Newspaper, Search, StickyNote, TrendingUp, Video, X } from "l
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { NewsReaderDrawer } from "@/components/news/NewsReaderDrawer";
 import { downloadCanvasPng, downloadCanvasSvg } from "@/lib/canvas-export";
+import { createEpistemicMeta, toDefaultEvidenceTier } from "@/lib/epistemic";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { NewsVideoDeskResponse, NewsVideoItem } from "@/lib/news-video";
 import type { CanvasSharedSnapshotSummary } from "@/lib/user-data-server";
@@ -22,11 +23,13 @@ import {
   addStockNodeToBoard,
   addVideoNodeToBoard,
   bringNodeToFrontNormalized,
+  buildCanvasLedger,
   clampCanvasZoom,
   computeAlignmentSnap,
   computeCatenaryPath,
   computeFitViewport,
   computeFocusNodeViewport,
+  computeOffScreenDirectionalClusters,
   createBoardFromTemplate,
   createEmptyBoard,
   createStarterInvestigationBoard,
@@ -35,6 +38,7 @@ import {
   getEstimatedNodeHeight,
   getNodePinAnchor,
   getNodesInsideZone,
+  inferNodeEvidenceStatus,
   MAX_CANVAS_BOARDS,
   MAX_CANVAS_EDGES_PER_BOARD,
   MAX_CANVAS_NODES_PER_BOARD,
@@ -46,19 +50,23 @@ import {
   type CanvasBoard,
   type CanvasBoardTemplateId,
   type CanvasEdge,
+  type CanvasEvidenceStatus,
   type CanvasNewsNode,
   type CanvasNode,
   type CanvasViewport,
   type CanvasWorkspaceState,
+  type OffScreenDirectionalCluster,
 } from "@/lib/research-canvas";
 import { CanvasNodeCard } from "./CanvasNodeCard";
 import { CanvasInsertDrawer, type CanvasInsertTab } from "./CanvasInsertDrawer";
 import { CanvasLeftRail } from "./CanvasLeftRail";
 import { CanvasEdgeLayer } from "./CanvasEdgeLayer";
 import { CanvasEdgeInspector } from "./CanvasEdgeInspector";
+import { CanvasLedgerOverlay } from "./CanvasLedgerOverlay";
 import { CanvasOverlaysAndMinimap } from "./CanvasOverlaysAndMinimap";
 import {
   clampTilt,
+  EVIDENCE_UI_META,
   FLYOUT_SPRING,
   RAIL_SPRING,
   REDUCED_TRANSITION,
@@ -219,6 +227,9 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   }>({ open: false, tab: "stock" });
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [boardSearchQuery, setBoardSearchQuery] = useState("");
+  const [evidenceFilter, setEvidenceFilter] = useState<CanvasEvidenceStatus | "all">("all");
+  const [isLedgerOpen, setIsLedgerOpen] = useState(false);
+  const [ledgerTickerFilter, setLedgerTickerFilter] = useState<string | null>(null);
   const [alignmentGuides, setAlignmentGuides] = useState<CanvasAlignmentGuide[]>([]);
   const [readerNewsStory, setReaderNewsStory] = useState<LiveMarketNewsItem | null>(null);
   const [videoDeskItems, setVideoDeskItems] = useState<NewsVideoItem[]>([]);
@@ -851,6 +862,22 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         e.preventDefault();
         setIsSearchOpen(true);
         setIsBoardMenuOpen(false);
+        setIsLedgerOpen(false);
+        return;
+      }
+
+      if (e.key.toLowerCase() === "l" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping) {
+        e.preventDefault();
+        setIsLedgerOpen((prev) => {
+          const next = !prev;
+          if (next) {
+            setIsBoardMenuOpen(false);
+            setIsShareFlyoutOpen(false);
+            setIsSearchOpen(false);
+            setInsertDrawer((d) => ({ ...d, open: false }));
+          }
+          return next;
+        });
         return;
       }
 
@@ -871,13 +898,45 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       }
 
       if (e.key === "Escape") {
-        setConnectSourceNodeId(null);
-        setLiveWire(null);
-        setSelectedEdgeId(null);
-        setSelectedNodeId(null);
-        setIsBoardMenuOpen(false);
-        setIsSearchOpen(false);
-        setReaderNewsStory(null);
+        // ESC mundur tepat 1 level hierarki antarmuka
+        if (readerNewsStory) {
+          setReaderNewsStory(null);
+          return;
+        }
+        if (isSearchOpen) {
+          setIsSearchOpen(false);
+          return;
+        }
+        if (insertDrawer.open) {
+          setInsertDrawer((prev) => ({ ...prev, open: false }));
+          return;
+        }
+        if (isBoardMenuOpen || isShareFlyoutOpen) {
+          setIsBoardMenuOpen(false);
+          setIsShareFlyoutOpen(false);
+          return;
+        }
+        if (isLedgerOpen) {
+          if (ledgerTickerFilter !== null) {
+            setLedgerTickerFilter(null);
+          } else {
+            setIsLedgerOpen(false);
+          }
+          return;
+        }
+        if (connectSourceNodeId || liveWire) {
+          setConnectSourceNodeId(null);
+          setLiveWire(null);
+          return;
+        }
+        if (selectedEdgeId || selectedNodeId) {
+          setSelectedEdgeId(null);
+          setSelectedNodeId(null);
+          return;
+        }
+        if (evidenceFilter !== "all") {
+          setEvidenceFilter("all");
+        }
         return;
       }
 
@@ -915,7 +974,23 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleRedo, handleUndo, mutateActiveBoard, selectedEdgeId, selectedNodeId]);
+  }, [
+    connectSourceNodeId,
+    evidenceFilter,
+    handleRedo,
+    handleUndo,
+    insertDrawer.open,
+    isBoardMenuOpen,
+    isLedgerOpen,
+    isSearchOpen,
+    isShareFlyoutOpen,
+    ledgerTickerFilter,
+    liveWire,
+    mutateActiveBoard,
+    readerNewsStory,
+    selectedEdgeId,
+    selectedNodeId,
+  ]);
 
   // Stage background pan & 2-finger pinch-to-zoom
   const handleStagePointerDown = useCallback(
@@ -1747,6 +1822,66 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     [isSearchOpen, activeBoard.nodes, boardSearchQuery]
   );
 
+  const ledgerSummary = useMemo(
+    () => buildCanvasLedger(activeBoard),
+    [activeBoard]
+  );
+
+  const offScreenClusters = useMemo(
+    () =>
+      computeOffScreenDirectionalClusters(
+        activeBoard.nodes,
+        activeBoard.viewport,
+        stageSize.width,
+        stageSize.height,
+        evidenceFilter
+      ),
+    [
+      activeBoard.nodes,
+      activeBoard.viewport,
+      stageSize.width,
+      stageSize.height,
+      evidenceFilter,
+    ]
+  );
+
+  const handleFocusOffScreenCluster = useCallback(
+    (cluster: OffScreenDirectionalCluster) => {
+      const target = nodeMap.get(cluster.nearestNodeId);
+      if (target) {
+        handleFocusNodeFromSearch(target);
+      }
+    },
+    [handleFocusNodeFromSearch, nodeMap]
+  );
+
+  const handleCycleNodeEvidenceFromLedger = useCallback(
+    (nodeId: string, nextStatus: CanvasEvidenceStatus) => {
+      mutateActiveBoard(
+        (board) => ({
+          ...board,
+          updatedAt: new Date().toISOString(),
+          nodes: board.nodes.map((n) =>
+            n.id === nodeId
+              ? ({
+                  ...n,
+                  evidenceStatus: nextStatus,
+                  epistemic: createEpistemicMeta({
+                    tier: toDefaultEvidenceTier(nextStatus),
+                    asOf: new Date().toISOString(),
+                    sourceLabel: n.epistemic?.sourceLabel || "The Ledger",
+                    methodNote: `Status bukti diatur ke ${EVIDENCE_UI_META[nextStatus].label}`,
+                  }),
+                } as CanvasNode)
+              : n
+          ),
+        }),
+        { recordUndo: true }
+      );
+    },
+    [mutateActiveBoard]
+  );
+
   const watchlistSet = useMemo(() => new Set(customWatchlist), [customWatchlist]);
 
   const selectedEdge = useMemo(() => {
@@ -1913,6 +2048,9 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           toolMode={toolMode}
           insertDrawer={insertDrawer}
           isSearchOpen={isSearchOpen}
+          isLedgerOpen={isLedgerOpen}
+          evidenceFilter={evidenceFilter}
+          evidenceCounts={ledgerSummary.countsByStatus}
           canUndo={undoStack.length > 0}
           canRedo={redoStack.length > 0}
           sharedSnapshots={sharedSnapshots}
@@ -1974,9 +2112,18 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           onToggleSearch={() => {
             setIsBoardMenuOpen(false);
             setIsShareFlyoutOpen(false);
+            setIsLedgerOpen(false);
             setIsSearchOpen((prev) => !prev);
             setBoardSearchQuery("");
           }}
+          onToggleLedger={() => {
+            setIsBoardMenuOpen(false);
+            setIsShareFlyoutOpen(false);
+            setIsSearchOpen(false);
+            setInsertDrawer((d) => ({ ...d, open: false }));
+            setIsLedgerOpen((prev) => !prev);
+          }}
+          onChangeEvidenceFilter={setEvidenceFilter}
           onAddNoteNode={handleAddNoteNode}
           onAddZoneNode={handleAddZoneNode}
           onUndo={handleUndo}
@@ -2025,6 +2172,11 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                 isDragging={draggingNodeId === node.id}
                 isConnectSource={connectSourceNodeId === node.id}
                 isConnectMode={toolMode === "connect" || Boolean(connectSourceNodeId)}
+                isDimmed={
+                  evidenceFilter !== "all" &&
+                  node.type !== "zone" &&
+                  inferNodeEvidenceStatus(node) !== evidenceFilter
+                }
                 dragTilt={draggingNodeId === node.id ? dragTilt : undefined}
                 onSelect={handleSelectNode}
                 onCardPointerDown={handleCardPointerDown}
@@ -2081,6 +2233,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
             renderedEdges={renderedEdges}
             selectedEdgeId={selectedEdgeId}
             liveWireGeometry={liveWireGeometry}
+            activeEvidenceFilter={evidenceFilter}
             onSelectEdge={(edgeId) => {
               setSelectedEdgeId(edgeId);
               setSelectedNodeId(null);
@@ -2088,7 +2241,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           />
         </div>
 
-        {/* Empty State, Connect/Zone Banners, Toast, Keyboard Hint & Bottom-Right Minimap/Zoom */}
+        {/* Empty State, Connect/Zone Banners, Off-Screen Directional Badges, Toast & Minimap/Zoom */}
         <CanvasOverlaysAndMinimap
           isWarm={isWarm}
           nodes={activeBoard.nodes}
@@ -2099,6 +2252,12 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           canUndo={undoStack.length > 0}
           flyoutTransition={flyoutTransition}
           minimapData={minimapData}
+          offScreenClusters={offScreenClusters}
+          isRailExpanded={isRailExpanded}
+          evidenceFilter={evidenceFilter}
+          hasSelectedEdge={Boolean(selectedEdge)}
+          onResetEvidenceFilter={() => setEvidenceFilter("all")}
+          onFocusOffScreenCluster={handleFocusOffScreenCluster}
           onLoadStarterTemplate={handleLoadStarterTemplate}
           onCreateBoardFromTemplate={handleCreateBoardFromTemplate}
           onOpenStockInsert={() => setInsertDrawer({ open: true, tab: "stock" })}
@@ -2140,6 +2299,30 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                   edge.id === selectedEdge.id ? { ...edge, tone } : edge
                 ),
               }))
+            }
+            onChangeEvidenceStatus={(nextStatus) =>
+              mutateActiveBoard(
+                (b) => ({
+                  ...b,
+                  updatedAt: new Date().toISOString(),
+                  edges: b.edges.map((edge) =>
+                    edge.id === selectedEdge.id
+                      ? {
+                          ...edge,
+                          evidenceStatus: nextStatus,
+                          style: nextStatus === "target" ? "dashed" : "solid",
+                          epistemic: createEpistemicMeta({
+                            tier: toDefaultEvidenceTier(nextStatus),
+                            asOf: new Date().toISOString(),
+                            sourceLabel: edge.epistemic?.sourceLabel || "Relasi Kausal Canvas",
+                            methodNote: `Status bukti tali diatur ke ${EVIDENCE_UI_META[nextStatus].label}`,
+                          }),
+                        }
+                      : edge
+                  ),
+                }),
+                { recordUndo: true }
+              )
             }
             onToggleDirected={() =>
               mutateActiveBoard(
@@ -2336,6 +2519,27 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           onAddMacro={handleAddMacroFromDrawer}
           onAddVideo={handleAddVideoFromDrawer}
           onClose={() => setInsertDrawer((prev) => ({ ...prev, open: false }))}
+        />
+
+        {/* Full-Board The Ledger Timeline & Cross-Ticker Overlay (ESC returns 1 level up) */}
+        <CanvasLedgerOverlay
+          isOpen={isLedgerOpen}
+          isWarm={isWarm}
+          boardTitle={activeBoard.title}
+          ledger={ledgerSummary}
+          quotes={quotes}
+          macroTickers={macroTickers}
+          activeStatusFilter={evidenceFilter}
+          onChangeStatusFilter={setEvidenceFilter}
+          activeTickerFilter={ledgerTickerFilter}
+          onChangeTickerFilter={setLedgerTickerFilter}
+          onFocusNodeOnCanvas={(node) => {
+            setIsLedgerOpen(false);
+            handleFocusNodeFromSearch(node);
+          }}
+          onCycleNodeEvidenceStatus={handleCycleNodeEvidenceFromLedger}
+          onOpenTickerInTerminal={onOpenTickerInTerminal}
+          onClose={() => setIsLedgerOpen(false)}
         />
 
         {/* In-App Editorial News Reader Drawer saat klik "Baca" pada kliping berita (Pure Manual, tanpa tombol AI) */}

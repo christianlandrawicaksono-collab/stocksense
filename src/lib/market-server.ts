@@ -6,6 +6,7 @@
 import { STOCKS_DATA, HISTORICAL_SERIES, IHSG_HISTORICAL } from "@/data/stocksData";
 import { MarketTickerItem } from "@/types/market";
 import { getIdxMarketStatus } from "./market-hours";
+import { createEpistemicMeta, type EpistemicMeta } from "./epistemic";
 import {
   buildIllustrativeVolumeSnapshot,
   localizeYahooSector,
@@ -72,6 +73,7 @@ export interface ServerQuoteItem {
   fiftyTwoWeekLow?: number;
   volume?: number;
   avgVolume3M?: number;
+  epistemic?: EpistemicMeta;
 }
 
 export const MACRO_HISTORY_YAHOO_SYMBOLS: Record<string, string> = {
@@ -136,6 +138,7 @@ export interface ServerStockProfile {
   financialHistoryQuarterly?: YahooFinancialPeriodItem[];
   analystConsensus?: YahooAnalystConsensus;
   calendarEvents?: YahooCalendarEventsData;
+  epistemic?: EpistemicMeta;
 }
 
 function toWibDateString(d: Date): string {
@@ -223,6 +226,11 @@ export function getIllustrativeQuote(ticker: string): ServerQuoteItem | null {
     der: stock.der,
     volume: volSnap.volume,
     avgVolume3M: volSnap.avgVolume3M,
+    epistemic: createEpistemicMeta({
+      tier: "model_estimate",
+      sourceLabel: "Data Acuan StocksSense",
+      methodNote: "Data ilustrasi statis (bukan kutipan live bursa)",
+    }),
   };
 }
 
@@ -454,6 +462,10 @@ export async function getBatchQuotesServer(
           fiftyTwoWeekLow,
           volume,
           avgVolume3M,
+          epistemic: createEpistemicMeta({
+            tier: "verified_live",
+            sourceLabel: "Yahoo Finance Quote",
+          }),
         };
         quotesCache.set(cleanTicker, { data: item, cachedAt: now });
         result[cleanTicker] = item;
@@ -905,6 +917,11 @@ export async function getStockProfileServer(
         description: curated.description,
         strengths: curated.strengths,
         risks: curated.risks,
+        epistemic: createEpistemicMeta({
+          tier: "model_estimate",
+          sourceLabel: "Acuan Riset StocksSense",
+          methodNote: "Mode data ilustrasi (profil kurasi & metrik statis)",
+        }),
       };
     }
 
@@ -956,6 +973,13 @@ export async function getStockProfileServer(
       financialHistoryQuarterly: liveProfile?.financialHistoryQuarterly,
       analystConsensus: liveProfile?.analystConsensus,
       calendarEvents: liveProfile?.calendarEvents,
+      epistemic: createEpistemicMeta({
+        tier: isLive ? "verified_live" : "model_estimate",
+        sourceLabel: isLive ? "Yahoo Finance + Kurasi StocksSense" : "Acuan Riset StocksSense",
+        methodNote: isLive
+          ? "Metrik live Yahoo Finance dipadukan dengan pita historis kurasi (fallback otomatis per field jika Yahoo tidak menyediakan)."
+          : "Menggunakan profil acuan kurasi karena kutipan live tidak tersedia.",
+      }),
     };
   }
 
@@ -1008,6 +1032,11 @@ export async function getStockProfileServer(
     financialHistoryQuarterly: profileMeta.financialHistoryQuarterly,
     analystConsensus: profileMeta.analystConsensus,
     calendarEvents: profileMeta.calendarEvents,
+    epistemic: createEpistemicMeta({
+      tier: "verified_live",
+      sourceLabel: "Yahoo Finance",
+      methodNote: "Profil fundamental & kutipan emiten kustom langsung dari Yahoo Finance.",
+    }),
   };
 }
 

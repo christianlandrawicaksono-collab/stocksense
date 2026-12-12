@@ -208,6 +208,7 @@ import {
   summarizeWatchlistBuySignals,
   type WatchlistEntryMeta,
 } from "@/lib/watchlist";
+import { createEpistemicMeta } from "@/lib/epistemic";
 import type { AiArticleContext, AiMarketContext } from "@/app/api/ai/analyze/route";
 import type { LiveMarketNewsItem } from "@/types/market";
 
@@ -226,6 +227,11 @@ function buildLiveNewsArticleContext(item: LiveMarketNewsItem): AiArticleContext
     publishedWib: item.publishedWib,
     link: item.link,
     tickers: item.tickers,
+    epistemic: createEpistemicMeta({
+      tier: "media_claim",
+      asOf: item.publishedAt || undefined,
+      sourceLabel: item.publisher || "Feed RSS Pasar Modal",
+    }),
   };
 }
 
@@ -530,6 +536,12 @@ function HomeContent() {
               watchlistNote: activeEntryMeta?.note,
               strengths: curatedMeta?.strengths ?? [],
               risks: curatedMeta?.risks ?? [],
+              epistemic:
+                activeQuote?.epistemic ??
+                createEpistemicMeta({
+                  tier: isLive ? "verified_live" : "model_estimate",
+                  sourceLabel: isLive ? "Yahoo Finance" : "Acuan Riset StocksSense",
+                }),
             }
           : undefined,
       watchlistPeers,
@@ -540,6 +552,10 @@ function HomeContent() {
         value: t.value,
         change: t.change,
       })),
+      epistemic: createEpistemicMeta({
+        tier: provider === "yahoo" ? "verified_live" : "model_estimate",
+        sourceLabel: provider === "yahoo" ? "Yahoo Finance + RSS Live" : "Acuan Riset StocksSense",
+      }),
     };
   }, [
     currentMode,

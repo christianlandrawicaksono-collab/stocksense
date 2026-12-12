@@ -1,10 +1,13 @@
 import { formatNewsCategoryLabel, formatPersen, getJakartaDateKey } from "@/lib/format";
+import { createEpistemicMeta, type EpistemicMeta } from "@/lib/epistemic";
 import type {
   LiveMarketNewsItem,
   LiveNewsCategory,
   MarketTickerItem,
   SentimentType,
 } from "@/types/market";
+
+export type { EpistemicMeta };
 
 export interface LiveMarketBrief {
   headline: string;
@@ -18,6 +21,7 @@ export interface LiveMarketBrief {
   topTickers: string[];
   source: "deterministic" | "gemini";
   model?: string | null;
+  epistemic: EpistemicMeta;
 }
 
 /**
@@ -36,6 +40,11 @@ export function buildLiveMarketBrief(
       dominantCategory: "Makroekonomi",
       topTickers: [],
       source: "deterministic",
+      epistemic: createEpistemicMeta({
+        tier: "not_observable",
+        sourceLabel: "Feed RSS Pasar Modal",
+        unobservableReason: "Belum ada item berita RSS yang termuat untuk diringkas.",
+      }),
     };
   }
 
@@ -104,6 +113,12 @@ export function buildLiveMarketBrief(
     dominantCategory,
     topTickers,
     source: "deterministic",
+    epistemic: createEpistemicMeta({
+      tier: "media_claim",
+      asOf: items[0]?.publishedAt || new Date().toISOString(),
+      sourceLabel: "Feed RSS Pasar Modal",
+      methodNote: `Agregasi deterministik ${items.length} artikel RSS berita pasar modal.`,
+    }),
   };
 }
 
@@ -340,6 +355,7 @@ export interface MarketQaItem {
   answer: string;
   tickers?: string[];
   relatedStory?: LiveMarketNewsItem;
+  epistemic: EpistemicMeta;
 }
 
 /**
@@ -399,6 +415,8 @@ export function buildMarketQaInsights(
       ? `Sorotan tekanan utama saat ini: "${topBearish.title}" (${topBearish.publisher}).`
       : "Mayoritas pemberitaan bersifat informatif dan berimbang.";
 
+  const qaEpistemic = brief.epistemic;
+
   const qa: MarketQaItem[] = [
     {
       id: "qa-sentiment",
@@ -406,6 +424,7 @@ export function buildMarketQaInsights(
       question: "Bagaimana arah sentimen pemberitaan pasar modal saat ini?",
       answer: `Dari ${total} berita terkini, ${brief.sentimentCounts.bullish} bernada positif (${posPct}%), ${brief.sentimentCounts.bearish} negatif (${negPct}%), dan ${brief.sentimentCounts.neutral} netral. ${sentimentDetail}`,
       relatedStory: topBullish || topBearish || items[0],
+      epistemic: qaEpistemic,
     },
     {
       id: "qa-sector",
@@ -421,6 +440,7 @@ export function buildMarketQaInsights(
           }. Fokus bacaan di kanal ini menjadi penggerak narasi utama pasar.`
         : "Berita tersebar merata lintas sektor pasar modal Indonesia.",
       relatedStory: topCatStory,
+      epistemic: qaEpistemic,
     },
     {
       id: "qa-tickers",
@@ -434,6 +454,7 @@ export function buildMarketQaInsights(
           : "Pemberitaan saat ini lebih banyak menyoroti isu makroekonomi, kebijakan moneter, dan indeks secara luas dibanding emiten tunggal.",
       tickers: brief.topTickers,
       relatedStory: topTickerStory,
+      epistemic: qaEpistemic,
     },
     {
       id: "qa-macro",
@@ -448,6 +469,19 @@ export function buildMarketQaInsights(
             }`
           : "Indikator makro live sedang disinkronkan. Pantau strip indikator di atas untuk pembaruan IHSG, USD/IDR, dan komoditas energi.",
       relatedStory: macroStory,
+      epistemic: macroParts.length > 0
+        ? createEpistemicMeta({
+            tier: macroTickers.some((m) => m.isFallback) ? "model_estimate" : "verified_live",
+            sourceLabel: macroTickers.some((m) => m.isFallback)
+              ? "Acuan Makro + RSS"
+              : "Yahoo Finance Macro + RSS",
+            methodNote: "Gabungan angka makro dan berita moneter/global terkait.",
+          })
+        : createEpistemicMeta({
+            tier: "not_observable",
+            sourceLabel: "Makro Feed",
+            unobservableReason: "Indikator makro live belum termuat pada konteks.",
+          }),
     },
   ];
 

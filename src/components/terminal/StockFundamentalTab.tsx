@@ -1,14 +1,17 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { BarChart3, Calendar, Info, Target, Users } from "lucide-react";
+import { AlertCircle, BarChart3, Calendar, Info, Target, Users } from "lucide-react";
+import { createEpistemicMeta } from "@/lib/epistemic";
 import { formatDesimal, formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
-import type {
-  StockAnalystConsensus,
-  StockCalendarEvents,
-  StockFinancialPeriodItem,
+import {
+  resolveStockFundamentalEpistemic,
+  type StockAnalystConsensus,
+  type StockCalendarEvents,
+  type StockFinancialPeriodItem,
 } from "@/lib/market-data";
 import type { QuantScorecardResult } from "@/lib/quant-scoring";
+import { EpistemicBadge } from "./EpistemicBadge";
 import { StockQuantScorecard } from "./StockQuantScorecard";
 
 export interface StockFundamentalProfile {
@@ -180,6 +183,90 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
   );
   const currency = stock.financialCurrency || "IDR";
 
+  const epistemicMap = useMemo(
+    () =>
+      resolveStockFundamentalEpistemic({
+        ticker: stock.ticker,
+        isLiveValuation,
+        hasCuratedBands,
+        roe: stock.roe,
+        hasLiveRoe: stock.hasLiveRoe,
+        pbvRatio: activePbv,
+        der: stock.der,
+        hasLiveDer: stock.hasLiveDer,
+        dividendYield: activeDivYield,
+        payoutRatio: stock.payoutRatio,
+        hasLivePayout: stock.hasLivePayout,
+        hasFinancialHistory: hasAnnual || hasQuarterly,
+        hasAnalystConsensus: Boolean(consensus),
+        hasCalendarEvents: hasCalendar,
+      }),
+    [
+      activeDivYield,
+      activePbv,
+      consensus,
+      hasAnnual,
+      hasCalendar,
+      hasCuratedBands,
+      hasQuarterly,
+      isLiveValuation,
+      stock.der,
+      stock.hasLiveDer,
+      stock.hasLivePayout,
+      stock.hasLiveRoe,
+      stock.payoutRatio,
+      stock.roe,
+      stock.ticker,
+    ]
+  );
+
+  const marketCapEpistemic = useMemo(
+    () =>
+      stock.marketCapTrillion > 0
+        ? createEpistemicMeta({
+            tier: isLiveValuation ? "verified_live" : "model_estimate",
+            sourceLabel: isLiveValuation ? "Yahoo Finance" : "Acuan Riset StocksSense",
+            methodNote: isLiveValuation
+              ? "Kapitalisasi pasar terhitung dari harga & jumlah saham beredar."
+              : "Nilai acuan mode ilustrasi.",
+          })
+        : createEpistemicMeta({
+            tier: "not_observable",
+            sourceLabel: isLiveValuation ? "Yahoo Finance" : "Data Pasar",
+            unobservableReason: "Kapitalisasi pasar belum tersedia dari feed data.",
+          }),
+    [isLiveValuation, stock.marketCapTrillion]
+  );
+
+  const unobservableSections = useMemo(() => {
+    const missing: Array<{ label: string; reason: string }> = [];
+    if (epistemicMap.financialHistory.tier === "not_observable") {
+      missing.push({
+        label: "Laporan Keuangan",
+        reason: epistemicMap.financialHistory.unobservableReason || "Belum tersedia.",
+      });
+    }
+    if (epistemicMap.analystConsensus.tier === "not_observable") {
+      missing.push({
+        label: "Konsensus Analis",
+        reason: epistemicMap.analystConsensus.unobservableReason || "Belum tersedia.",
+      });
+    }
+    if (epistemicMap.calendarEvents.tier === "not_observable") {
+      missing.push({
+        label: "Agenda Korporasi",
+        reason: epistemicMap.calendarEvents.unobservableReason || "Belum tersedia.",
+      });
+    }
+    if (epistemicMap.payoutRatio.tier === "not_observable" && !hasCuratedBands) {
+      missing.push({
+        label: "Payout Ratio",
+        reason: epistemicMap.payoutRatio.unobservableReason || "Belum tersedia.",
+      });
+    }
+    return missing;
+  }, [epistemicMap, hasCuratedBands]);
+
   return (
     <div className="p-4 md:p-5 space-y-4">
       {/* Notice data profil */}
@@ -199,55 +286,68 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
 
       {/* Metrics Key-Value Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-          <span className="text-slate-400 block text-[11px]">
-            ROE {stock.hasLiveRoe ? "(Live)" : hasCuratedBands && isLiveValuation ? "(Acuan)" : ""}
-          </span>
-          <span className="font-mono tnum text-slate-100 font-semibold">
-            {stock.roe !== undefined ? formatPersen(stock.roe, 1) : "-"}
-          </span>
-        </div>
-        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-          <span className="text-slate-400 block text-[11px]">
-            PBV Ratio {isLiveValuation && activePbv > 0 ? "(Live)" : ""}
-          </span>
-          <span className="font-mono tnum text-slate-100 font-semibold">
-            {activePbv > 0 ? formatMultiple(activePbv, 2) : "-"}
+        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736] space-y-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-slate-400 text-[11px]">ROE</span>
+            <EpistemicBadge meta={epistemicMap.roe} compact />
+          </div>
+          <span className="font-mono tnum text-slate-100 font-semibold block">
+            {stock.roe !== undefined ? formatPersen(stock.roe, 1) : "—"}
           </span>
         </div>
-        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-          <span className="text-slate-400 block text-[11px]">
-            DER{" "}
-            {stock.hasLiveDer
-              ? "(Live)"
-              : hasCuratedBands && isLiveValuation
-                ? "(Acuan)"
-                : "(Utang)"}
-          </span>
-          <span className="font-mono tnum text-slate-100 font-semibold">
-            {stock.der !== undefined ? formatMultiple(stock.der, 2) : "-"}
+
+        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736] space-y-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-slate-400 text-[11px]">PBV Ratio</span>
+            <EpistemicBadge meta={epistemicMap.pbv} compact />
+          </div>
+          <span className="font-mono tnum text-slate-100 font-semibold block">
+            {activePbv > 0 ? formatMultiple(activePbv, 2) : "—"}
           </span>
         </div>
-        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-          <span className="text-slate-400 block text-[11px]">
-            Dividend Yield {isLiveValuation && activeDivYield > 0 ? "(Live)" : ""}
-          </span>
-          <span className="font-mono tnum text-slate-100 font-semibold">
-            {activeDivYield > 0 ? formatPersen(activeDivYield, 1) : "-"}
+
+        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736] space-y-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-slate-400 text-[11px]">DER</span>
+            <EpistemicBadge meta={epistemicMap.der} compact />
+          </div>
+          <span className="font-mono tnum text-slate-100 font-semibold block">
+            {stock.der !== undefined ? formatMultiple(stock.der, 2) : "—"}
           </span>
         </div>
-        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736]">
-          <span className="text-slate-400 block text-[11px]">
-            {hasCuratedBands || stock.payoutRatio !== undefined
-              ? `Payout Ratio ${stock.hasLivePayout ? "(Live)" : isLiveValuation ? "(Acuan)" : ""}`
-              : "Market Cap"}
+
+        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736] space-y-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-slate-400 text-[11px]">Div. Yield</span>
+            <EpistemicBadge meta={epistemicMap.dividendYield} compact />
+          </div>
+          <span className="font-mono tnum text-slate-100 font-semibold block">
+            {activeDivYield > 0 ? formatPersen(activeDivYield, 1) : "—"}
           </span>
-          <span className="font-mono tnum text-slate-100 font-semibold">
+        </div>
+
+        <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736] space-y-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-slate-400 text-[11px]">
+              {hasCuratedBands || stock.payoutRatio !== undefined
+                ? "Payout Ratio"
+                : "Market Cap"}
+            </span>
+            <EpistemicBadge
+              meta={
+                hasCuratedBands || stock.payoutRatio !== undefined
+                  ? epistemicMap.payoutRatio
+                  : marketCapEpistemic
+              }
+              compact
+            />
+          </div>
+          <span className="font-mono tnum text-slate-100 font-semibold block">
             {stock.payoutRatio !== undefined
               ? formatPersen(stock.payoutRatio, 1)
-              : stock.marketCapTrillion > 0
-                ? `Rp ${formatDesimal(stock.marketCapTrillion, 1)} T`
-                : "-"}
+              : !hasCuratedBands && stock.marketCapTrillion > 0
+              ? `Rp ${formatDesimal(stock.marketCapTrillion, 1)} T`
+              : "—"}
           </span>
         </div>
       </div>
@@ -277,6 +377,7 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
                   <h4 className="text-xs font-semibold text-slate-100">
                     Pendapatan &amp; Laba Bersih ({currency})
                   </h4>
+                  <EpistemicBadge meta={epistemicMap.financialHistory} compact />
                 </div>
                 {hasAnnual && hasQuarterly && (
                   <div className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]">
@@ -422,6 +523,7 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
                       <h4 className="text-xs font-semibold text-slate-100">
                         Konsensus Analis
                       </h4>
+                      <EpistemicBadge meta={epistemicMap.analystConsensus} compact />
                     </div>
                     {consensus.recommendationKey && (
                       <span
@@ -563,9 +665,12 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
                   aria-label="Jadwal korporasi dan dividen"
                   className="rounded-xl bg-[#0B0E15] border border-[#1E2736] p-3 space-y-2"
                 >
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
-                    <Calendar className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
-                    <span>Agenda Korporasi (Yahoo)</span>
+                  <div className="flex items-center justify-between gap-1.5 text-xs font-semibold text-slate-100">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
+                      <span>Agenda Korporasi (Yahoo)</span>
+                    </span>
+                    <EpistemicBadge meta={epistemicMap.calendarEvents} compact />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
                     {calendar.nextEarningsDate && (
@@ -598,6 +703,42 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* Ringkasan Transparan Cakupan Data Fundamental Tidak Terobservasi */}
+      {unobservableSections.length > 0 && (
+        <section
+          aria-label="Cakupan data fundamental tidak terobservasi"
+          className="rounded-xl bg-[#0B0E15] border border-dashed border-[#253145] p-3 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+              <AlertCircle className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <span>Cakupan Data Fundamental Tidak Terobservasi</span>
+            </div>
+            <span className="px-1.5 py-0.5 rounded border border-dashed border-white/[0.15] font-mono text-[9.5px] text-slate-400">
+              {unobservableSections.length} bagian tidak tersedia
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {unobservableSections.map((item) => (
+              <div
+                key={item.label}
+                className="px-2.5 py-1.5 rounded-lg bg-[#080A0F] border border-white/[0.05] text-[11px] flex items-start justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <span className="font-medium text-slate-300 block">{item.label}</span>
+                  <span className="text-[10px] text-slate-500 leading-snug block">
+                    {item.reason}
+                  </span>
+                </div>
+                <span className="px-1 py-0 rounded border border-dashed border-white/[0.14] font-mono text-[9px] text-slate-400 shrink-0 mt-0.5">
+                  Tidak Terobservasi
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Strengths & Risks (khusus emiten kurasi) */}

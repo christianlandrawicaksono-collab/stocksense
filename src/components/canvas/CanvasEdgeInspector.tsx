@@ -2,14 +2,22 @@
 
 import React from "react";
 import { ArrowLeftRight, ArrowRight, Trash2, X } from "lucide-react";
-import type { CanvasEdge, CanvasEdgeStyle, CanvasEdgeTone } from "@/lib/research-canvas";
-import { EDGE_TONE_META } from "./canvasConstants";
+import { CANVAS_EVIDENCE_STATUSES } from "@/lib/epistemic";
+import {
+  inferEdgeEvidenceStatus,
+  type CanvasEdge,
+  type CanvasEdgeStyle,
+  type CanvasEdgeTone,
+  type CanvasEvidenceStatus,
+} from "@/lib/research-canvas";
+import { EDGE_TONE_META, EVIDENCE_UI_META } from "./canvasConstants";
 
 interface CanvasEdgeInspectorProps {
   isWarm: boolean;
   edge: CanvasEdge;
   onChangeLabel: (label: string) => void;
   onChangeTone: (tone: CanvasEdgeTone) => void;
+  onChangeEvidenceStatus: (status: CanvasEvidenceStatus) => void;
   onToggleDirected: () => void;
   onFlipDirection: () => void;
   onToggleStyle: (nextStyle: CanvasEdgeStyle) => void;
@@ -22,6 +30,7 @@ export const CanvasEdgeInspector: React.FC<CanvasEdgeInspectorProps> = ({
   edge,
   onChangeLabel,
   onChangeTone,
+  onChangeEvidenceStatus,
   onToggleDirected,
   onFlipDirection,
   onToggleStyle,
@@ -30,6 +39,7 @@ export const CanvasEdgeInspector: React.FC<CanvasEdgeInspectorProps> = ({
 }) => {
   const isDirected = edge.directed !== false;
   const isDashed = edge.style === "dashed";
+  const evidenceStatus = inferEdgeEvidenceStatus(edge);
 
   return (
     <div
@@ -140,6 +150,37 @@ export const CanvasEdgeInspector: React.FC<CanvasEdgeInspectorProps> = ({
           <span className="font-mono text-[10px]">{isDashed ? "- - -" : "───"}</span>
           <span className="hidden md:inline">{isDashed ? "Putus" : "Solid"}</span>
         </button>
+      </div>
+
+      {/* Evidence Status Selector */}
+      <div
+        className={`flex items-center gap-1 pl-1 border-l ${
+          isWarm ? "border-[#E4DEC9]" : "border-[#223045]"
+        }`}
+      >
+        {CANVAS_EVIDENCE_STATUSES.map((status) => {
+          const ui = EVIDENCE_UI_META[status];
+          const active = evidenceStatus === status;
+          return (
+            <button
+              key={status}
+              type="button"
+              onClick={() => onChangeEvidenceStatus(status)}
+              title={ui.hint}
+              aria-pressed={active}
+              className={`h-8 px-2 rounded-[3px] border text-[10.5px] font-mono font-semibold flex items-center gap-1 transition ${
+                active
+                  ? isWarm
+                    ? ui.pillWarm
+                    : ui.pillDark
+                  : "border-transparent opacity-65 hover:opacity-100"
+              }`}
+            >
+              <span aria-hidden="true">{ui.symbol}</span>
+              <span className="hidden xl:inline">{ui.shortLabel}</span>
+            </button>
+          );
+        })}
       </div>
 
       <button

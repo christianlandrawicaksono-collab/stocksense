@@ -1,4 +1,57 @@
-import type { CanvasEdgeTone } from "@/lib/research-canvas";
+import type { CanvasEdgeTone, CanvasEvidenceStatus } from "@/lib/research-canvas";
+
+export const EVIDENCE_UI_META: Record<
+  CanvasEvidenceStatus,
+  {
+    symbol: string;
+    label: string;
+    shortLabel: string;
+    hint: string;
+    pillWarm: string;
+    pillDark: string;
+    filterActiveWarm: string;
+    filterActiveDark: string;
+    accentColorWarm: string;
+    accentColorDark: string;
+  }
+> = {
+  verified: {
+    symbol: "●",
+    label: "Terverifikasi",
+    shortLabel: "Terverifikasi",
+    hint: "Data langsung / bukti terkonfirmasi (garis solid)",
+    pillWarm: "bg-[#ECFDF5] border-[#0D6343]/35 text-[#0D6343]",
+    pillDark: "bg-[#0B241E] border-[#22C55E]/40 text-[#4ADE80]",
+    filterActiveWarm: "bg-[#0D6343] border-[#0D6343] text-white",
+    filterActiveDark: "bg-[#22C55E]/20 border-[#22C55E]/60 text-[#4ADE80]",
+    accentColorWarm: "#0D6343",
+    accentColorDark: "#22C55E",
+  },
+  claim: {
+    symbol: "○",
+    label: "Klaim/Rumor",
+    shortLabel: "Klaim",
+    hint: "Liputan media, klaim, atau rumor pasar (pola arsir ////)",
+    pillWarm: "bg-[#FFFBEB] border-[#D97706]/45 text-[#92400E]",
+    pillDark: "bg-[#261B0A] border-[#F59E0B]/45 text-[#FCD34D]",
+    filterActiveWarm: "bg-[#B45309] border-[#B45309] text-white",
+    filterActiveDark: "bg-[#F59E0B]/20 border-[#F59E0B]/60 text-[#FCD34D]",
+    accentColorWarm: "#D97706",
+    accentColorDark: "#F59E0B",
+  },
+  target: {
+    symbol: "◌",
+    label: "Target/Jadwal",
+    shortLabel: "Target",
+    hint: "Target tesis, skenario, atau katalis terjadwal (garis putus-putus)",
+    pillWarm: "bg-[#F0FDFA] border-[#1E7B85]/45 border-dashed text-[#0D7680]",
+    pillDark: "bg-[#0B2126] border-[#2DD4BF]/45 border-dashed text-[#5EEAD4]",
+    filterActiveWarm: "bg-[#1E7B85] border-[#1E7B85] text-white",
+    filterActiveDark: "bg-[#1E7B85]/35 border-[#2DD4BF]/70 text-[#5EEAD4]",
+    accentColorWarm: "#1E7B85",
+    accentColorDark: "#2DD4BF",
+  },
+};
 
 export const EDGE_TONE_META: Record<
   CanvasEdgeTone,

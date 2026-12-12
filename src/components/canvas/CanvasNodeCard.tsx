@@ -17,6 +17,11 @@ import {
   X,
 } from "lucide-react";
 import { STOCKS_DATA } from "@/data/stocksData";
+import {
+  createEpistemicMeta,
+  nextCanvasEvidenceStatus,
+  toDefaultEvidenceTier,
+} from "@/lib/epistemic";
 import { formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
 import {
   getHistory,
@@ -26,14 +31,17 @@ import {
   type MarketQuote,
 } from "@/lib/market-data";
 import type { MarketTickerItem } from "@/types/market";
-import type {
-  CanvasNewsNode,
-  CanvasNode,
-  CanvasNoteTone,
-  CanvasStockRange,
-  CanvasTheme,
-  CanvasZoneTone,
+import {
+  inferNodeEvidenceStatus,
+  resolveNodeEpistemic,
+  type CanvasNewsNode,
+  type CanvasNode,
+  type CanvasNoteTone,
+  type CanvasStockRange,
+  type CanvasTheme,
+  type CanvasZoneTone,
 } from "@/lib/research-canvas";
+import { EVIDENCE_UI_META } from "./canvasConstants";
 
 interface CanvasNodeCardProps {
   node: CanvasNode;
@@ -45,6 +53,7 @@ interface CanvasNodeCardProps {
   isDragging: boolean;
   isConnectSource: boolean;
   isConnectMode: boolean;
+  isDimmed?: boolean;
   readOnly?: boolean;
   dragTilt?: { rx: number; ry: number };
   onSelect: (nodeId: string) => void;
@@ -341,6 +350,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
   isDragging,
   isConnectSource,
   isConnectMode,
+  isDimmed = false,
   readOnly = false,
   dragTilt,
   onSelect,
@@ -469,6 +479,34 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
       : "ring-1 ring-[#2DD4BF]"
     : "";
 
+  const evidenceStatus = inferNodeEvidenceStatus(node);
+  const evidenceUi = EVIDENCE_UI_META[evidenceStatus];
+  const nodeEpistemic = resolveNodeEpistemic(node);
+
+  const handleCycleEvidenceStatus = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (readOnly) return;
+    const nextStatus = nextCanvasEvidenceStatus(evidenceStatus);
+    onUpdateNode(node.id, {
+      evidenceStatus: nextStatus,
+      epistemic: createEpistemicMeta({
+        tier: toDefaultEvidenceTier(nextStatus),
+        asOf: new Date().toISOString(),
+        sourceLabel: nodeEpistemic.sourceLabel,
+        methodNote: `Status bukti diatur manual ke ${EVIDENCE_UI_META[nextStatus].label}`,
+      }),
+    });
+  };
+
+  const evidenceBorderStyle =
+    evidenceStatus === "target"
+      ? "border-dashed border-[1.5px]"
+      : "border-solid";
+
+  const claimHatchGradient = isWarm
+    ? "repeating-linear-gradient(-45deg, rgba(217,119,6,0.22), rgba(217,119,6,0.22) 4px, transparent 4px, transparent 8px)"
+    : "repeating-linear-gradient(-45deg, rgba(245,158,11,0.26), rgba(245,158,11,0.26) 4px, transparent 4px, transparent 8px)";
+
   const pinColorStyle =
     isConnectSource || isConnectMode
       ? "bg-[radial-gradient(circle_at_30%_30%,#FF6B6B,#990F3D)] ring-2 ring-[#EF4444]/40 scale-110"
@@ -479,6 +517,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
   return (
     <div
       data-node-id={node.id}
+      data-evidence-status={evidenceStatus}
       onPointerDown={readOnly ? undefined : (e) => onCardPointerDown(node.id, e)}
       onClick={
         readOnly
@@ -495,10 +534,12 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
         zIndex: isDragging ? 450 : node.zIndex,
         transform: cardTransform,
         transition: isDragging
-          ? "box-shadow 160ms ease"
-          : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease",
+          ? "box-shadow 160ms ease, opacity 180ms ease"
+          : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, opacity 180ms ease",
       }}
-      className={`group/card absolute touch-none select-none rounded-[4px] border ${
+      className={`group/card absolute touch-none select-none rounded-[4px] border ${evidenceBorderStyle} ${
+        isDimmed ? "opacity-25 saturate-50" : "opacity-100"
+      } ${
         readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing"
       } ${elevationClass} ${selectionRing} ${
         node.type === "note"
@@ -508,6 +549,57 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
           : "bg-[#0D1118] border-[#1F293B] text-slate-100"
       }`}
     >
+      {/* Evidence Encoding Top Strip (Solid = Terverifikasi, Hatch //// = Klaim, Dashed = Target) */}
+      {evidenceStatus === "claim" && (
+        <div
+          aria-hidden="true"
+          className="h-[6px] w-full rounded-t-[3px] pointer-events-none"
+          style={{ backgroundImage: claimHatchGradient }}
+        />
+      )}
+      {evidenceStatus === "verified" && (
+        <div
+          aria-hidden="true"
+          className="h-[2px] w-full rounded-t-[3px] pointer-events-none"
+          style={{
+            backgroundColor: isWarm
+              ? evidenceUi.accentColorWarm
+              : evidenceUi.accentColorDark,
+            opacity: 0.72,
+          }}
+        />
+      )}
+
+      {/* Compact Evidence Status Pill (Top-Left, non-blocking for push-pin & top-right actions) */}
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        className="px-3 pt-2 pb-0 pr-12 flex items-center justify-between gap-1.5"
+      >
+        {readOnly ? (
+          <span
+            title={`${evidenceUi.label} — ${nodeEpistemic.sourceLabel}`}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[9.5px] font-mono font-semibold ${
+              isWarm ? evidenceUi.pillWarm : evidenceUi.pillDark
+            }`}
+          >
+            <span aria-hidden="true">{evidenceUi.symbol}</span>
+            <span>{evidenceUi.label}</span>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={handleCycleEvidenceStatus}
+            title={`Status bukti: ${evidenceUi.label} (${evidenceUi.hint}). Klik untuk ubah status.`}
+            aria-label={`Status bukti ${evidenceUi.label}, klik untuk ganti`}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[9.5px] font-mono font-semibold transition hover:brightness-110 ${
+              isWarm ? evidenceUi.pillWarm : evidenceUi.pillDark
+            }`}
+          >
+            <span aria-hidden="true">{evidenceUi.symbol}</span>
+            <span>{evidenceUi.label}</span>
+          </button>
+        )}
+      </div>
       {/* Push-Pin 3D Top-Center — area sentuh 36x36px dengan pin visual 20x20px */}
       {readOnly ? (
         <div
@@ -591,7 +683,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
 
       {/* KONTEN 1: KARTU KLIPING BERITA */}
       {node.type === "news" && (
-        <div className="p-3 pt-4 space-y-2">
+        <div className="p-3 pt-2 space-y-2">
           <div className="flex items-center justify-between gap-2 pr-10 text-[10px] font-mono">
             <span className="inline-flex items-center gap-1 font-semibold text-[#990F3D] dark:text-[#F87171] truncate">
               <Newspaper
@@ -735,7 +827,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
         const isUp = changePct >= 0;
 
         return (
-          <div className="p-3 pt-4 space-y-2.5">
+          <div className="p-3 pt-2 space-y-2.5">
             <div className="flex items-start justify-between gap-2 pr-10">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -858,7 +950,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
 
       {/* KONTEN 3: KARTU CATATAN TESIS */}
       {node.type === "note" && (
-        <div className="p-3 pt-4 space-y-2">
+        <div className="p-3 pt-2 space-y-2">
           <div
             className={`flex items-center justify-between gap-2 pb-1.5 border-b pr-10 ${
               NOTE_TONE_STYLES[boardTheme][node.tone].header
@@ -893,7 +985,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
               id={`note-body-${node.id}`}
               name={`note-body-${node.id}`}
               aria-label="Isi catatan tesis"
-              rows={5}
+              rows={6}
               value={node.body}
               onPointerDown={(e) => e.stopPropagation()}
               onChange={(e) => onUpdateNode(node.id, { body: e.target.value })}
@@ -936,7 +1028,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
         const isUp = changePct >= 0;
 
         return (
-          <div className="p-3 pt-4 space-y-2">
+          <div className="p-3 pt-2 space-y-2">
             <div className="flex items-start justify-between gap-2 pr-10">
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1 text-[9.5px] font-mono font-bold uppercase tracking-wider text-[#1E7B85] dark:text-[#2DD4BF]">
@@ -1021,7 +1113,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
 
       {/* KONTEN 5: KARTU VIDEO KLIPING (FT VIDEO DESK) */}
       {node.type === "video" && (
-        <div className="p-3 pt-4 space-y-2">
+        <div className="p-3 pt-2 space-y-2">
           <div className="flex items-center justify-between gap-2 pr-10 text-[10px] font-mono">
             <span
               className={`inline-flex items-center gap-1 font-semibold truncate ${

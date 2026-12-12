@@ -6,23 +6,10 @@
 
 import { IDX_UNIVERSE_BY_TICKER } from "@/lib/idx-universe";
 import { getJakartaDateKey } from "@/lib/format";
+import type { EpistemicMeta, EvidenceTier } from "@/lib/epistemic";
 import type { LiveMarketNewsItem } from "@/types/market";
 
-export type EvidenceTier =
-  | "verified_live"
-  | "open_feed_event"
-  | "media_claim"
-  | "scheduled_catalyst"
-  | "model_estimate"
-  | "not_observable";
-
-export interface EpistemicMeta {
-  tier: EvidenceTier;
-  asOf: string;
-  sourceLabel: string;
-  methodNote?: string;
-  unobservableReason?: string;
-}
+export type { EpistemicMeta, EvidenceTier };
 
 export type IdxCatalystKind =
   | "DIVIDEND"

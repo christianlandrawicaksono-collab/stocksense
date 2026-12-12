@@ -5,12 +5,14 @@ import {
   addStockNodeToBoard,
   addVideoNodeToBoard,
   bringNodeToFrontNormalized,
+  buildCanvasLedger,
   CANVAS_BOARD_TEMPLATES,
   clampCanvasZoom,
   computeAlignmentSnap,
   computeCatenaryPath,
   computeFitViewport,
   computeFocusNodeViewport,
+  computeOffScreenDirectionalClusters,
   createBoardFromTemplate,
   createEmptyBoard,
   createStarterInvestigationBoard,
@@ -20,6 +22,8 @@ import {
   getCanvasThemeServerSnapshot,
   getNodePinAnchor,
   getNodesInsideZone,
+  inferEdgeEvidenceStatus,
+  inferNodeEvidenceStatus,
   MAX_CANVAS_BOARDS,
   parseCanvasWorkspaceJson,
   screenToCanvas,
@@ -404,5 +408,99 @@ describe("research-canvas board mutations & untrusted JSON sanitization", () => 
       );
       expect(parsed?.boards).toHaveLength(1);
     }
+  });
+
+  it("computes off-screen directional clusters, infers/sanitizes evidence status, and builds The Ledger", () => {
+    let board = createStarterInvestigationBoard([SAMPLE_NEWS]);
+    // Put a stock node far off top-left and a note node far off bottom-right
+    board = {
+      ...board,
+      nodes: [
+        ...board.nodes,
+        {
+          id: "off_nw_stock",
+          type: "stock",
+          x: -900,
+          y: -600,
+          width: 272,
+          zIndex: 10,
+          ticker: "TLKM",
+          name: "Telkom Indonesia Tbk",
+          sector: "Telekomunikasi",
+          range: "3Bl",
+          evidenceStatus: "claim",
+        },
+        {
+          id: "off_se_note",
+          type: "note",
+          x: 2400,
+          y: 1600,
+          width: 280,
+          zIndex: 11,
+          title: "Target Dividen ASII",
+          body: "Pantau RUPS ASII kuartal mendatang.",
+          tone: "ivory",
+          evidenceStatus: "target",
+        },
+      ],
+    };
+
+    const clustersAll = computeOffScreenDirectionalClusters(
+      board.nodes,
+      { x: 0, y: 0, zoom: 1 },
+      1280,
+      720,
+      "all"
+    );
+    const nw = clustersAll.find((c) => c.direction === "nw");
+    const se = clustersAll.find((c) => c.direction === "se");
+    expect(nw?.count).toBe(1);
+    expect(nw?.arrow).toBe("↖");
+    expect(nw?.nearestNodeId).toBe("off_nw_stock");
+    expect(se?.count).toBe(1);
+    expect(se?.arrow).toBe("↘");
+
+    // Filter to target only -> nw claim node should be excluded from off-screen count
+    const clustersTarget = computeOffScreenDirectionalClusters(
+      board.nodes,
+      { x: 0, y: 0, zoom: 1 },
+      1280,
+      720,
+      "target"
+    );
+    expect(clustersTarget.some((c) => c.direction === "nw")).toBe(false);
+    expect(clustersTarget.find((c) => c.direction === "se")?.count).toBe(1);
+
+    // Check Ledger cross-ticker extraction & evidence counts
+    const ledger = buildCanvasLedger(board);
+    expect(ledger.tickers).toContain("BBCA");
+    expect(ledger.tickers).toContain("TLKM");
+    expect(ledger.tickers).toContain("ASII");
+    expect(ledger.countsByStatus.verified + ledger.countsByStatus.claim + ledger.countsByStatus.target).toBe(
+      ledger.entries.length
+    );
+
+    // Verify sanitization preserves evidenceStatus & epistemic on nodes and edges
+    const edgeTarget = {
+      ...board.edges[0],
+      evidenceStatus: "claim" as const,
+      epistemic: {
+        tier: "media_claim" as const,
+        asOf: "2026-12-12T08:00:00.000Z",
+        sourceLabel: "Kontan",
+      },
+    };
+    const roundtrip = parseCanvasWorkspaceJson(
+      JSON.stringify({
+        version: 1,
+        activeBoardId: board.id,
+        boards: [{ ...board, edges: [edgeTarget, ...board.edges.slice(1)] }],
+      })
+    );
+    expect(roundtrip).not.toBeNull();
+    const rtBoard = roundtrip!.boards[0];
+    expect(inferNodeEvidenceStatus(rtBoard.nodes.find((n) => n.id === "off_nw_stock")!)).toBe("claim");
+    expect(inferEdgeEvidenceStatus(rtBoard.edges[0])).toBe("claim");
+    expect(rtBoard.edges[0].epistemic?.sourceLabel).toBe("Kontan");
   });
 });

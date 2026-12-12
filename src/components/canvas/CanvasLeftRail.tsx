@@ -25,6 +25,7 @@ import {
   PanelLeftOpen,
   Redo2,
   RotateCcw,
+  ScrollText,
   Search,
   Share2,
   SquareDashed,
@@ -38,15 +39,22 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import type { CloudSyncStatus } from "@/components/auth/UserDataProvider";
+import { CANVAS_EVIDENCE_STATUSES } from "@/lib/epistemic";
 import type { CanvasSharedSnapshotSummary } from "@/lib/user-data-server";
 import {
   CANVAS_BOARD_TEMPLATES,
   MAX_CANVAS_BOARDS,
   type CanvasBoard,
   type CanvasBoardTemplateId,
+  type CanvasEvidenceStatus,
 } from "@/lib/research-canvas";
 import type { CanvasInsertTab } from "./CanvasInsertDrawer";
-import { FLYOUT_VARIANTS, LABEL_VARIANTS, RAIL_FOCUS_RING } from "./canvasConstants";
+import {
+  EVIDENCE_UI_META,
+  FLYOUT_VARIANTS,
+  LABEL_VARIANTS,
+  RAIL_FOCUS_RING,
+} from "./canvasConstants";
 
 interface CanvasLeftRailProps {
   isWarm: boolean;
@@ -65,6 +73,9 @@ interface CanvasLeftRailProps {
   toolMode: "select" | "connect";
   insertDrawer: { open: boolean; tab: CanvasInsertTab };
   isSearchOpen: boolean;
+  isLedgerOpen: boolean;
+  evidenceFilter: CanvasEvidenceStatus | "all";
+  evidenceCounts: Record<CanvasEvidenceStatus, number>;
   canUndo: boolean;
   canRedo: boolean;
   sharedSnapshots: CanvasSharedSnapshotSummary[];
@@ -89,6 +100,8 @@ interface CanvasLeftRailProps {
   onSelectTool: (mode: "select" | "connect") => void;
   onToggleInsertDrawer: (tab: CanvasInsertTab) => void;
   onToggleSearch: () => void;
+  onToggleLedger: () => void;
+  onChangeEvidenceFilter: (filter: CanvasEvidenceStatus | "all") => void;
   onAddNoteNode: () => void;
   onAddZoneNode: () => void;
   onUndo: () => void;
@@ -122,6 +135,9 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
   toolMode,
   insertDrawer,
   isSearchOpen,
+  isLedgerOpen,
+  evidenceFilter,
+  evidenceCounts,
   canUndo,
   canRedo,
   sharedSnapshots,
@@ -146,6 +162,8 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
   onSelectTool,
   onToggleInsertDrawer,
   onToggleSearch,
+  onToggleLedger,
+  onChangeEvidenceFilter,
   onAddNoteNode,
   onAddZoneNode,
   onUndo,
@@ -505,8 +523,82 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
 
         <div className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`} />
 
-        {/* 4. Utilitas Meja: Cari Kartu, Undo, Redo, Tema, Ekspor PNG/SVG/JSON */}
+        {/* 3B. Filter Bukti 1-Klik (tinggi header tetap konsisten agar tombol di bawah tidak bergeser saat rail melebar) */}
+        <div className="flex flex-col gap-1" role="group" aria-label="Filter status bukti">
+          <div className="h-4 px-2 flex items-center justify-between text-[9.5px] font-mono uppercase tracking-wider opacity-70">
+            <span>{isRailExpanded ? "Filter Bukti" : "Bukti"}</span>
+            {isRailExpanded && evidenceFilter !== "all" && (
+              <button
+                type="button"
+                onClick={() => onChangeEvidenceFilter("all")}
+                className="text-[#1E7B85] hover:underline normal-case font-sans font-semibold"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
+          {CANVAS_EVIDENCE_STATUSES.map((status) => {
+            const ui = EVIDENCE_UI_META[status];
+            const active = evidenceFilter === status;
+            const count = evidenceCounts[status] ?? 0;
+
+            return (
+              <button
+                key={status}
+                type="button"
+                onClick={() => onChangeEvidenceFilter(active ? "all" : status)}
+                aria-pressed={active}
+                title={`Filter ${ui.label} (${count}) — klik lagi untuk tampilkan semua`}
+                aria-label={`Filter ${ui.label} (${count})`}
+                className={`h-8 px-2 rounded-[7px] border flex items-center gap-2 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+                  active
+                    ? isWarm
+                      ? ui.filterActiveWarm
+                      : ui.filterActiveDark
+                    : isWarm
+                    ? "border-transparent text-[#4D473E] hover:bg-[#EFECE3]"
+                    : "border-transparent text-slate-300 hover:bg-[#161F2E]"
+                }`}
+              >
+                <span className="w-5 h-5 shrink-0 flex items-center justify-center font-mono text-xs font-bold">
+                  {ui.symbol}
+                </span>
+                {isRailExpanded && (
+                  <span className="flex-1 min-w-0 flex items-center justify-between gap-1">
+                    <span className="truncate">{ui.shortLabel}</span>
+                    <span className="font-mono text-[10px] opacity-75 tnum">{count}</span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`} />
+
+        {/* 4. Utilitas Meja: Ledger, Cari Kartu, Undo, Redo, Tema, Ekspor PNG/SVG/JSON */}
         <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={onToggleLedger}
+            aria-pressed={isLedgerOpen}
+            className={`h-8 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              isLedgerOpen
+                ? "bg-[#1E7B85] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#4D473E] hover:bg-[#EFECE3]"
+                  : "text-slate-300 hover:bg-[#161F2E]"
+            }`}
+            title="Buka The Ledger — Kronologi & Lintas-Ticker (L)"
+            aria-label="The Ledger"
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <ScrollText className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">The Ledger</span>}
+          </button>
+
           <button
             type="button"
             onClick={onToggleSearch}

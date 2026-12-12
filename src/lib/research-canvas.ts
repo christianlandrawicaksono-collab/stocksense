@@ -7,6 +7,18 @@
 import type { LiveMarketNewsItem, MarketTickerItem, SentimentType } from "@/types/market";
 import type { MarketQuote } from "@/lib/market-data";
 import { IDX_UNIVERSE_BY_TICKER } from "@/lib/idx-universe";
+import {
+  createEpistemicMeta,
+  isCanvasEvidenceStatus,
+  sanitizeEpistemicMeta,
+  toCanvasEvidenceStatus,
+  toDefaultEvidenceTier,
+  type CanvasEvidenceStatus,
+  type EpistemicMeta,
+  type EvidenceTier,
+} from "@/lib/epistemic";
+
+export type { CanvasEvidenceStatus, EpistemicMeta, EvidenceTier };
 
 export type CanvasTheme = "obsidian" | "warm";
 export type CanvasNodeType = "news" | "stock" | "note" | "zone" | "macro" | "video";
@@ -35,6 +47,9 @@ export interface CanvasBaseNode {
   width: number;
   height?: number;
   zIndex: number;
+  evidenceStatus?: CanvasEvidenceStatus;
+  epistemic?: EpistemicMeta;
+  createdAt?: string;
 }
 
 export interface CanvasNewsNode extends CanvasBaseNode {
@@ -115,6 +130,8 @@ export interface CanvasEdge {
   label: string;
   directed?: boolean;
   style?: CanvasEdgeStyle;
+  evidenceStatus?: CanvasEvidenceStatus;
+  epistemic?: EpistemicMeta;
 }
 
 export interface CanvasBoard {
@@ -525,8 +542,8 @@ export function createStarterInvestigationBoard(
       tone: "teal",
       x: 40,
       y: 36,
-      width: 1020,
-      height: 550,
+      width: 1030,
+      height: 590,
       zIndex: 0,
     },
     {
@@ -545,8 +562,8 @@ export function createStarterInvestigationBoard(
       sentiment: sampleNews?.sentiment ?? "NEUTRAL",
       tickers: sampleNews?.tickers?.length ? [...sampleNews.tickers].slice(0, 4) : ["BBCA", "BMRI"],
       imageUrl: sampleNews?.imageUrl,
-      x: 84,
-      y: 104,
+      x: 72,
+      y: 96,
       width: 288,
       zIndex: 2,
     },
@@ -557,8 +574,8 @@ export function createStarterInvestigationBoard(
       name: bbcaQuote?.name ?? "Bank Central Asia Tbk",
       sector: bbcaQuote?.sector ?? "Keuangan",
       range: "3Bl",
-      x: 448,
-      y: 88,
+      x: 432,
+      y: 82,
       width: 272,
       zIndex: 3,
     },
@@ -569,8 +586,8 @@ export function createStarterInvestigationBoard(
       name: bmriQuote?.name ?? "Bank Mandiri (Persero) Tbk",
       sector: bmriQuote?.sector ?? "Keuangan",
       range: "3Bl",
-      x: 758,
-      y: 148,
+      x: 766,
+      y: 128,
       width: 272,
       zIndex: 4,
     },
@@ -578,11 +595,11 @@ export function createStarterInvestigationBoard(
       id: noteId,
       type: "note",
       title: "Tesis & Checklist Pantauan",
-      body: "• Pantau reaksi harga BBCA & BMRI terhadap sentimen makro & aliran dana asing.\n• Catat area akumulasi bertahap saat valuasi P/E mendekati -1 SD.\n• Tarik dari pin merah di atas kartu mana saja untuk menghubungkan bukti baru.",
+      body: "• Pantau reaksi harga BBCA & BMRI terhadap sentimen makro & aliran dana asing.\n• Catat area akumulasi bertahap saat valuasi P/E mendekati -1 SD.\n• Tarik dari pin di atas kartu mana saja untuk menghubungkan bukti baru.",
       tone: "ivory",
-      x: 416,
-      y: 358,
-      width: 310,
+      x: 420,
+      y: 410,
+      width: 320,
       zIndex: 5,
     },
   ];
@@ -656,6 +673,17 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
   const y = Math.max(-6000, Math.min(6000, readFinite(r.y, 100 + idx * 30)));
   const zIndex = Math.max(0, Math.min(500, Math.floor(readFinite(r.zIndex, idx + 1))));
 
+  const evidenceStatus = isCanvasEvidenceStatus(r.evidenceStatus)
+    ? r.evidenceStatus
+    : undefined;
+  const epistemic = sanitizeEpistemicMeta(r.epistemic);
+  const createdAt = readCleanStr(r.createdAt, 48) || undefined;
+  const baseMeta = {
+    ...(evidenceStatus ? { evidenceStatus } : {}),
+    ...(epistemic ? { epistemic } : {}),
+    ...(createdAt ? { createdAt } : {}),
+  };
+
   if (type === "news") {
     const sentiment: SentimentType =
       r.sentiment === "BULLISH" || r.sentiment === "BEARISH" ? r.sentiment : "NEUTRAL";
@@ -672,6 +700,7 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
       y,
       width: Math.max(230, Math.min(420, readFinite(r.width, 288))),
       zIndex,
+      ...baseMeta,
       articleId: readCleanStr(r.articleId, 160, id),
       title: readCleanStr(r.title, 240, "Kliping Berita"),
       publisher: readCleanStr(r.publisher, 80, "Berita Pasar"),
@@ -697,6 +726,7 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
       y,
       width: Math.max(240, Math.min(400, readFinite(r.width, 272))),
       zIndex,
+      ...baseMeta,
       ticker,
       name: readCleanStr(r.name, 120, ticker),
       sector: readCleanStr(r.sector, 80, "Saham BEI"),
@@ -714,6 +744,7 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
       y,
       width: Math.max(220, Math.min(440, readFinite(r.width, 290))),
       zIndex,
+      ...baseMeta,
       title: readCleanStr(r.title, 120, "Catatan Tesis"),
       body: readCleanStr(r.body, 1500, ""),
       tone,
@@ -746,6 +777,7 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
       y,
       width: Math.max(220, Math.min(360, readFinite(r.width, 256))),
       zIndex,
+      ...baseMeta,
       symbol,
       name: readCleanStr(r.name, 100, symbol),
       note: readCleanStr(r.note, 280, ""),
@@ -772,6 +804,7 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
       y,
       width: Math.max(260, Math.min(400, readFinite(r.width, 296))),
       zIndex,
+      ...baseMeta,
       videoId,
       title: readCleanStr(r.title, 200, "Kliping Video Pasar"),
       channelName: readCleanStr(r.channelName, 80, "Video Desk"),
@@ -834,6 +867,10 @@ export function sanitizeCanvasBoard(raw: unknown): CanvasBoard | null {
         er.tone === "teal" || er.tone === "amber" ? er.tone : "red";
       const style: CanvasEdgeStyle = er.style === "dashed" ? "dashed" : "solid";
       const directed = typeof er.directed === "boolean" ? er.directed : true;
+      const edgeStatus = isCanvasEvidenceStatus(er.evidenceStatus)
+        ? er.evidenceStatus
+        : undefined;
+      const edgeEpistemic = sanitizeEpistemicMeta(er.epistemic);
       edges.push({
         id: readCleanStr(er.id, 80) || generateCanvasId("edge"),
         fromNodeId,
@@ -842,6 +879,8 @@ export function sanitizeCanvasBoard(raw: unknown): CanvasBoard | null {
         label: readCleanStr(er.label, 80, ""),
         directed,
         style,
+        ...(edgeStatus ? { evidenceStatus: edgeStatus } : {}),
+        ...(edgeEpistemic ? { epistemic: edgeEpistemic } : {}),
       });
     }
   }
@@ -943,6 +982,7 @@ export function addNewsNodeToBoard(board: CanvasBoard, story: LiveMarketNewsItem
 
   const pos = findNextPlacement(board.nodes, 120, 110);
   const maxZ = board.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+  const nowIso = new Date().toISOString();
   const node: CanvasNewsNode = {
     id: generateCanvasId("news"),
     type: "news",
@@ -950,6 +990,14 @@ export function addNewsNodeToBoard(board: CanvasBoard, story: LiveMarketNewsItem
     y: pos.y,
     width: 288,
     zIndex: maxZ + 1,
+    evidenceStatus: "claim",
+    createdAt: story.publishedAt || nowIso,
+    epistemic: createEpistemicMeta({
+      tier: "media_claim",
+      asOf: story.publishedAt || nowIso,
+      sourceLabel: story.publisher || "Feed RSS Berita",
+      methodNote: "Kliping liputan berita pasar modal",
+    }),
     articleId: story.id,
     title: story.title,
     publisher: story.publisher,
@@ -984,6 +1032,7 @@ export function addStockNodeToBoard(
 
   const pos = findNextPlacement(board.nodes, 420, 110, 272, 244);
   const maxZ = board.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+  const nowIso = new Date().toISOString();
   const node: CanvasStockNode = {
     id: generateCanvasId("stock"),
     type: "stock",
@@ -991,6 +1040,14 @@ export function addStockNodeToBoard(
     y: pos.y,
     width: 272,
     zIndex: maxZ + 1,
+    evidenceStatus: "verified",
+    createdAt: nowIso,
+    epistemic: createEpistemicMeta({
+      tier: "verified_live",
+      asOf: nowIso,
+      sourceLabel: "Kutipan Harga BEI",
+      methodNote: "Kartu harga dan rasio emiten BEI",
+    }),
     ticker,
     name: stock.name || ticker,
     sector: stock.sector || "Saham BEI",
@@ -1029,6 +1086,7 @@ export function addMacroNodeToBoard(
 
   const pos = findNextPlacement(board.nodes, 140, 120, 256, 168);
   const maxZ = board.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+  const nowIso = new Date().toISOString();
   const node: CanvasMacroNode = {
     id: generateCanvasId("macro"),
     type: "macro",
@@ -1036,6 +1094,14 @@ export function addMacroNodeToBoard(
     y: pos.y,
     width: 256,
     zIndex: maxZ + 1,
+    evidenceStatus: "verified",
+    createdAt: nowIso,
+    epistemic: createEpistemicMeta({
+      tier: "verified_live",
+      asOf: nowIso,
+      sourceLabel: "Indikator Makro Global",
+      methodNote: "Snapshot makro lintas pasar",
+    }),
     symbol,
     name: macro.name?.trim() || symbol,
     note: macro.note?.trim() || MACRO_TRANSMISSION_HINTS[symbol] || "Indikator makro acuan pasar.",
@@ -1070,6 +1136,7 @@ export function addVideoNodeToBoard(
 
   const pos = findNextPlacement(board.nodes, 140, 120, 296, 276);
   const maxZ = board.nodes.reduce((m, n) => Math.max(m, n.zIndex), 1);
+  const nowIso = new Date().toISOString();
   const node: CanvasVideoNode = {
     id: generateCanvasId("video"),
     type: "video",
@@ -1077,6 +1144,14 @@ export function addVideoNodeToBoard(
     y: pos.y,
     width: 296,
     zIndex: maxZ + 1,
+    evidenceStatus: "claim",
+    createdAt: nowIso,
+    epistemic: createEpistemicMeta({
+      tier: "media_claim",
+      asOf: nowIso,
+      sourceLabel: video.channelName.slice(0, 80) || "FT Video Desk",
+      methodNote: "Kliping liputan video pasar modal",
+    }),
     videoId,
     title: video.title.slice(0, 200),
     channelName: video.channelName.slice(0, 80),
@@ -2165,4 +2240,349 @@ export function pinStockToActiveCanvasBoard(stock: {
   };
   writeCanvasWorkspaceStorage(nextWs);
   return { boardTitle: active.title, alreadyPinned: false };
+}
+
+// --- Epistemic Status, Off-Screen Directional Clusters & Cross-Ticker Ledger ---
+
+export function inferNodeEvidenceStatus(node: CanvasNode): CanvasEvidenceStatus {
+  if (node.evidenceStatus) return node.evidenceStatus;
+  if (node.epistemic) return toCanvasEvidenceStatus(node.epistemic.tier);
+  switch (node.type) {
+    case "stock":
+    case "macro":
+    case "zone":
+      return "verified";
+    case "news":
+    case "video":
+      return "claim";
+    case "note":
+      return "target";
+  }
+}
+
+export function inferEdgeEvidenceStatus(edge: CanvasEdge): CanvasEvidenceStatus {
+  if (edge.evidenceStatus) return edge.evidenceStatus;
+  if (edge.epistemic) return toCanvasEvidenceStatus(edge.epistemic.tier);
+  if (edge.style === "dashed") return "target";
+  if (edge.tone === "amber") return "claim";
+  return "verified";
+}
+
+export function resolveNodeEpistemic(
+  node: CanvasNode,
+  fallbackAsOf?: string
+): EpistemicMeta {
+  const status = inferNodeEvidenceStatus(node);
+  const baseAsOf = node.createdAt || fallbackAsOf || new Date().toISOString();
+  if (node.epistemic) {
+    return node.epistemic;
+  }
+
+  let sourceLabel = "Catatan Analis";
+  if (node.type === "stock") sourceLabel = `BEI (${node.ticker})`;
+  else if (node.type === "macro") sourceLabel = `Makro (${node.symbol})`;
+  else if (node.type === "news") sourceLabel = node.publisher || "Media Pasar";
+  else if (node.type === "video") sourceLabel = node.channelName || "FT Video Desk";
+  else if (node.type === "zone") sourceLabel = "Zona Pengelompokan";
+
+  return createEpistemicMeta({
+    tier: toDefaultEvidenceTier(status),
+    asOf: baseAsOf,
+    sourceLabel,
+  });
+}
+
+export function extractNodeTickers(node: CanvasNode): string[] {
+  if (node.type === "stock") return [node.ticker];
+  if (node.type === "news") {
+    return Array.from(
+      new Set(node.tickers.filter((t) => /^[A-Z]{4}$/.test(t)))
+    );
+  }
+  if (node.type === "video") {
+    return Array.from(
+      new Set(node.matchedTickers.filter((t) => /^[A-Z]{4}$/.test(t)))
+    );
+  }
+  if (node.type === "note" || node.type === "macro") {
+    const text = node.type === "note" ? `${node.title} ${node.body}` : `${node.symbol} ${node.note}`;
+    const matches = text.match(/\b[A-Z]{4}\b/g) ?? [];
+    return Array.from(new Set(matches.filter((tok) => IDX_UNIVERSE_BY_TICKER.has(tok))));
+  }
+  return [];
+}
+
+export type OffScreenDirection = "nw" | "n" | "ne" | "w" | "e" | "sw" | "s" | "se";
+
+export interface OffScreenDirectionalCluster {
+  direction: OffScreenDirection;
+  arrow: string;
+  count: number;
+  nodeIds: string[];
+  nearestNodeId: string;
+}
+
+const DIRECTION_ARROWS: Record<OffScreenDirection, string> = {
+  nw: "↖",
+  n: "↑",
+  ne: "↗",
+  w: "←",
+  e: "→",
+  sw: "↙",
+  s: "↓",
+  se: "↘",
+};
+
+const DIRECTION_ORDER: readonly OffScreenDirection[] = [
+  "nw",
+  "n",
+  "ne",
+  "w",
+  "e",
+  "sw",
+  "s",
+  "se",
+];
+
+/**
+ * Mengelompokkan kartu non-zona yang berada sepenuhnya di luar area pandang layar (viewport)
+ * ke dalam maksimal 8 lencana arah (↖ N node di luar layar) untuk navigasi cepat tanpa tersesat.
+ */
+export function computeOffScreenDirectionalClusters(
+  nodes: readonly CanvasNode[],
+  viewport: CanvasViewport,
+  stageWidth: number,
+  stageHeight: number,
+  evidenceFilter: CanvasEvidenceStatus | "all" = "all"
+): OffScreenDirectionalCluster[] {
+  if (stageWidth <= 0 || stageHeight <= 0) return [];
+  const zoom = clampCanvasZoom(viewport.zoom);
+  const centerX = stageWidth / 2;
+  const centerY = stageHeight / 2;
+
+  const buckets = new Map<
+    OffScreenDirection,
+    { nodeIds: string[]; nearestNodeId: string; nearestDist: number }
+  >();
+
+  for (const node of nodes) {
+    if (node.type === "zone") continue;
+    if (evidenceFilter !== "all" && inferNodeEvidenceStatus(node) !== evidenceFilter) {
+      continue;
+    }
+
+    const h = getEstimatedNodeHeight(node);
+    const left = node.x * zoom + viewport.x;
+    const top = node.y * zoom + viewport.y;
+    const right = (node.x + node.width) * zoom + viewport.x;
+    const bottom = (node.y + h) * zoom + viewport.y;
+
+    const isOffLeft = right < 0;
+    const isOffRight = left > stageWidth;
+    const isOffTop = bottom < 0;
+    const isOffBottom = top > stageHeight;
+
+    if (!isOffLeft && !isOffRight && !isOffTop && !isOffBottom) {
+      continue;
+    }
+
+    const horiz = isOffLeft ? "w" : isOffRight ? "e" : "";
+    const vert = isOffTop ? "n" : isOffBottom ? "s" : "";
+    const direction = `${vert}${horiz}` as OffScreenDirection;
+    if (!DIRECTION_ARROWS[direction]) continue;
+
+    const nodeScreenCenterX = (left + right) / 2;
+    const nodeScreenCenterY = (top + bottom) / 2;
+    const dist = Math.hypot(nodeScreenCenterX - centerX, nodeScreenCenterY - centerY);
+
+    const existing = buckets.get(direction);
+    if (!existing) {
+      buckets.set(direction, {
+        nodeIds: [node.id],
+        nearestNodeId: node.id,
+        nearestDist: dist,
+      });
+    } else {
+      existing.nodeIds.push(node.id);
+      if (dist < existing.nearestDist) {
+        existing.nearestDist = dist;
+        existing.nearestNodeId = node.id;
+      }
+    }
+  }
+
+  return DIRECTION_ORDER.filter((dir) => buckets.has(dir)).map((dir) => {
+    const b = buckets.get(dir)!;
+    return {
+      direction: dir,
+      arrow: DIRECTION_ARROWS[dir],
+      count: b.nodeIds.length,
+      nodeIds: b.nodeIds,
+      nearestNodeId: b.nearestNodeId,
+    };
+  });
+}
+
+export interface CanvasLedgerRelation {
+  edgeId: string;
+  direction: "outgoing" | "incoming";
+  peerNodeId: string;
+  peerTitle: string;
+  label: string;
+  tone: CanvasEdgeTone;
+  evidenceStatus: CanvasEvidenceStatus;
+}
+
+export interface CanvasLedgerEntry {
+  nodeId: string;
+  nodeType: Exclude<CanvasNodeType, "zone">;
+  title: string;
+  subtitle: string;
+  tickers: string[];
+  evidenceStatus: CanvasEvidenceStatus;
+  epistemic: EpistemicMeta;
+  timestampMs: number;
+  timeLabel: string;
+  relations: CanvasLedgerRelation[];
+  node: CanvasNode;
+}
+
+export interface CanvasLedgerSummary {
+  entries: CanvasLedgerEntry[];
+  tickers: string[];
+  countsByStatus: Record<CanvasEvidenceStatus, number>;
+  totalRelations: number;
+}
+
+function getCanvasNodeShortTitle(node: CanvasNode): string {
+  switch (node.type) {
+    case "stock":
+      return `${node.ticker} · ${node.name}`;
+    case "macro":
+      return `${node.symbol} · ${node.name}`;
+    case "news":
+      return node.title;
+    case "video":
+      return node.title;
+    case "note":
+      return node.title || "Catatan Tesis";
+    case "zone":
+      return node.title || "Zona";
+  }
+}
+
+function formatLedgerTimeLabel(iso: string, fallbackWib?: string): { ms: number; label: string } {
+  const parsed = Date.parse(iso);
+  if (Number.isFinite(parsed)) {
+    try {
+      const label = new Intl.DateTimeFormat("id-ID", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Jakarta",
+      }).format(new Date(parsed));
+      return { ms: parsed, label: `${label} WIB` };
+    } catch {
+      return { ms: parsed, label: fallbackWib || iso.slice(0, 16) };
+    }
+  }
+  return { ms: 0, label: fallbackWib || "Terkini" };
+}
+
+/**
+ * Menyusun The Ledger (kronologi bukti & jaringan kausal lintas-ticker di papan aktif).
+ */
+export function buildCanvasLedger(board: CanvasBoard): CanvasLedgerSummary {
+  const nodeMap = new Map<string, CanvasNode>(board.nodes.map((n) => [n.id, n]));
+  const countsByStatus: Record<CanvasEvidenceStatus, number> = {
+    verified: 0,
+    claim: 0,
+    target: 0,
+  };
+  const tickerSet = new Set<string>();
+
+  const relationsByNode = new Map<string, CanvasLedgerRelation[]>();
+  for (const edge of board.edges) {
+    const fromNode = nodeMap.get(edge.fromNodeId);
+    const toNode = nodeMap.get(edge.toNodeId);
+    if (!fromNode || !toNode) continue;
+
+    const edgeStatus = inferEdgeEvidenceStatus(edge);
+    const outArr = relationsByNode.get(edge.fromNodeId) ?? [];
+    outArr.push({
+      edgeId: edge.id,
+      direction: "outgoing",
+      peerNodeId: edge.toNodeId,
+      peerTitle: getCanvasNodeShortTitle(toNode),
+      label: edge.label || "Hubungan",
+      tone: edge.tone,
+      evidenceStatus: edgeStatus,
+    });
+    relationsByNode.set(edge.fromNodeId, outArr);
+
+    const inArr = relationsByNode.get(edge.toNodeId) ?? [];
+    inArr.push({
+      edgeId: edge.id,
+      direction: "incoming",
+      peerNodeId: edge.fromNodeId,
+      peerTitle: getCanvasNodeShortTitle(fromNode),
+      label: edge.label || "Hubungan",
+      tone: edge.tone,
+      evidenceStatus: edgeStatus,
+    });
+    relationsByNode.set(edge.toNodeId, inArr);
+  }
+
+  const entries: CanvasLedgerEntry[] = [];
+
+  for (const node of board.nodes) {
+    if (node.type === "zone") continue;
+    const status = inferNodeEvidenceStatus(node);
+    countsByStatus[status] += 1;
+
+    const epistemic = resolveNodeEpistemic(node, board.updatedAt);
+    const tickers = extractNodeTickers(node);
+    for (const t of tickers) tickerSet.add(t);
+
+    const fallbackWib =
+      node.type === "news" || node.type === "video" ? node.publishedWib : undefined;
+    const { ms, label: timeLabel } = formatLedgerTimeLabel(
+      epistemic.asOf || node.createdAt || board.updatedAt,
+      fallbackWib
+    );
+
+    let subtitle = epistemic.sourceLabel;
+    if (node.type === "stock") subtitle = `${node.sector} · Range ${node.range}`;
+    else if (node.type === "macro") subtitle = node.note || "Makro Pulse";
+    else if (node.type === "news") subtitle = `${node.publisher} · ${node.publishedWib}`;
+    else if (node.type === "video") subtitle = `${node.channelName} · ${node.publishedWib}`;
+    else if (node.type === "note") subtitle = node.body.trim().slice(0, 110) || "Catatan Tesis";
+
+    entries.push({
+      nodeId: node.id,
+      nodeType: node.type,
+      title: getCanvasNodeShortTitle(node),
+      subtitle,
+      tickers,
+      evidenceStatus: status,
+      epistemic,
+      timestampMs: ms,
+      timeLabel,
+      relations: relationsByNode.get(node.id) ?? [],
+      node,
+    });
+  }
+
+  entries.sort((a, b) => {
+    if (b.timestampMs !== a.timestampMs) return b.timestampMs - a.timestampMs;
+    return b.node.zIndex - a.node.zIndex;
+  });
+
+  return {
+    entries,
+    tickers: Array.from(tickerSet).sort(),
+    countsByStatus,
+    totalRelations: board.edges.length,
+  };
 }

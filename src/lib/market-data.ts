@@ -13,9 +13,17 @@ import { LIVE_MARKET_TICKERS } from "@/data/macroData";
 import { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import { getIdxMarketStatus, MarketStatus } from "./market-hours";
 import { MAX_NEWS_WATCHLIST_ENRICHMENT, sanitizeWatchlistTickers } from "./watchlist";
+import {
+  createEpistemicMeta,
+  type EpistemicMeta,
+  type EvidenceTier,
+} from "./epistemic";
 import type { IdxUniverseId } from "./idx-universe";
+import type { LiveMarketBrief } from "./news-brief";
 import type { ScreenerApiResponse } from "./stock-screener";
 import type { IdxCatalystEvent } from "./catalyst-ledger";
+
+export type { EpistemicMeta, EvidenceTier };
 
 export type MarketProvider = "illustrative" | "yahoo";
 export const HISTORY_RANGES = ["15m", "1Bl", "3Bl", "6Bl", "1Th", "3Th", "5Th", "Semua"] as const;
@@ -66,6 +74,7 @@ export interface MarketQuote {
   fiftyTwoWeekLow?: number;
   volume?: number;
   avgVolume3M?: number;
+  epistemic?: EpistemicMeta;
 }
 
 /**
@@ -123,6 +132,7 @@ export interface QuotesResponse {
   marketStatus: MarketStatus;
   quotes: Record<string, MarketQuote>;
   timestamp: string;
+  epistemic?: EpistemicMeta;
 }
 
 export interface MacroResponse {
@@ -131,6 +141,7 @@ export interface MacroResponse {
   isFallback: boolean;
   marketStatus: MarketStatus;
   timestamp: string;
+  epistemic?: EpistemicMeta;
 }
 
 export interface StockSearchItem {
@@ -200,6 +211,7 @@ export interface StockProfileData {
   financialHistoryQuarterly?: StockFinancialPeriodItem[];
   analystConsensus?: StockAnalystConsensus;
   calendarEvents?: StockCalendarEvents;
+  epistemic?: EpistemicMeta;
 }
 
 export interface HistoryResponse {
@@ -210,6 +222,7 @@ export interface HistoryResponse {
   isFallback: boolean;
   marketStatus: MarketStatus;
   timestamp: string;
+  epistemic?: EpistemicMeta;
 }
 
 /**
@@ -258,6 +271,11 @@ export function getIllustrativeQuotesMap(tickers?: string[]): Record<string, Mar
       der: s.der,
       volume: volSnap.volume,
       avgVolume3M: volSnap.avgVolume3M,
+      epistemic: createEpistemicMeta({
+        tier: "model_estimate",
+        sourceLabel: "Data Acuan StocksSense",
+        methodNote: "Data ilustrasi statis (bukan kutipan live bursa)",
+      }),
     };
   }
   return result;
@@ -301,11 +319,18 @@ export async function getQuotes(tickers?: string[]): Promise<QuotesResponse> {
     return data;
   } catch (error) {
     console.warn("[market-data] getQuotes fetch failed, falling back to illustrative:", error);
+    const ts = new Date().toISOString();
     return {
       provider: "illustrative",
       marketStatus: getIdxMarketStatus(),
       quotes: getIllustrativeQuotesMap(tickers),
-      timestamp: new Date().toISOString(),
+      timestamp: ts,
+      epistemic: createEpistemicMeta({
+        tier: "model_estimate",
+        asOf: ts,
+        sourceLabel: "Fallback Acuan StocksSense",
+        methodNote: "Endpoint /api/quotes gagal dihubungi; menampilkan data ilustrasi.",
+      }),
     };
   }
 }
@@ -329,6 +354,7 @@ export async function getMacroTickers(): Promise<MacroResponse> {
   } catch (error) {
     console.warn("[market-data] getMacroTickers fetch failed:", error);
     const isYahooMode = process.env.NEXT_PUBLIC_MARKET_DATA_PROVIDER === "yahoo";
+    const ts = new Date().toISOString();
 
     if (isYahooMode) {
       return {
@@ -336,7 +362,13 @@ export async function getMacroTickers(): Promise<MacroResponse> {
         tickers: [],
         isFallback: true,
         marketStatus: getIdxMarketStatus(),
-        timestamp: new Date().toISOString(),
+        timestamp: ts,
+        epistemic: createEpistemicMeta({
+          tier: "not_observable",
+          asOf: ts,
+          sourceLabel: "Yahoo Finance Macro",
+          unobservableReason: "Gagal memuat indikator makro dari /api/macro.",
+        }),
       };
     }
 
@@ -345,7 +377,13 @@ export async function getMacroTickers(): Promise<MacroResponse> {
       tickers: LIVE_MARKET_TICKERS,
       isFallback: true,
       marketStatus: getIdxMarketStatus(),
-      timestamp: new Date().toISOString(),
+      timestamp: ts,
+      epistemic: createEpistemicMeta({
+        tier: "model_estimate",
+        asOf: ts,
+        sourceLabel: "Data Acuan Makro StocksSense",
+        methodNote: "Mode ilustrasi / fallback statis",
+      }),
     };
   }
 }
@@ -372,6 +410,7 @@ export async function getHistory(
   } catch (error) {
     console.warn(`[market-data] getHistory(${ticker}) failed:`, error);
     const isYahooMode = process.env.NEXT_PUBLIC_MARKET_DATA_PROVIDER === "yahoo";
+    const ts = new Date().toISOString();
 
     if (isYahooMode) {
       return {
@@ -381,7 +420,13 @@ export async function getHistory(
         points: [],
         isFallback: true,
         marketStatus: getIdxMarketStatus(),
-        timestamp: new Date().toISOString(),
+        timestamp: ts,
+        epistemic: createEpistemicMeta({
+          tier: "not_observable",
+          asOf: ts,
+          sourceLabel: "Yahoo Finance History",
+          unobservableReason: `Riwayat harga ${ticker} gagal dimuat dari server.`,
+        }),
       };
     }
 
@@ -392,7 +437,13 @@ export async function getHistory(
       points: getIllustrativeHistoryPoints(ticker, range),
       isFallback: true,
       marketStatus: getIdxMarketStatus(),
-      timestamp: new Date().toISOString(),
+      timestamp: ts,
+      epistemic: createEpistemicMeta({
+        tier: "model_estimate",
+        asOf: ts,
+        sourceLabel: "Histori Acuan StocksSense",
+        methodNote: "Deret historis kuartalan mode ilustrasi",
+      }),
     };
   }
 }
@@ -486,15 +537,7 @@ export async function getLiveMarketNews(
 }
 
 export interface LiveMarketBriefResponse {
-  brief: {
-    headline: string;
-    summary: string;
-    sentimentCounts: { bullish: number; bearish: number; neutral: number };
-    dominantCategory: string;
-    topTickers: string[];
-    source: "deterministic" | "gemini";
-    model?: string | null;
-  } | null;
+  brief: LiveMarketBrief | null;
   warning?: string;
 }
 
@@ -584,4 +627,163 @@ export async function getLiveMarketBriefAi(
     const msg = err instanceof Error ? err.message : String(err);
     return { brief: null, warning: msg };
   }
+}
+
+export interface StockFundamentalEpistemicMap {
+  roe: EpistemicMeta;
+  pbv: EpistemicMeta;
+  der: EpistemicMeta;
+  dividendYield: EpistemicMeta;
+  payoutRatio: EpistemicMeta;
+  peRatio: EpistemicMeta;
+  financialHistory: EpistemicMeta;
+  analystConsensus: EpistemicMeta;
+  calendarEvents: EpistemicMeta;
+}
+
+/**
+ * Menghasilkan peta provenance EpistemicMeta per metrik fundamental emiten agar UI Terminal
+ * dapat menampilkan badge Live, Fallback/Acuan, atau Tidak Terobservasi secara transparan.
+ */
+export function resolveStockFundamentalEpistemic(params: {
+  ticker?: string;
+  isLiveValuation: boolean;
+  hasCuratedBands: boolean;
+  roe?: number;
+  hasLiveRoe?: boolean;
+  pbvRatio?: number;
+  der?: number;
+  hasLiveDer?: boolean;
+  dividendYield?: number;
+  payoutRatio?: number;
+  hasLivePayout?: boolean;
+  peRatio?: number;
+  hasFinancialHistory?: boolean;
+  hasAnalystConsensus?: boolean;
+  hasCalendarEvents?: boolean;
+  asOf?: string;
+}): StockFundamentalEpistemicMap {
+  const asOf = params.asOf || new Date().toISOString();
+  const isYahoo = params.isLiveValuation;
+  const isCurated = params.hasCuratedBands;
+
+  const resolveMetric = (opts: {
+    hasValue: boolean;
+    isLiveField: boolean;
+    curatedFallbackAvailable: boolean;
+    missingReason: string;
+    fallbackNote: string;
+  }): EpistemicMeta => {
+    if (isYahoo && opts.isLiveField && opts.hasValue) {
+      return createEpistemicMeta({
+        tier: "verified_live",
+        asOf,
+        sourceLabel: "Yahoo Finance",
+      });
+    }
+    if (opts.curatedFallbackAvailable && opts.hasValue) {
+      return createEpistemicMeta({
+        tier: "model_estimate",
+        asOf,
+        sourceLabel: "Acuan Riset StocksSense",
+        methodNote: isYahoo ? opts.fallbackNote : "Mode data ilustrasi / acuan contoh riset",
+      });
+    }
+    return createEpistemicMeta({
+      tier: "not_observable",
+      asOf,
+      sourceLabel: isYahoo ? "Yahoo Finance" : "Data Pasar",
+      unobservableReason: opts.missingReason,
+    });
+  };
+
+  return {
+    roe: resolveMetric({
+      hasValue: typeof params.roe === "number" && Number.isFinite(params.roe),
+      isLiveField: Boolean(params.hasLiveRoe || (!isCurated && params.roe !== undefined)),
+      curatedFallbackAvailable: isCurated,
+      missingReason: "Rasio ROE belum dilaporkan oleh feed fundamental Yahoo Finance.",
+      fallbackNote: "Yahoo Finance belum merilis ROE TTM; menggunakan acuan riset kurasi.",
+    }),
+    pbv: resolveMetric({
+      hasValue: typeof params.pbvRatio === "number" && Number.isFinite(params.pbvRatio) && params.pbvRatio > 0,
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: isCurated,
+      missingReason: "PBV tidak terobservasi karena nilai buku per saham (BVPS) kosong atau negatif.",
+      fallbackNote: "PBV live belum tersedia; menggunakan acuan riset kurasi.",
+    }),
+    der: resolveMetric({
+      hasValue: typeof params.der === "number" && Number.isFinite(params.der),
+      isLiveField: Boolean(params.hasLiveDer || (!isCurated && params.der !== undefined)),
+      curatedFallbackAvailable: isCurated,
+      missingReason: "Rasio utang terhadap ekuitas (DER) belum tersedia di feed Yahoo Finance.",
+      fallbackNote: "Yahoo Finance belum merilis DER; menggunakan acuan riset kurasi.",
+    }),
+    dividendYield: resolveMetric({
+      hasValue:
+        typeof params.dividendYield === "number" &&
+        Number.isFinite(params.dividendYield) &&
+        params.dividendYield > 0,
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: isCurated,
+      missingReason: "Imbal hasil dividen tidak tercatat atau emiten belum membagikan dividen reguler.",
+      fallbackNote: "Yield dividen live belum tersedia; menggunakan acuan kurasi.",
+    }),
+    payoutRatio: resolveMetric({
+      hasValue: typeof params.payoutRatio === "number" && Number.isFinite(params.payoutRatio),
+      isLiveField: Boolean(params.hasLivePayout || (!isCurated && params.payoutRatio !== undefined)),
+      curatedFallbackAvailable: isCurated,
+      missingReason: "Payout ratio belum tersedia pada ringkasan laporan keuangan Yahoo Finance.",
+      fallbackNote: "Payout ratio live belum tersedia; menggunakan acuan riset kurasi.",
+    }),
+    peRatio: resolveMetric({
+      hasValue: typeof params.peRatio === "number" && Number.isFinite(params.peRatio) && params.peRatio > 0,
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: isCurated,
+      missingReason: "P/E ratio tidak terobservasi karena EPS TTM negatif atau belum tersedia.",
+      fallbackNote: "P/E live belum tersedia; menggunakan acuan riset kurasi.",
+    }),
+    financialHistory: params.hasFinancialHistory
+      ? createEpistemicMeta({
+          tier: "verified_live",
+          asOf,
+          sourceLabel: "Yahoo Finance Financials",
+        })
+      : createEpistemicMeta({
+          tier: "not_observable",
+          asOf,
+          sourceLabel: isYahoo ? "Yahoo Finance Financials" : "Mode Ilustrasi",
+          unobservableReason: isYahoo
+            ? "Riwayat pendapatan & laba bersih 4 periode tidak tersedia di Yahoo Finance untuk emiten ini."
+            : "Riwayat pendapatan & laba bersih hanya aktif pada mode data live Yahoo Finance.",
+        }),
+    analystConsensus: params.hasAnalystConsensus
+      ? createEpistemicMeta({
+          tier: "verified_live",
+          asOf,
+          sourceLabel: "Konsensus Analis Yahoo",
+        })
+      : createEpistemicMeta({
+          tier: "not_observable",
+          asOf,
+          sourceLabel: isYahoo ? "Konsensus Analis Yahoo" : "Mode Ilustrasi",
+          unobservableReason: isYahoo
+            ? "Belum ada cakupan target harga atau rekomendasi analis institusional di Yahoo Finance."
+            : "Konsensus analis hanya aktif pada mode data live Yahoo Finance.",
+        }),
+    calendarEvents: params.hasCalendarEvents
+      ? createEpistemicMeta({
+          tier: "scheduled_catalyst",
+          asOf,
+          sourceLabel: "Kalender Korporasi Yahoo",
+        })
+      : createEpistemicMeta({
+          tier: "not_observable",
+          asOf,
+          sourceLabel: isYahoo ? "Kalender Korporasi Yahoo" : "Mode Ilustrasi",
+          unobservableReason: isYahoo
+            ? "Agenda rilis laba maupun ex-date dividen berikutnya belum terjadwal di feed kalender."
+            : "Agenda korporasi kalender hanya aktif pada mode data live Yahoo Finance.",
+        }),
+  };
 }

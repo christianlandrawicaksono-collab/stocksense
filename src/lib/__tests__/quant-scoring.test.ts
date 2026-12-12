@@ -111,6 +111,12 @@ describe("quant-scoring institutional engine", () => {
     expect(partial.grade).toBe("N/A");
     expect(partial.graham).toBeNull();
     expect(partial.justifiedPbv).toBeNull();
+    expect(partial.anchorsEpistemic.graham.tier).toBe("not_observable");
+    expect(partial.anchorsEpistemic.graham.unobservableReason).toBeTruthy();
+    expect(partial.anchorsEpistemic.justifiedPbv.tier).toBe("not_observable");
+    const roeFactor = partial.factors.find((f) => f.id === "profitability");
+    expect(roeFactor?.available).toBe(false);
+    expect(roeFactor?.epistemic?.tier).toBe("not_observable");
   });
 
   it("recalculates Cost of Equity, Justified PBV, and Earnings Yield Spread when riskFreeRatePct changes", () => {
