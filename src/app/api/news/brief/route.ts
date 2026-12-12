@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
 import { formatPersen } from "@/lib/format";
 import { generateWithGeminiFallback } from "@/lib/gemini-client";
+import { createEpistemicMeta } from "@/lib/epistemic";
 import { buildLiveMarketBrief, buildMarketBriefPrompt } from "@/lib/news-brief";
 import { getLiveMarketNewsServer } from "@/lib/news-server";
 import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
@@ -139,6 +140,11 @@ export async function POST(request: NextRequest) {
               summary: directResult.text,
               source: "gemini",
               model: directResult.model,
+              epistemic: createEpistemicMeta({
+                tier: "model_estimate",
+                sourceLabel: `Gemini AI (${directResult.model}) + RSS`,
+                methodNote: "Sintesis AI dari headline berita pasar modal terkini dan indikator makro.",
+              }),
             },
           },
           { headers: { "Cache-Control": "no-store" } }
@@ -153,6 +159,11 @@ export async function POST(request: NextRequest) {
             summary: cachedResult.summary,
             source: "gemini",
             model: cachedResult.model,
+            epistemic: createEpistemicMeta({
+              tier: "model_estimate",
+              sourceLabel: `Gemini AI (${cachedResult.model}) + RSS`,
+              methodNote: "Sintesis AI dari headline berita pasar modal terkini dan indikator makro.",
+            }),
           },
         },
         { headers: { "Cache-Control": "no-store" } }

@@ -4,6 +4,7 @@
  * zona bingkai, 6 tipe kartu, pin merah, serta tali catenary berpanah & berlabel.
  */
 
+import { CANVAS_EVIDENCE_META } from "@/lib/epistemic";
 import { formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
 import type { MarketQuote } from "@/lib/market-data";
 import type { MarketTickerItem } from "@/types/market";
@@ -11,6 +12,8 @@ import {
   computeCatenaryPath,
   getEstimatedNodeHeight,
   getNodePinAnchor,
+  inferEdgeEvidenceStatus,
+  inferNodeEvidenceStatus,
   type CanvasBoard,
   type CanvasEdgeTone,
   type CanvasNode,
@@ -133,6 +136,11 @@ export function serializeBoardToSvg(
   parts.push(
     `<pattern id="ss-dot-grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.1" fill="${dotColor}"/></pattern>`
   );
+  parts.push(
+    `<pattern id="ss-claim-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="${
+      isWarm ? "#D97706" : "#F59E0B"
+    }" stroke-opacity="0.45" stroke-width="3"/></pattern>`
+  );
   for (const tone of ["red", "teal", "amber"] as const) {
     const col = getEdgeStrokeColor(tone, isWarm);
     parts.push(
@@ -222,8 +230,21 @@ export function serializeBoardToSvg(
       }
     }
 
+    const nodeEvidence = inferNodeEvidenceStatus(node);
+    const dashCardAttr = nodeEvidence === "target" ? ` stroke-dasharray="6 4"` : "";
     parts.push(
-      `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/>`
+      `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"${dashCardAttr}/>`
+    );
+    if (nodeEvidence === "claim") {
+      parts.push(
+        `<rect x="${x}" y="${y}" width="${w}" height="6" rx="2" fill="url(#ss-claim-hatch)"/>`
+      );
+    }
+    const evMeta = CANVAS_EVIDENCE_META[nodeEvidence];
+    parts.push(
+      `<text x="${x + w - 12}" y="${y + 16}" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="9" font-weight="700" fill="${mutedInk}">${escapeXml(
+        `${evMeta.symbol} ${evMeta.shortLabel}`
+      )}</text>`
     );
 
     // Push-pin dot
@@ -403,24 +424,39 @@ export function serializeBoardToSvg(
       { x: toPt.x + offsetX, y: toPt.y + offsetY }
     );
     const stroke = getEdgeStrokeColor(edge.tone, isWarm);
-    const dashAttr = edge.style === "dashed" ? ` stroke-dasharray="6 4"` : "";
+    const edgeEvidence = inferEdgeEvidenceStatus(edge);
+    const isDashed = edgeEvidence === "target" || edge.style === "dashed";
+    const dashAttr = isDashed ? ` stroke-dasharray="6 4"` : "";
     const markerAttr = edge.directed !== false ? ` marker-end="url(#ss-arrow-${edge.tone})"` : "";
-    parts.push(
-      `<path d="${geom.d}" fill="none" stroke="${stroke}" stroke-width="2.2"${dashAttr}${markerAttr}/>`
-    );
+    if (edgeEvidence === "claim") {
+      parts.push(
+        `<path d="${geom.d}" fill="none" stroke="${stroke}" stroke-opacity="0.35" stroke-width="2.2"${markerAttr}/>`
+      );
+      parts.push(
+        `<path d="${geom.d}" fill="none" stroke="${stroke}" stroke-width="4.2" stroke-dasharray="2.5 4.5" stroke-linecap="butt"/>`
+      );
+    } else {
+      parts.push(
+        `<path d="${geom.d}" fill="none" stroke="${stroke}" stroke-width="2.2"${dashAttr}${markerAttr}/>`
+      );
+    }
 
     if (edge.label.trim()) {
-      const pillW = Math.min(180, Math.max(54, edge.label.trim().length * 6.5 + 16));
+      const evSym = CANVAS_EVIDENCE_META[edgeEvidence].symbol;
+      const fullLabel = `${evSym} ${edge.label.trim().slice(0, 24)}`;
+      const pillW = Math.min(196, Math.max(62, fullLabel.length * 6.5 + 16));
       const rx = Math.round(geom.midX - pillW / 2);
       const ry = Math.round(geom.midY - 10);
       parts.push(
-        `<rect x="${rx}" y="${ry}" width="${pillW}" height="20" rx="10" fill="${cardBg}" stroke="${stroke}" stroke-width="1"/>`
+        `<rect x="${rx}" y="${ry}" width="${pillW}" height="20" rx="10" fill="${cardBg}" stroke="${stroke}" stroke-width="1"${
+          edgeEvidence === "target" ? ` stroke-dasharray="4 3"` : ""
+        }/>`
       );
       parts.push(
         `<text x="${Math.round(geom.midX)}" y="${Math.round(
           geom.midY + 3.5
         )}" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" font-weight="600" fill="${titleInk}">${escapeXml(
-          edge.label.trim().slice(0, 26)
+          fullLabel
         )}</text>`
       );
     }

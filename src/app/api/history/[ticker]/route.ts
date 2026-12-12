@@ -7,6 +7,7 @@ import {
   isSupportedBenchmarkTicker,
   isValidIdxTickerFormat,
 } from "@/lib/market-server";
+import { createEpistemicMeta } from "@/lib/epistemic";
 import { normalizeHistoryRange } from "@/lib/market-data";
 import { getIdxMarketStatus } from "@/lib/market-hours";
 
@@ -52,6 +53,28 @@ export async function GET(
       isFallback = true;
     }
 
+    const ts = new Date().toISOString();
+    const epistemic =
+      activeProvider === "yahoo"
+        ? !isFallback && points.length > 0
+          ? createEpistemicMeta({
+              tier: "verified_live",
+              asOf: ts,
+              sourceLabel: "Yahoo Finance Historical",
+            })
+          : createEpistemicMeta({
+              tier: "not_observable",
+              asOf: ts,
+              sourceLabel: "Yahoo Finance Historical",
+              unobservableReason: `Deret histori ${ticker} tidak tersedia dari Yahoo Finance.`,
+            })
+        : createEpistemicMeta({
+            tier: "model_estimate",
+            asOf: ts,
+            sourceLabel: "Histori Acuan StocksSense",
+            methodNote: "Deret harga kuartalan mode ilustrasi",
+          });
+
     return NextResponse.json(
       {
         provider: activeProvider,
@@ -60,7 +83,8 @@ export async function GET(
         points,
         isFallback,
         marketStatus,
-        timestamp: new Date().toISOString(),
+        timestamp: ts,
+        epistemic,
       },
       {
         headers: {

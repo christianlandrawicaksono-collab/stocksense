@@ -6,9 +6,16 @@ import { Maximize2, Minus, Plus, X } from "lucide-react";
 import {
   CANVAS_BOARD_TEMPLATES,
   type CanvasBoardTemplateId,
+  type CanvasEvidenceStatus,
   type CanvasNode,
+  type OffScreenDirectionalCluster,
 } from "@/lib/research-canvas";
-import { RAIL_FOCUS_RING, TOAST_VARIANTS, type CanvasToastState } from "./canvasConstants";
+import {
+  EVIDENCE_UI_META,
+  RAIL_FOCUS_RING,
+  TOAST_VARIANTS,
+  type CanvasToastState,
+} from "./canvasConstants";
 
 export interface CanvasMinimapProjection {
   mapW: number;
@@ -29,6 +36,12 @@ interface CanvasOverlaysAndMinimapProps {
   canUndo: boolean;
   flyoutTransition: Transition;
   minimapData: CanvasMinimapProjection;
+  offScreenClusters?: OffScreenDirectionalCluster[];
+  isRailExpanded?: boolean;
+  evidenceFilter?: CanvasEvidenceStatus | "all";
+  hasSelectedEdge?: boolean;
+  onResetEvidenceFilter?: () => void;
+  onFocusOffScreenCluster?: (cluster: OffScreenDirectionalCluster) => void;
   onLoadStarterTemplate: () => void;
   onCreateBoardFromTemplate: (templateId: CanvasBoardTemplateId) => void;
   onOpenStockInsert: () => void;
@@ -50,6 +63,12 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
   canUndo,
   flyoutTransition,
   minimapData,
+  offScreenClusters = [],
+  isRailExpanded = false,
+  evidenceFilter = "all",
+  hasSelectedEdge = false,
+  onResetEvidenceFilter,
+  onFocusOffScreenCluster,
   onLoadStarterTemplate,
   onCreateBoardFromTemplate,
   onOpenStockInsert,
@@ -211,6 +230,78 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Active Evidence Filter Indicator */}
+      {evidenceFilter !== "all" && !connectSourceNodeId && !statusToast && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className={`pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full border text-[11px] font-medium shadow-md flex items-center gap-2 ${
+            isWarm
+              ? "bg-[#FCFBF7]/95 border-[#D8D1C2] text-[#1D1B18]"
+              : "bg-[#111622]/95 border-[#253349] text-slate-100"
+          }`}
+        >
+          <span className="font-mono font-semibold">
+            {EVIDENCE_UI_META[evidenceFilter].symbol} Filter:{" "}
+            {EVIDENCE_UI_META[evidenceFilter].label}
+          </span>
+          {onResetEvidenceFilter && (
+            <button
+              type="button"
+              onClick={onResetEvidenceFilter}
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold transition ${
+                isWarm
+                  ? "bg-[#1E7B85] text-white hover:bg-[#17646D]"
+                  : "bg-[#2DD4BF] text-[#080A0F] hover:bg-[#14B8A6]"
+              }`}
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Off-Screen Directional Badges (↖ N node di luar layar) */}
+      {offScreenClusters.map((cluster) => {
+        const leftOffset = isRailExpanded ? "left-[232px]" : "left-[68px]";
+        const topOffsetCenter =
+          connectSourceNodeId || statusToast || evidenceFilter !== "all" ? "top-12" : "top-3";
+        const bottomCenterOffset = hasSelectedEdge ? "bottom-16" : "bottom-3";
+
+        let posClass = "";
+        if (cluster.direction === "nw") posClass = `top-3 ${leftOffset}`;
+        else if (cluster.direction === "n") posClass = `${topOffsetCenter} left-1/2 -translate-x-1/2`;
+        else if (cluster.direction === "ne") posClass = "top-3 right-3";
+        else if (cluster.direction === "w") posClass = `top-1/2 -translate-y-1/2 ${leftOffset}`;
+        else if (cluster.direction === "e") posClass = "top-1/2 -translate-y-1/2 right-3";
+        else if (cluster.direction === "sw") posClass = `bottom-12 ${leftOffset}`;
+        else if (cluster.direction === "s") posClass = `${bottomCenterOffset} left-1/2 -translate-x-1/2`;
+        else if (cluster.direction === "se") posClass = "bottom-[164px] right-3";
+
+        return (
+          <button
+            key={`offscreen-${cluster.direction}`}
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onFocusOffScreenCluster?.(cluster)}
+            aria-label={`${cluster.count} node di luar layar (${cluster.arrow}), klik untuk fokus`}
+            title={`Klik untuk fokus ke ${cluster.count} kartu di luar layar (${cluster.arrow})`}
+            className={`pointer-events-auto absolute ${posClass} z-30 px-2.5 py-1 rounded-full border text-[11px] font-mono font-semibold shadow-lg flex items-center gap-1.5 transition hover:scale-105 ${RAIL_FOCUS_RING} ${
+              isWarm
+                ? "bg-[#FCFBF7]/94 border-[#D8D1C2] text-[#1D1B18] hover:border-[#1E7B85]"
+                : "bg-[#111622]/94 border-[#253349] text-slate-100 hover:border-[#2DD4BF]"
+            }`}
+          >
+            <span className="text-[#1E7B85] dark:text-[#2DD4BF] font-bold" aria-hidden="true">
+              {cluster.arrow}
+            </span>
+            <span className="tnum">
+              {cluster.count}{" "}
+              <span className="hidden sm:inline font-sans font-medium">node di luar layar</span>
+            </span>
+          </button>
+        );
+      })}
 
       {/* Bottom-Left Subtle Keyboard Hint */}
       <div

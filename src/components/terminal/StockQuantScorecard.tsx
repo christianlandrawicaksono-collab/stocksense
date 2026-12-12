@@ -9,6 +9,7 @@ import {
   type QuantScorecardResult,
 } from "@/lib/quant-scoring";
 import type { HealthTone } from "@/lib/stock-health";
+import { EpistemicBadge } from "./EpistemicBadge";
 import { EASE_TERMINAL } from "./terminalMotion";
 
 interface StockQuantScorecardProps {
@@ -129,19 +130,22 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-[10px] font-mono shrink-0">
+        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono shrink-0">
           <span className="px-2 py-1 rounded bg-[#080A0F] border border-white/[0.06] text-slate-300 tnum">
             {scorecard.coverageCount}/{scorecard.totalFactors} faktor terukur
           </span>
-          <span
-            className={`px-2 py-1 rounded border ${
-              isLiveData
-                ? "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]"
-                : "bg-white/[0.04] border-white/[0.08] text-slate-400"
-            }`}
-          >
-            {isLiveData ? "Live + Acuan" : "Ilustrasi"}
-          </span>
+          <EpistemicBadge
+            meta={scorecard.epistemic}
+            labelOverride={
+              scorecard.epistemic.tier === "not_observable"
+                ? "Tidak Terobservasi"
+                : isLiveData && scorecard.coverageCount === scorecard.totalFactors
+                ? "Live"
+                : isLiveData
+                ? "Live + Fallback"
+                : "Fallback / Ilustrasi"
+            }
+          />
         </div>
       </div>
 
@@ -199,7 +203,7 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                 <Scale className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
                 <span>Nilai Graham (Tick BEI)</span>
               </span>
-              {scorecard.graham && (
+              {scorecard.graham ? (
                 <span
                   className={`px-1.5 py-0.2 rounded border text-[9.5px] font-medium ${
                     TONE_MAP[scorecard.graham.tone].badge
@@ -207,6 +211,8 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                 >
                   {scorecard.graham.statusLabel}
                 </span>
+              ) : (
+                <EpistemicBadge meta={scorecard.anchorsEpistemic.graham} compact />
               )}
             </div>
             <div className="flex items-baseline justify-between gap-2 font-mono tnum">
@@ -226,7 +232,8 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                     1,
                     true
                   )}.`
-                : "Membutuhkan EPS dan BVPS positif."}
+                : scorecard.anchorsEpistemic.graham.unobservableReason ||
+                  "Membutuhkan EPS dan BVPS positif."}
             </p>
           </div>
 
@@ -237,7 +244,7 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                 <ShieldCheck className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
                 <span>Justified PBV (ROE)</span>
               </span>
-              {scorecard.justifiedPbv && (
+              {scorecard.justifiedPbv ? (
                 <span
                   className={`px-1.5 py-0.2 rounded border text-[9.5px] font-medium ${
                     TONE_MAP[scorecard.justifiedPbv.tone].badge
@@ -245,6 +252,8 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                 >
                   {scorecard.justifiedPbv.statusLabel}
                 </span>
+              ) : (
+                <EpistemicBadge meta={scorecard.anchorsEpistemic.justifiedPbv} compact />
               )}
             </div>
             <div className="flex items-baseline justify-between gap-2 font-mono tnum">
@@ -270,7 +279,8 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                     scorecard.justifiedPbv.costOfEquityPct,
                     2
                   )}, g ${formatPersen(scorecard.justifiedPbv.assumedGrowthPct, 1)}.`
-                : "Membutuhkan ROE positif dan rasio PBV aktif."}
+                : scorecard.anchorsEpistemic.justifiedPbv.unobservableReason ||
+                  "Membutuhkan ROE positif dan rasio PBV aktif."}
             </p>
           </div>
 
@@ -281,7 +291,7 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                 <TrendingUp className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
                 <span>Earnings Yield vs SUN</span>
               </span>
-              {scorecard.earningsYieldSpread && (
+              {scorecard.earningsYieldSpread ? (
                 <span
                   className={`px-1.5 py-0.2 rounded border text-[9.5px] font-medium ${
                     TONE_MAP[scorecard.earningsYieldSpread.tone].badge
@@ -289,6 +299,8 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                 >
                   {scorecard.earningsYieldSpread.statusLabel}
                 </span>
+              ) : (
+                <EpistemicBadge meta={scorecard.anchorsEpistemic.earningsYieldSpread} compact />
               )}
             </div>
             <div className="flex items-baseline justify-between gap-2 font-mono tnum">
@@ -313,7 +325,8 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                     scorecard.earningsYieldSpread.riskFreeRatePct,
                     2
                   )}).`
-                : "Membutuhkan rasio P/E positif."}
+                : scorecard.anchorsEpistemic.earningsYieldSpread.unobservableReason ||
+                  "Membutuhkan rasio P/E positif."}
             </p>
           </div>
         </div>
@@ -348,17 +361,26 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                     <span className="text-[10px] font-medium text-slate-300 leading-tight">
                       {factor.label}
                     </span>
-                    <span className={`font-mono text-[10.5px] font-bold tnum shrink-0 ${st.text}`}>
-                      {factor.available ? `${factor.score}/${factor.maxScore}` : "N/A"}
-                    </span>
+                    {factor.available ? (
+                      <span className={`font-mono text-[10.5px] font-bold tnum shrink-0 ${st.text}`}>
+                        {`${factor.score}/${factor.maxScore}`}
+                      </span>
+                    ) : (
+                      <span
+                        title={factor.epistemic?.unobservableReason || factor.rationale}
+                        className="px-1 py-0 rounded border border-dashed border-white/[0.15] font-mono text-[8.5px] text-slate-400 shrink-0"
+                      >
+                        Tidak Terobservasi
+                      </span>
+                    )}
                   </div>
 
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-1 text-[10px]">
-                      <span className="font-mono font-semibold text-slate-100 tnum truncate">
+                    <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[10px]">
+                      <span className="font-mono font-semibold text-slate-100 tnum">
                         {factor.metricValueLabel}
                       </span>
-                      <span className={`text-[9.5px] font-medium truncate ${st.text}`}>
+                      <span className={`text-[9.5px] font-medium ${st.text}`}>
                         {factor.verdictLabel}
                       </span>
                     </div>

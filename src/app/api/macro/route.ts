@@ -1,6 +1,7 @@
 import { NextResponse, connection } from "next/server";
 import { getMacroTickersServer } from "@/lib/market-server";
 import { LIVE_MARKET_TICKERS } from "@/data/macroData";
+import { createEpistemicMeta } from "@/lib/epistemic";
 import { getIdxMarketStatus } from "@/lib/market-hours";
 
 export async function GET() {
@@ -11,13 +12,23 @@ export async function GET() {
   try {
     if (providerEnv === "yahoo") {
       const result = await getMacroTickersServer();
+      const ts = new Date().toISOString();
+      const hasTickers = result.tickers.length > 0 && !result.isFallback;
       return NextResponse.json(
         {
           provider: "yahoo",
           tickers: result.tickers,
           isFallback: result.isFallback,
           marketStatus,
-          timestamp: new Date().toISOString(),
+          timestamp: ts,
+          epistemic: createEpistemicMeta({
+            tier: hasTickers ? "verified_live" : "not_observable",
+            asOf: ts,
+            sourceLabel: "Yahoo Finance Macro",
+            unobservableReason: hasTickers
+              ? undefined
+              : "Feed indikator makro Yahoo Finance sedang tidak tersedia.",
+          }),
         },
         {
           headers: {
@@ -27,13 +38,20 @@ export async function GET() {
       );
     }
 
+    const ts = new Date().toISOString();
     return NextResponse.json(
       {
         provider: "illustrative",
         tickers: LIVE_MARKET_TICKERS,
         isFallback: true,
         marketStatus,
-        timestamp: new Date().toISOString(),
+        timestamp: ts,
+        epistemic: createEpistemicMeta({
+          tier: "model_estimate",
+          asOf: ts,
+          sourceLabel: "Data Acuan Makro StocksSense",
+          methodNote: "Mode data ilustrasi (bukan kutipan live makro).",
+        }),
       },
       {
         headers: {

@@ -1,13 +1,15 @@
 "use client";
 
 import React from "react";
-import type {
-  CanvasEdge,
-  CanvasEdgeTone,
-  CanvasPoint,
-  CatenaryPathGeometry,
+import {
+  inferEdgeEvidenceStatus,
+  type CanvasEdge,
+  type CanvasEdgeTone,
+  type CanvasEvidenceStatus,
+  type CanvasPoint,
+  type CatenaryPathGeometry,
 } from "@/lib/research-canvas";
-import { EDGE_TONE_META } from "./canvasConstants";
+import { EDGE_TONE_META, EVIDENCE_UI_META } from "./canvasConstants";
 
 export interface RenderedCanvasEdge {
   edge: CanvasEdge;
@@ -21,6 +23,7 @@ interface CanvasEdgeLayerProps {
   renderedEdges: RenderedCanvasEdge[];
   selectedEdgeId: string | null;
   liveWireGeometry: CatenaryPathGeometry | null;
+  activeEvidenceFilter?: CanvasEvidenceStatus | "all";
   onSelectEdge: (edgeId: string) => void;
 }
 
@@ -29,6 +32,7 @@ export const CanvasEdgeLayer: React.FC<CanvasEdgeLayerProps> = ({
   renderedEdges,
   selectedEdgeId,
   liveWireGeometry,
+  activeEvidenceFilter = "all",
   onSelectEdge,
 }) => {
   return (
@@ -68,10 +72,22 @@ export const CanvasEdgeLayer: React.FC<CanvasEdgeLayerProps> = ({
           const meta = EDGE_TONE_META[edge.tone];
           const isSelected = selectedEdgeId === edge.id;
           const isDirected = edge.directed !== false;
-          const isDashed = edge.style === "dashed";
+          const evidenceStatus = inferEdgeEvidenceStatus(edge);
+          const isDashed = evidenceStatus === "target" || edge.style === "dashed";
+          const isHatch = evidenceStatus === "claim";
+          const isDimmed =
+            activeEvidenceFilter !== "all" && evidenceStatus !== activeEvidenceFilter;
 
           return (
-            <g key={edge.id} data-edge-ui="true">
+            <g
+              key={edge.id}
+              data-edge-ui="true"
+              data-edge-evidence={evidenceStatus}
+              style={{
+                opacity: isDimmed ? 0.2 : 1,
+                transition: "opacity 180ms ease",
+              }}
+            >
               {/* Hit area lebar supaya mudah diklik */}
               <path
                 d={geom.d}
@@ -94,17 +110,41 @@ export const CanvasEdgeLayer: React.FC<CanvasEdgeLayerProps> = ({
                   strokeLinecap="round"
                 />
               )}
-              {/* Tali utama catenary dengan bayangan fisik */}
-              <path
-                d={geom.d}
-                fill="none"
-                stroke={meta.stroke}
-                strokeWidth={isSelected ? 3 : 2.3}
-                strokeDasharray={isDashed ? "7 5" : undefined}
-                strokeLinecap="round"
-                markerEnd={isDirected ? `url(#canvas-arrow-${edge.tone})` : undefined}
-                filter="url(#canvas-string-shadow)"
-              />
+              {/* Encoding Klaim/Rumor (////): base halus + arsir silang rapat */}
+              {isHatch ? (
+                <>
+                  <path
+                    d={geom.d}
+                    fill="none"
+                    stroke={meta.stroke}
+                    strokeOpacity={0.35}
+                    strokeWidth={isSelected ? 3 : 2.2}
+                    strokeLinecap="round"
+                    markerEnd={isDirected ? `url(#canvas-arrow-${edge.tone})` : undefined}
+                    filter="url(#canvas-string-shadow)"
+                  />
+                  <path
+                    d={geom.d}
+                    fill="none"
+                    stroke={meta.stroke}
+                    strokeWidth={isSelected ? 5.2 : 4.4}
+                    strokeDasharray="2.5 4.5"
+                    strokeLinecap="butt"
+                  />
+                </>
+              ) : (
+                /* Tali utama catenary (Solid = Terverifikasi, Dashed = Target/Jadwal) */
+                <path
+                  d={geom.d}
+                  fill="none"
+                  stroke={meta.stroke}
+                  strokeWidth={isSelected ? 3 : 2.3}
+                  strokeDasharray={isDashed ? "7 5" : undefined}
+                  strokeLinecap="round"
+                  markerEnd={isDirected ? `url(#canvas-arrow-${edge.tone})` : undefined}
+                  filter="url(#canvas-string-shadow)"
+                />
+              )}
               {/* Simpul kecil di pangkal pin (dan ujung pin saat tanpa panah) */}
               <circle cx={fromPt.x} cy={fromPt.y} r={3.2} fill={meta.stroke} />
               {!isDirected && <circle cx={toPt.x} cy={toPt.y} r={3.2} fill={meta.stroke} />}
@@ -129,6 +169,10 @@ export const CanvasEdgeLayer: React.FC<CanvasEdgeLayerProps> = ({
       {renderedEdges.map(({ edge, geom }) => {
         const meta = EDGE_TONE_META[edge.tone];
         const isSelected = selectedEdgeId === edge.id;
+        const evidenceStatus = inferEdgeEvidenceStatus(edge);
+        const evUi = EVIDENCE_UI_META[evidenceStatus];
+        const isDimmed =
+          activeEvidenceFilter !== "all" && evidenceStatus !== activeEvidenceFilter;
 
         return (
           <button
@@ -142,13 +186,25 @@ export const CanvasEdgeLayer: React.FC<CanvasEdgeLayerProps> = ({
             style={{
               transform: `translate3d(${geom.midX}px, ${geom.midY}px, 0) translate(-50%, -50%)`,
               zIndex: isSelected ? 2 : 1,
+              opacity: isDimmed ? 0.25 : 1,
+              backgroundImage:
+                evidenceStatus === "claim"
+                  ? isWarm
+                    ? "repeating-linear-gradient(-45deg, rgba(217,119,6,0.12), rgba(217,119,6,0.12) 4px, transparent 4px, transparent 8px)"
+                    : "repeating-linear-gradient(-45deg, rgba(245,158,11,0.16), rgba(245,158,11,0.16) 4px, transparent 4px, transparent 8px)"
+                  : undefined,
             }}
-            className={`absolute top-0 left-0 px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium whitespace-nowrap shadow-md transition hover:scale-105 ${
-              isWarm ? meta.badgeWarm : meta.badgeDark
-            } ${isSelected ? "ring-2 ring-white/40 scale-105" : ""}`}
-            title="Klik untuk ubah label atau warna tali"
+            className={`absolute top-0 left-0 px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium whitespace-nowrap shadow-md transition hover:scale-105 inline-flex items-center gap-1 ${
+              evidenceStatus === "target" ? "border-dashed" : ""
+            } ${isWarm ? meta.badgeWarm : meta.badgeDark} ${
+              isSelected ? "ring-2 ring-white/40 scale-105" : ""
+            }`}
+            title={`${evUi.label} — Klik untuk ubah label, status bukti, atau warna tali`}
           >
-            {edge.label || "Hubungan"}
+            <span className="font-mono text-[9.5px]" aria-hidden="true">
+              {evUi.symbol}
+            </span>
+            <span>{edge.label || "Hubungan"}</span>
           </button>
         );
       })}

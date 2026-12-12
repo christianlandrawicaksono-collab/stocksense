@@ -6,6 +6,7 @@ import {
   getIllustrativeQuote,
   isValidIdxTickerFormat,
 } from "@/lib/market-server";
+import { createEpistemicMeta } from "@/lib/epistemic";
 import { getIdxMarketStatus } from "@/lib/market-hours";
 
 export async function GET(request: NextRequest) {
@@ -50,12 +51,25 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const ts = new Date().toISOString();
+    const hasLiveQuote = Object.values(quotes).some((q) => !q.isFallback);
+    const epistemic = createEpistemicMeta({
+      tier: activeProvider === "yahoo" && hasLiveQuote ? "verified_live" : "model_estimate",
+      asOf: ts,
+      sourceLabel: activeProvider === "yahoo" && hasLiveQuote ? "Yahoo Finance Quotes" : "Acuan Riset StocksSense",
+      methodNote:
+        activeProvider === "yahoo" && !hasLiveQuote
+          ? "Fallback ke acuan ilustrasi karena kutipan live belum merespons."
+          : undefined,
+    });
+
     return NextResponse.json(
       {
         provider: activeProvider,
         marketStatus,
         quotes,
-        timestamp: new Date().toISOString(),
+        timestamp: ts,
+        epistemic,
       },
       {
         headers: {
@@ -72,13 +86,20 @@ export async function GET(request: NextRequest) {
       if (illus) fallbackQuotes[t] = illus;
     }
 
+    const ts = new Date().toISOString();
     return NextResponse.json(
       {
         provider: "illustrative",
         error: errorMsg,
         marketStatus: getIdxMarketStatus(),
         quotes: fallbackQuotes,
-        timestamp: new Date().toISOString(),
+        timestamp: ts,
+        epistemic: createEpistemicMeta({
+          tier: "model_estimate",
+          asOf: ts,
+          sourceLabel: "Fallback Acuan StocksSense",
+          methodNote: "Gagal mengambil kutipan live; menampilkan data acuan ilustrasi.",
+        }),
       },
       {
         status: 200,

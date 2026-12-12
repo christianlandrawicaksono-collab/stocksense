@@ -14,6 +14,7 @@ import {
   Minus,
   Moon,
   Plus,
+  ScrollText,
   Sun,
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
@@ -22,16 +23,23 @@ import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { PublicCanvasSnapshot } from "@/lib/user-data-server";
 import type { MarketTickerItem } from "@/types/market";
 import {
+  buildCanvasLedger,
   clampCanvasZoom,
   computeCatenaryPath,
   computeFitViewport,
+  computeFocusNodeViewport,
+  computeOffScreenDirectionalClusters,
   getNodePinAnchor,
+  inferNodeEvidenceStatus,
   zoomViewportAroundPoint,
+  type CanvasEvidenceStatus,
   type CanvasNode,
   type CanvasTheme,
   type CanvasViewport,
+  type OffScreenDirectionalCluster,
 } from "@/lib/research-canvas";
 import { CanvasEdgeLayer } from "./CanvasEdgeLayer";
+import { CanvasLedgerOverlay } from "./CanvasLedgerOverlay";
 import { CanvasNodeCard } from "./CanvasNodeCard";
 
 interface SharedCanvasViewerProps {
@@ -76,8 +84,38 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
   const [macroTickers, setMacroTickers] = useState<MarketTickerItem[]>([]);
   const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
   const [isCopyingBoard, setIsCopyingBoard] = useState(false);
+  const [evidenceFilter, setEvidenceFilter] = useState<CanvasEvidenceStatus | "all">("all");
+  const [isLedgerOpen, setIsLedgerOpen] = useState(false);
+  const [ledgerTickerFilter, setLedgerTickerFilter] = useState<string | null>(null);
 
   const isWarm = theme === "warm";
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+      const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA";
+      if (e.key.toLowerCase() === "l" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping) {
+        e.preventDefault();
+        setIsLedgerOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === "Escape") {
+        if (isLedgerOpen) {
+          if (ledgerTickerFilter !== null) {
+            setLedgerTickerFilter(null);
+          } else {
+            setIsLedgerOpen(false);
+          }
+          return;
+        }
+        if (evidenceFilter !== "all") {
+          setEvidenceFilter("all");
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [evidenceFilter, isLedgerOpen, ledgerTickerFilter]);
 
   // ResizeObserver untuk menyesuaikan Fit All terhadap dimensi viewport nyata
   useEffect(() => {
@@ -328,6 +366,35 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
   const gridStep = Math.max(12, Math.round(28 * viewport.zoom));
   const dotColor = isWarm ? "rgba(92,84,70,0.22)" : "rgba(148,163,184,0.16)";
   const exportBoard = useMemo(() => ({ ...snapshot.board, theme }), [snapshot.board, theme]);
+  const ledgerSummary = useMemo(() => buildCanvasLedger(snapshot.board), [snapshot.board]);
+  const offScreenClusters = useMemo(
+    () =>
+      computeOffScreenDirectionalClusters(
+        snapshot.board.nodes,
+        viewport,
+        stageSize.width,
+        stageSize.height,
+        evidenceFilter
+      ),
+    [snapshot.board.nodes, viewport, stageSize.width, stageSize.height, evidenceFilter]
+  );
+
+  const handleFocusNode = useCallback(
+    (node: CanvasNode) => {
+      setViewport(
+        computeFocusNodeViewport(node, stageSize.width, stageSize.height, viewport.zoom)
+      );
+    },
+    [stageSize.height, stageSize.width, viewport.zoom]
+  );
+
+  const handleFocusCluster = useCallback(
+    (cluster: OffScreenDirectionalCluster) => {
+      const target = nodeMap.get(cluster.nearestNodeId);
+      if (target) handleFocusNode(target);
+    },
+    [handleFocusNode, nodeMap]
+  );
 
   return (
     <div
@@ -384,6 +451,23 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsLedgerOpen((prev) => !prev)}
+            aria-pressed={isLedgerOpen}
+            title="Buka The Ledger (Read-Only)"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border text-xs font-medium transition ${
+              isLedgerOpen
+                ? "bg-[#1E7B85] border-[#1E7B85] text-white"
+                : isWarm
+                ? "bg-white border-[#D8D1C2] hover:bg-[#EFECE3]"
+                : "bg-[#111622] border-[#253247] hover:bg-[#192334]"
+            }`}
+          >
+            <ScrollText className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">The Ledger</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setTheme((t) => (t === "warm" ? "obsidian" : "warm"))}
@@ -479,6 +563,11 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
                 isDragging={false}
                 isConnectSource={false}
                 isConnectMode={false}
+                isDimmed={
+                  evidenceFilter !== "all" &&
+                  node.type !== "zone" &&
+                  inferNodeEvidenceStatus(node) !== evidenceFilter
+                }
                 readOnly={true}
                 onSelect={NO_OP_STRING}
                 onCardPointerDown={NO_OP_POINTER}
@@ -496,9 +585,64 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
             renderedEdges={renderedEdges}
             selectedEdgeId={null}
             liveWireGeometry={null}
+            activeEvidenceFilter={evidenceFilter}
             onSelectEdge={NO_OP_STRING}
           />
         </div>
+
+        {/* Off-Screen Directional Badges (Read-Only) */}
+        {offScreenClusters.map((cluster) => {
+          let posClass = "";
+          if (cluster.direction === "nw") posClass = "top-3 left-3";
+          else if (cluster.direction === "n") posClass = "top-3 left-1/2 -translate-x-1/2";
+          else if (cluster.direction === "ne") posClass = "top-3 right-3";
+          else if (cluster.direction === "w") posClass = "top-1/2 -translate-y-1/2 left-3";
+          else if (cluster.direction === "e") posClass = "top-1/2 -translate-y-1/2 right-3";
+          else if (cluster.direction === "sw") posClass = "bottom-3 left-3";
+          else if (cluster.direction === "s") posClass = "bottom-3 left-1/2 -translate-x-1/2";
+          else if (cluster.direction === "se") posClass = "bottom-14 right-3";
+          return (
+            <button
+              key={`ro-offscreen-${cluster.direction}`}
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => handleFocusCluster(cluster)}
+              aria-label={`${cluster.count} node di luar layar (${cluster.arrow})`}
+              className={`pointer-events-auto absolute ${posClass} z-30 px-2.5 py-1 rounded-full border text-[11px] font-mono font-semibold shadow-lg flex items-center gap-1.5 transition hover:scale-105 ${
+                isWarm
+                  ? "bg-[#FCFBF7]/94 border-[#D8D1C2] text-[#1D1B18] hover:border-[#1E7B85]"
+                  : "bg-[#111622]/94 border-[#253349] text-slate-100 hover:border-[#2DD4BF]"
+              }`}
+            >
+              <span className="text-[#1E7B85] dark:text-[#2DD4BF] font-bold" aria-hidden="true">
+                {cluster.arrow}
+              </span>
+              <span className="tnum">
+                {cluster.count} <span className="hidden sm:inline font-sans font-medium">node di luar layar</span>
+              </span>
+            </button>
+          );
+        })}
+
+        <CanvasLedgerOverlay
+          isOpen={isLedgerOpen}
+          isWarm={isWarm}
+          boardTitle={snapshot.title}
+          ledger={ledgerSummary}
+          quotes={quotes}
+          macroTickers={macroTickers}
+          activeStatusFilter={evidenceFilter}
+          onChangeStatusFilter={setEvidenceFilter}
+          activeTickerFilter={ledgerTickerFilter}
+          onChangeTickerFilter={setLedgerTickerFilter}
+          readOnly={true}
+          onFocusNodeOnCanvas={(node) => {
+            setIsLedgerOpen(false);
+            handleFocusNode(node);
+          }}
+          onOpenTickerInTerminal={handleOpenTickerInTerminal}
+          onClose={() => setIsLedgerOpen(false)}
+        />
 
         {/* Status Notice Toast */}
         {copiedNotice && (

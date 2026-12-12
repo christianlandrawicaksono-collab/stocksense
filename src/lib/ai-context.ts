@@ -1,5 +1,12 @@
 import { formatMultiple, formatNewsCategoryLabel, formatPersen, formatRupiah } from "@/lib/format";
+import {
+  createEpistemicMeta,
+  formatEpistemicPromptTag,
+  type EpistemicMeta,
+} from "@/lib/epistemic";
 import { evaluateTargetBuyStatus } from "@/lib/watchlist";
+
+export type { EpistemicMeta };
 
 export interface AiStockContext {
   ticker: string;
@@ -21,6 +28,7 @@ export interface AiStockContext {
   watchlistNote?: string;
   strengths?: string[];
   risks?: string[];
+  epistemic?: EpistemicMeta;
 }
 
 export interface AiPeerContextItem {
@@ -35,6 +43,7 @@ export interface AiPeerContextItem {
   isInCustomWatchlist?: boolean;
   targetBuyPrice?: number;
   watchlistNote?: string;
+  epistemic?: EpistemicMeta;
 }
 
 export interface AiArticleContext {
@@ -48,12 +57,14 @@ export interface AiArticleContext {
   publishedWib?: string;
   link?: string;
   tickers?: string[];
+  epistemic?: EpistemicMeta;
 }
 
 export interface AiMacroContextItem {
   symbol: string;
   value: string;
   change: number;
+  epistemic?: EpistemicMeta;
 }
 
 export interface AiMarketContext {
@@ -65,6 +76,7 @@ export interface AiMarketContext {
   allocationSummary?: string;
   article?: AiArticleContext;
   macroTickers?: AiMacroContextItem[];
+  epistemic?: EpistemicMeta;
 }
 
 export interface AiTurnInput {
@@ -82,23 +94,34 @@ export function buildContextSummary(context?: AiMarketContext): string {
       .map((m) => `${m.symbol}: ${m.value} (${formatPersen(m.change, 2, true)})`)
       .join(" | ");
     const targetArr = context.provider === "yahoo" ? liveLines : illustrativeLines;
-    targetArr.push(`Indikator Makro: ${macroList}`);
+    const macroMeta = createEpistemicMeta({
+      tier: context.provider === "yahoo" ? "verified_live" : "model_estimate",
+      sourceLabel: context.provider === "yahoo" ? "Yahoo Finance Macro" : "Acuan Makro StocksSense",
+    });
+    targetArr.push(`Indikator Makro: ${macroList} ${formatEpistemicPromptTag(macroMeta)}`);
   }
 
   if (context.stock) {
     const s = context.stock;
+    const stockEpistemic =
+      s.epistemic ??
+      createEpistemicMeta({
+        tier: s.isLive ? "verified_live" : "model_estimate",
+        sourceLabel: s.isLive ? "Yahoo Finance" : "Acuan Riset StocksSense",
+      });
+    const stockTag = formatEpistemicPromptTag(stockEpistemic);
     if (s.isLive) {
       liveLines.push(
-        `Saham Aktif (${s.ticker} - ${s.name}, ${s.sector}): Harga ${formatRupiah(s.price)} (${formatPersen(s.changePercent, 2, true)}), P/E TTM ${formatMultiple(s.peRatio, 1)}, PBV ${formatMultiple(s.pbvRatio, 2)}, Dividend Yield ${formatPersen(s.dividendYield, 1)}${s.targetMeanPrice ? `, Target Harga Wajar (${s.isCurated === false ? "Estimasi 5Th" : "P/E Mean Historis"}) ${formatRupiah(s.targetMeanPrice)}` : ""}.`
+        `Saham Aktif (${s.ticker} - ${s.name}, ${s.sector}): Harga ${formatRupiah(s.price)} (${formatPersen(s.changePercent, 2, true)}), P/E TTM ${s.peRatio > 0 ? formatMultiple(s.peRatio, 1) : "Tidak Terobservasi"}, PBV ${s.pbvRatio > 0 ? formatMultiple(s.pbvRatio, 2) : "Tidak Terobservasi"}, Dividend Yield ${formatPersen(s.dividendYield, 1)}${s.targetMeanPrice ? `, Target Harga Wajar (${s.isCurated === false ? "Estimasi 5Th" : "P/E Mean Historis"}) ${formatRupiah(s.targetMeanPrice)}` : ""}. ${stockTag}`
       );
       if (s.isCurated === false && s.historicalPeMean > 0) {
         liveLines.push(
-          `Estimasi Band 5Th ${s.ticker}: Rerata historis ${formatMultiple(s.historicalPeMean, 1)}${s.roe !== undefined ? `, ROE ${formatPersen(s.roe, 1)}` : ""}${s.der !== undefined ? `, DER ${formatMultiple(s.der, 2)}` : ""}.`
+          `Estimasi Band 5Th ${s.ticker}: Rerata historis ${formatMultiple(s.historicalPeMean, 1)}${s.roe !== undefined ? `, ROE ${formatPersen(s.roe, 1)}` : ", ROE Tidak Terobservasi"}${s.der !== undefined ? `, DER ${formatMultiple(s.der, 2)}` : ", DER Tidak Terobservasi"}.`
         );
       }
     } else {
       illustrativeLines.push(
-        `Saham Aktif (${s.ticker} - ${s.name}, ${s.sector}): Harga acuan ${formatRupiah(s.price)} (${formatPersen(s.changePercent, 2, true)}), P/E ${formatMultiple(s.peRatio, 1)}, PBV ${formatMultiple(s.pbvRatio, 2)}, Div Yield ${formatPersen(s.dividendYield, 1)}${s.targetMeanPrice ? `, Target P/E Mean ${formatRupiah(s.targetMeanPrice)}` : ""}.`
+        `Saham Aktif (${s.ticker} - ${s.name}, ${s.sector}): Harga acuan ${formatRupiah(s.price)} (${formatPersen(s.changePercent, 2, true)}), P/E ${formatMultiple(s.peRatio, 1)}, PBV ${formatMultiple(s.pbvRatio, 2)}, Div Yield ${formatPersen(s.dividendYield, 1)}${s.targetMeanPrice ? `, Target P/E Mean ${formatRupiah(s.targetMeanPrice)}` : ""}. ${stockTag}`
       );
     }
 
@@ -169,6 +192,13 @@ export function buildContextSummary(context?: AiMarketContext): string {
 
   if (context.article) {
     const a = context.article;
+    const articleTag = formatEpistemicPromptTag(
+      a.epistemic ??
+        createEpistemicMeta({
+          tier: a.isLive ? "media_claim" : "model_estimate",
+          sourceLabel: a.publisher || (a.isLive ? "Feed RSS Berita" : "Skenario Ilustrasi"),
+        })
+    );
     if (a.isLive) {
       const metaParts = [a.publisher, a.publishedWib, formatNewsCategoryLabel(a.category)]
         .filter(Boolean)
@@ -177,11 +207,11 @@ export function buildContextSummary(context?: AiMarketContext): string {
         a.tickers && a.tickers.length > 0 ? ` Emiten disebut: ${a.tickers.join(", ")}.` : "";
       const summaryInfo = a.summary ? ` Ringkasan: ${a.summary}` : "";
       liveLines.push(
-        `Berita Pasar Terkini (RSS Live): "${a.title}" (${metaParts}).${tickerInfo}${summaryInfo}`
+        `Berita Pasar Terkini (RSS Live): "${a.title}" (${metaParts}).${tickerInfo}${summaryInfo} ${articleTag}`
       );
     } else {
       illustrativeLines.push(
-        `Artikel Skenario Terbuka (Contoh): "${a.title}" (${formatNewsCategoryLabel(a.category)}). Katalis: ${a.catalyst}. Implikasi: ${a.overallImpact}. Ringkasan: ${a.summary}`
+        `Artikel Skenario Terbuka (Contoh): "${a.title}" (${formatNewsCategoryLabel(a.category)}). Katalis: ${a.catalyst}. Implikasi: ${a.overallImpact}. Ringkasan: ${a.summary} ${articleTag}`
       );
     }
   }

@@ -56,6 +56,8 @@ describe("canvas-export SVG serializer", () => {
     expect(result.svg).toContain("4,35%");
     expect(result.svg).toContain("VIDEO DESK");
     expect(result.svg).toContain("marker-end=");
+    expect(result.svg).toContain("ss-claim-hatch");
+    expect(result.svg).toContain("Terverifikasi");
     expect(result.svg).toContain("</svg>");
   });
 });

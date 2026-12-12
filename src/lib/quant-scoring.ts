@@ -1,6 +1,9 @@
 import { formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
+import { createEpistemicMeta, type EpistemicMeta } from "@/lib/epistemic";
 import type { HealthTone } from "@/lib/stock-health";
 import { snapToIdxTick } from "@/lib/trading-tools";
+
+export type { EpistemicMeta };
 
 /** Indonesia 10Y SUN risk-free proxy (%) and institutional equity risk premium (%) */
 export const INDONESIA_RISK_FREE_RATE_PCT = 6.75;
@@ -70,6 +73,7 @@ export interface QuantFactorBreakdown {
   verdictLabel: string;
   tone: HealthTone;
   rationale: string;
+  epistemic?: EpistemicMeta;
 }
 
 export type QuantGrade = "A+" | "A" | "B+" | "B" | "C" | "D" | "N/A";
@@ -88,6 +92,12 @@ export interface QuantScorecardResult {
   justifiedPbv: JustifiedPbvResult | null;
   earningsYieldSpread: EarningsYieldSpreadResult | null;
   factors: QuantFactorBreakdown[];
+  epistemic: EpistemicMeta;
+  anchorsEpistemic: {
+    graham: EpistemicMeta;
+    justifiedPbv: EpistemicMeta;
+    earningsYieldSpread: EpistemicMeta;
+  };
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -651,6 +661,96 @@ export function evaluateQuantScorecard(input: QuantScoreInput): QuantScorecardRe
       ? `${summaryParts.join(" · ")}.`
       : "Tambahkan data fundamental lengkap untuk evaluasi kuantitatif multi-faktor.";
 
+  const nowIso = new Date().toISOString();
+  const baseTier = input.isLive ? "verified_live" : "model_estimate";
+  const baseSource = input.isLive ? "Yahoo Finance" : "Acuan Riset StocksSense";
+
+  const enrichedFactors: QuantFactorBreakdown[] = factors.map((f) => ({
+    ...f,
+    epistemic: f.available
+      ? createEpistemicMeta({
+          tier: input.isLive ? "model_estimate" : "model_estimate",
+          asOf: nowIso,
+          sourceLabel: input.isLive ? "Kalkulasi Kuantitatif (Input Live)" : "Kalkulasi Kuantitatif (Acuan)",
+          methodNote: f.rationale,
+        })
+      : createEpistemicMeta({
+          tier: "not_observable",
+          asOf: nowIso,
+          sourceLabel: baseSource,
+          unobservableReason: f.rationale,
+        }),
+  }));
+
+  const anchorsEpistemic = {
+    graham: graham
+      ? createEpistemicMeta({
+          tier: "model_estimate",
+          asOf: nowIso,
+          sourceLabel: input.isLive ? "Model Graham (Input Live)" : "Model Graham (Acuan)",
+          methodNote: "√(22,5 × EPS × BVPS) dibulatkan ke fraksi tick BEI.",
+        })
+      : createEpistemicMeta({
+          tier: "not_observable",
+          asOf: nowIso,
+          sourceLabel: baseSource,
+          unobservableReason: "Nilai Graham tidak terobservasi karena EPS atau BVPS bernilai ≤ 0 / kosong.",
+        }),
+    justifiedPbv: justifiedPbv
+      ? createEpistemicMeta({
+          tier: "model_estimate",
+          asOf: nowIso,
+          sourceLabel: input.isLive ? "Gordon ROE Model (Input Live)" : "Gordon ROE Model (Acuan)",
+          methodNote: `Perbandingan PBV pasar terhadap Justified PBV pada Ke ${formatPersen(
+            justifiedPbv.costOfEquityPct,
+            2
+          )}.`,
+        })
+      : createEpistemicMeta({
+          tier: "not_observable",
+          asOf: nowIso,
+          sourceLabel: baseSource,
+          unobservableReason: "Justified PBV tidak terobservasi karena ROE ≤ 0 atau rasio PBV kosong.",
+        }),
+    earningsYieldSpread: earningsYieldSpread
+      ? createEpistemicMeta({
+          tier: "model_estimate",
+          asOf: nowIso,
+          sourceLabel: input.isLive ? "Earnings Yield vs SUN 10Y (Live)" : "Earnings Yield vs SUN 10Y (Acuan)",
+          methodNote: `Selisih 1/PE terhadap acuan obligasi negara ${formatPersen(
+            earningsYieldSpread.riskFreeRatePct,
+            2
+          )}.`,
+        })
+      : createEpistemicMeta({
+          tier: "not_observable",
+          asOf: nowIso,
+          sourceLabel: baseSource,
+          unobservableReason: "Earnings Yield tidak terobservasi karena rasio P/E kosong atau negatif.",
+        }),
+  };
+
+  const scorecardEpistemic = createEpistemicMeta({
+    tier:
+      coverageCount === 0
+        ? "not_observable"
+        : input.isLive && coverageCount === totalFactors
+        ? baseTier
+        : "model_estimate",
+    asOf: nowIso,
+    sourceLabel:
+      input.isLive && coverageCount === totalFactors
+        ? "Yahoo Finance + Quant Engine"
+        : input.isLive
+        ? "Yahoo Finance (Parsial) + Quant Engine"
+        : "Acuan Riset StocksSense",
+    methodNote: `Skor gabungan dihitung dari ${coverageCount}/${totalFactors} faktor fundamental terukur.`,
+    unobservableReason:
+      coverageCount === 0
+        ? "Seluruh faktor kuantitatif belum terobservasi dari sumber kutipan saat ini."
+        : undefined,
+  });
+
   return {
     ticker: input.ticker,
     isFinancialSector: isFinancial,
@@ -664,6 +764,8 @@ export function evaluateQuantScorecard(input: QuantScoreInput): QuantScorecardRe
     graham,
     justifiedPbv,
     earningsYieldSpread,
-    factors,
+    factors: enrichedFactors,
+    epistemic: scorecardEpistemic,
+    anchorsEpistemic,
   };
 }
