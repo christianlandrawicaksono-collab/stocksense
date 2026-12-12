@@ -23,6 +23,7 @@ import type { MarketHistoryPoint, MarketProvider } from "@/lib/market-data";
 import {
   TIME_MACHINE_GRID_X,
   TIME_MACHINE_GRID_Z,
+  resolveVerticalCanvasLabelPositions,
   runTimeMachineSimulation,
   type TimeMachineRegime,
   type TimeMachineSimulationResult,
@@ -912,23 +913,32 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // TP & SL lines
-    for (const [px, col, label] of [
-      [simulation.takeProfitPrice, "#22C55E", `TP ${formatRupiah(simulation.takeProfitPrice)}`],
-      [simulation.stopLossPrice, "#EF4444", `SL ${formatRupiah(simulation.stopLossPrice)}`],
+    // TP & SL lines with vertical label anti-collision
+    const tpY = priceToY(simulation.takeProfitPrice);
+    const slY = priceToY(simulation.stopLossPrice);
+    const labelYs = resolveVerticalCanvasLabelPositions(
+      [
+        { id: "tp", targetY: tpY - 4 },
+        { id: "sl", targetY: slY - 4 },
+      ],
+      { minY: 14, maxY: h - 6, minGapPx: 14 }
+    );
+
+    for (const [key, yLine, col, label] of [
+      ["tp", tpY, "#22C55E", `TP ${formatRupiah(simulation.takeProfitPrice)}`],
+      ["sl", slY, "#EF4444", `SL ${formatRupiah(simulation.stopLossPrice)}`],
     ] as const) {
-      const y = priceToY(px);
       ctx.save();
       ctx.setLineDash([5, 4]);
       ctx.strokeStyle = col;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(padX, y);
-      ctx.lineTo(w - padX, y);
+      ctx.moveTo(padX, yLine);
+      ctx.lineTo(w - padX, yLine);
       ctx.stroke();
       ctx.fillStyle = col;
       ctx.font = "600 10px ui-monospace, monospace";
-      ctx.fillText(label, padX + 4, y - 4);
+      ctx.fillText(label, padX + 4, labelYs[key] ?? yLine - 4);
       ctx.restore();
     }
   }, [simulation, webglStatus]);

@@ -38,6 +38,8 @@ import {
   Video,
 } from "lucide-react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { buildLoginRedirectHref } from "@/lib/auth-client";
 import type { CloudSyncStatus } from "@/components/auth/UserDataProvider";
 import { CANVAS_EVIDENCE_STATUSES } from "@/lib/epistemic";
 import type { CanvasSharedSnapshotSummary } from "@/lib/user-data-server";
@@ -179,6 +181,13 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
   onLoadStarterTemplate,
   onDeleteCurrentBoard,
 }) => {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const canvasLoginHref = buildLoginRedirectHref(pathname, searchParams, {
+    mode: "canvas",
+    board: activeBoard.id,
+  });
+
   return (
     <div
       className="absolute left-3 top-3 z-40 flex items-start gap-2.5 pointer-events-none"
@@ -982,7 +991,7 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
                     cloud agar bisa dilihat atau disalin oleh orang lain.
                   </p>
                   <Link
-                    href="/login?next=%2F%3Fmode%3Dcanvas"
+                    href={canvasLoginHref}
                     className="w-full px-3 py-2 rounded-[6px] bg-[#1E7B85] hover:bg-[#17646D] text-white font-semibold flex items-center justify-center gap-1.5 transition"
                   >
                     <Link2 className="w-3.5 h-3.5" aria-hidden="true" />

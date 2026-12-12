@@ -7,6 +7,7 @@ import {
   buildFallbackPhysicalSnapshot,
   createFirmsNotObservableMeta,
   evaluateThemeCausalMatrix,
+  formatPhysicalEventPinLabel,
   parseBmkgInfoGempaPayload,
   parseGdacsGeoJsonPayload,
   parseNasaFirmsCsvPayload,
@@ -197,5 +198,30 @@ describe("corridor-trackers registry & physical open-data parsers", () => {
     const etagB = buildCorridorsEtag(snapLater);
     expect(etagA).toMatch(/^W\/"corridors:v1:[a-f0-9]{16}"$/);
     expect(etagA).toBe(etagB);
+
+    const quakePinLabel = formatPhysicalEventPinLabel({
+      id: "bmkg:test",
+      source: "bmkg",
+      category: "earthquake",
+      severity: "elevated",
+      title: "Gempa M 5.3",
+      regionLabel: "138 km BaratDaya Sumbawa-NTB",
+      lat: -8.9,
+      lon: 117.1,
+      observedAtIso: "2026-12-12T06:00:00.000Z",
+      observedWib: "12 Des 13.00 WIB",
+      metricLabel: "M 5.3 · 10 km",
+      nearestHubId: "sumbawa_gresik_copper",
+      nearestHubName: "Sumbawa–Gresik",
+      corridorId: "makassar_mahakam_coal",
+      affectedTickers: ["AMMN"],
+      epistemic: {
+        tier: "open_feed_event",
+        asOf: "2026-12-12T06:00:00.000Z",
+        sourceLabel: "BMKG InfoGempa",
+      },
+    });
+    expect(quakePinLabel).toBe("Gempa Sumbawa-NTB");
+    expect(quakePinLabel).not.toContain("Gresik");
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MarketHistoryPoint } from "../market-data";
 import {
   extractReturnCalibration,
+  resolveVerticalCanvasLabelPositions,
   runTimeMachineSimulation,
 } from "../time-machine";
 import { getIdxTickSize } from "../trading-tools";
@@ -181,5 +182,17 @@ describe("time-machine Monte Carlo & IDX bootstrap engine", () => {
     expect(safe.stopLossPrice).toBeLessThan(safe.entryPrice);
     expect(Number.isFinite(safe.expectedR)).toBe(true);
     expect(Number.isFinite(safe.medianFinalPrice)).toBe(true);
+  });
+
+  it("separates nearby vertical canvas axis labels within clamped bounds", () => {
+    const resolved = resolveVerticalCanvasLabelPositions(
+      [
+        { id: "tp", targetY: 8 },
+        { id: "sl", targetY: 14 },
+      ],
+      { minY: 14, maxY: 180, minGapPx: 14 }
+    );
+    expect(resolved.tp).toBeGreaterThanOrEqual(14);
+    expect(resolved.sl - resolved.tp).toBeGreaterThanOrEqual(14);
   });
 });

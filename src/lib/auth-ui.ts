@@ -9,6 +9,132 @@
 export const AUTH_WELCOME_PARAM = "auth_welcome";
 export const AUTH_WELCOME_SESSION_KEY = "stocksense:auth-welcome-pending";
 
+export type WorkspaceAppMode = "berita" | "terminal" | "canvas";
+
+export interface ResolvedWorkspaceDeepLink {
+  mode: WorkspaceAppMode;
+  ticker: string;
+  hasExplicitTicker: boolean;
+  boardId: string | null;
+  preferBeiOverviewTab: boolean;
+}
+
+export function sanitizeInternalTicker(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().toUpperCase();
+  return /^[A-Z]{4}$/.test(cleaned) ? cleaned : null;
+}
+
+export function sanitizeCanvasBoardId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(cleaned) ? cleaned : null;
+}
+
+function toUrlSearchParams(
+  raw: URLSearchParams | string | { toString(): string } | null | undefined
+): URLSearchParams {
+  if (!raw) return new URLSearchParams();
+  if (raw instanceof URLSearchParams) return new URLSearchParams(raw.toString());
+  if (typeof raw === "string") {
+    const cleaned = raw.startsWith("?") ? raw.slice(1) : raw;
+    return new URLSearchParams(cleaned);
+  }
+  return new URLSearchParams(raw.toString());
+}
+
+/**
+ * Resolves deep-link query parameters (`mode`, `ticker` / legacy `saham`, `board`, `view`)
+ * consistently across SSR, client workspace, and auth redirects.
+ */
+export function resolveWorkspaceDeepLink(
+  rawSearchParams: URLSearchParams | string | { toString(): string } | null | undefined
+): ResolvedWorkspaceDeepLink {
+  const params = toUrlSearchParams(rawSearchParams);
+  const rawMode = params.get("mode")?.trim().toLowerCase() ?? "";
+  const explicitTicker =
+    sanitizeInternalTicker(params.get("ticker")) ??
+    sanitizeInternalTicker(params.get("saham"));
+  const boardId = sanitizeCanvasBoardId(params.get("board"));
+  const preferBeiOverviewTab = params.get("view")?.trim().toLowerCase() === "pasar";
+
+  const mode: WorkspaceAppMode =
+    rawMode === "canvas"
+      ? "canvas"
+      : rawMode === "terminal" || (!rawMode && explicitTicker !== null)
+      ? "terminal"
+      : "berita";
+
+  return {
+    mode,
+    ticker: explicitTicker ?? "BBCA",
+    hasExplicitTicker: explicitTicker !== null,
+    boardId,
+    preferBeiOverviewTab,
+  };
+}
+
+/**
+ * Composes a clean workspace URL (`/?mode=...&ticker=...&board=...`) while canonicalizing
+ * legacy `saham=` to `ticker=` and stripping transient parameters.
+ */
+export function buildWorkspacePath(options: {
+  pathname?: string | null;
+  currentSearchParams?: URLSearchParams | string | { toString(): string } | null;
+  mode?: WorkspaceAppMode;
+  ticker?: string | null;
+  board?: string | null;
+  view?: "riset" | "pasar" | null;
+}): string {
+  const params = toUrlSearchParams(options.currentSearchParams);
+  params.delete("berita");
+  params.delete("artikel");
+  params.delete(AUTH_WELCOME_PARAM);
+
+  const legacySaham = sanitizeInternalTicker(params.get("saham"));
+  params.delete("saham");
+  if (legacySaham && !sanitizeInternalTicker(params.get("ticker"))) {
+    params.set("ticker", legacySaham);
+  }
+
+  if (options.mode !== undefined) {
+    params.set("mode", options.mode);
+    if (options.mode !== "canvas" && options.board === undefined) {
+      params.delete("board");
+    }
+  }
+
+  if (options.ticker !== undefined) {
+    const cleanTicker = sanitizeInternalTicker(options.ticker);
+    if (cleanTicker) {
+      params.set("ticker", cleanTicker);
+    } else {
+      params.delete("ticker");
+    }
+  }
+
+  if (options.board !== undefined) {
+    const cleanBoard = sanitizeCanvasBoardId(options.board);
+    if (cleanBoard) {
+      params.set("board", cleanBoard);
+    } else {
+      params.delete("board");
+    }
+  }
+
+  if (options.view !== undefined) {
+    if (options.view === "pasar") {
+      params.set("view", "pasar");
+    } else {
+      params.delete("view");
+    }
+  }
+
+  const basePath = sanitizeCallbackPath(options.pathname || "/").split("?")[0] || "/";
+  const query = params.toString();
+  return query ? `${basePath}?${query}` : basePath;
+}
+
 /**
  * Mencegah Open Redirect Attack: hanya mengizinkan path internal yang diawali tunggal "/".
  */
@@ -23,7 +149,7 @@ export function sanitizeCallbackPath(raw: string | null | undefined): string {
 
 /**
  * Menambahkan query `?auth_welcome=1` (atau `&auth_welcome=1`) ke callback URL internal
- * tanpa merusak parameter seperti `?mode=terminal&saham=BBCA`.
+ * tanpa merusak parameter seperti `?mode=terminal&ticker=BBCA&board=...`.
  */
 export function appendWelcomeFlag(rawPath: string | null | undefined): string {
   const safePath = sanitizeCallbackPath(rawPath);
@@ -34,6 +160,49 @@ export function appendWelcomeFlag(rawPath: string | null | undefined): string {
   const queryStr = params.toString();
   const hashSuffix = hashPart ? `#${hashPart}` : "";
   return `${pathname || "/"}?${queryStr}${hashSuffix}`;
+}
+
+/**
+ * Builds a `/login?next=...` href that preserves full internal deep-link query params
+ * (`?mode=...&ticker=...&board=...`) while excluding transient flags like `auth_welcome`.
+ */
+export function buildLoginRedirectHref(
+  pathname: string | null | undefined,
+  searchParams?: URLSearchParams | string | { toString(): string } | null,
+  overrides?: {
+    mode?: WorkspaceAppMode;
+    ticker?: string | null;
+    board?: string | null;
+  }
+): string {
+  const params = toUrlSearchParams(searchParams);
+  params.delete(AUTH_WELCOME_PARAM);
+
+  if (overrides?.mode !== undefined) {
+    params.set("mode", overrides.mode);
+  }
+  if (overrides?.ticker !== undefined) {
+    const cleanTicker = sanitizeInternalTicker(overrides.ticker);
+    if (cleanTicker) {
+      params.delete("saham");
+      params.set("ticker", cleanTicker);
+    } else {
+      params.delete("ticker");
+    }
+  }
+  if (overrides?.board !== undefined) {
+    const cleanBoard = sanitizeCanvasBoardId(overrides.board);
+    if (cleanBoard) {
+      params.set("board", cleanBoard);
+    } else {
+      params.delete("board");
+    }
+  }
+
+  const cleanPathname = sanitizeCallbackPath(pathname || "/").split("?")[0] || "/";
+  const queryStr = params.toString();
+  const nextPath = sanitizeCallbackPath(queryStr ? `${cleanPathname}?${queryStr}` : cleanPathname);
+  return `/login?next=${encodeURIComponent(nextPath)}`;
 }
 
 export interface AuthErrorGuidance {

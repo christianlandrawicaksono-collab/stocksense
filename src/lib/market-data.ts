@@ -335,22 +335,59 @@ export async function getQuotes(tickers?: string[]): Promise<QuotesResponse> {
   }
 }
 
+interface EtagCacheEntry<T> {
+  etag: string;
+  data: T;
+}
+
+const etagResponseCache = new Map<string, EtagCacheEntry<unknown>>();
+const MAX_CLIENT_ETAG_ENTRIES = 24;
+
+async function fetchJsonWithWeakEtag<T>(
+  url: string,
+  signal?: AbortSignal
+): Promise<T> {
+  const cached = etagResponseCache.get(url) as EtagCacheEntry<T> | undefined;
+  const headers: Record<string, string> = {};
+  if (cached?.etag) {
+    headers["If-None-Match"] = cached.etag;
+  }
+
+  const res = await fetch(url, {
+    method: "GET",
+    cache: "no-cache",
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    ...(signal ? { signal } : {}),
+  });
+
+  if (res.status === 304 && cached) {
+    return cached.data;
+  }
+
+  if (!res.ok) {
+    throw new Error(`HTTP error ${res.status}`);
+  }
+
+  const data = (await res.json()) as T;
+  const nextEtag = res.headers?.get?.("etag")?.trim();
+  if (nextEtag) {
+    if (etagResponseCache.size >= MAX_CLIENT_ETAG_ENTRIES && !etagResponseCache.has(url)) {
+      const oldestKey = etagResponseCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        etagResponseCache.delete(oldestKey);
+      }
+    }
+    etagResponseCache.set(url, { etag: nextEtag, data });
+  }
+  return data;
+}
+
 /**
  * Mengambil indikator makro & indeks pasar global dari server
  */
 export async function getMacroTickers(): Promise<MacroResponse> {
   try {
-    const res = await fetch("/api/macro", {
-      method: "GET",
-      cache: "no-store",
-    });
-
-    if (!res.ok) {
-      throw new Error(`HTTP error ${res.status}`);
-    }
-
-    const data: MacroResponse = await res.json();
-    return data;
+    return await fetchJsonWithWeakEtag<MacroResponse>("/api/macro");
   } catch (error) {
     console.warn("[market-data] getMacroTickers fetch failed:", error);
     const isYahooMode = process.env.NEXT_PUBLIC_MARKET_DATA_PROVIDER === "yahoo";
@@ -508,19 +545,11 @@ export async function getLiveMarketNews(
       : cleanWatchlist.length > 0
       ? `/api/news?watchlist=${encodeURIComponent(cleanWatchlist.join(","))}`
       : "/api/news";
-    const res = await fetch(url, {
-      method: "GET",
-      cache: "no-store",
-      signal,
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP error ${res.status}`);
-    }
-    const data = (await res.json()) as {
+    const data = await fetchJsonWithWeakEtag<{
       provider?: MarketProvider;
       items?: LiveMarketNewsItem[];
       isFallback?: boolean;
-    };
+    }>(url, signal);
     return {
       provider: data.provider || getActiveMarketProvider(),
       items: Array.isArray(data.items) ? data.items : [],
@@ -546,13 +575,10 @@ export async function getScreenerUniverse(
   signal?: AbortSignal
 ): Promise<ScreenerApiResponse | null> {
   try {
-    const res = await fetch(`/api/screener?universe=${encodeURIComponent(universe)}`, {
-      method: "GET",
-      cache: "no-store",
-      signal,
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as ScreenerApiResponse;
+    const data = await fetchJsonWithWeakEtag<ScreenerApiResponse>(
+      `/api/screener?universe=${encodeURIComponent(universe)}`,
+      signal
+    );
     return Array.isArray(data.rows) ? data : null;
   } catch {
     return null;

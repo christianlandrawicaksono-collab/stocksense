@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { buildLoginRedirectHref } from "@/lib/auth-client";
 import {
   Bookmark,
   Briefcase,
@@ -54,11 +55,7 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({ isLight }) => 
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const cleanParams = new URLSearchParams(searchParams.toString());
-  cleanParams.delete("auth_welcome");
-  const cleanQuery = cleanParams.toString();
-  const currentUrl = cleanQuery ? `${pathname}?${cleanQuery}` : pathname || "/";
-  const loginHref = `/login?next=${encodeURIComponent(currentUrl)}`;
+  const loginHref = buildLoginRedirectHref(pathname, searchParams);
 
   useEffect(() => {
     if (!isOpen) return;

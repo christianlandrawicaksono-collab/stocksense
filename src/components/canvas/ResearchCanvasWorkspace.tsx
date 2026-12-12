@@ -78,6 +78,8 @@ interface ResearchCanvasWorkspaceProps {
   quotes: Record<string, MarketQuote>;
   liveNewsItems: LiveMarketNewsItem[];
   macroTickers?: readonly MarketTickerItem[];
+  requestedBoardId?: string | null;
+  onActiveBoardChange?: (boardId: string) => void;
   onOpenTickerInTerminal?: (ticker: string) => void;
 }
 
@@ -131,10 +133,13 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   quotes,
   liveNewsItems,
   macroTickers = [],
+  requestedBoardId = null,
+  onActiveBoardChange,
   onOpenTickerInTerminal,
 }) => {
   const {
     isAuthenticated,
+    isSessionPending,
     syncStatus,
     customWatchlist,
     bookmarkedItems,
@@ -170,12 +175,38 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
   const workspace = draftWorkspace ?? persistedWorkspace;
 
+  const [prevRequestedBoardId, setPrevRequestedBoardId] = useState<string | null>(
+    requestedBoardId
+  );
+  const [boardNavOverrideId, setBoardNavOverrideId] = useState<string | null>(
+    requestedBoardId
+  );
+  if (requestedBoardId !== prevRequestedBoardId) {
+    setPrevRequestedBoardId(requestedBoardId);
+    setBoardNavOverrideId(requestedBoardId);
+  }
+
   const activeBoard = useMemo<CanvasBoard>(() => {
+    const preferredId = boardNavOverrideId ?? workspace.activeBoardId;
     return (
+      workspace.boards.find((b) => b.id === preferredId) ??
       workspace.boards.find((b) => b.id === workspace.activeBoardId) ??
       workspace.boards[0]
     );
-  }, [workspace]);
+  }, [boardNavOverrideId, workspace]);
+
+  useEffect(() => {
+    if (isSessionPending || syncStatus === "loading") return;
+    if (requestedBoardId !== activeBoard.id) {
+      onActiveBoardChange?.(activeBoard.id);
+    }
+  }, [
+    isSessionPending,
+    syncStatus,
+    requestedBoardId,
+    activeBoard.id,
+    onActiveBoardChange,
+  ]);
 
   const isWarm = activeBoard.theme === "warm";
 
@@ -404,6 +435,9 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       const nextActive =
         next.boards.find((b) => b.id === next.activeBoardId) ?? next.boards[0];
       if (nextActive) {
+        if (nextActive.id !== activeBoardRef.current.id) {
+          setBoardNavOverrideId(nextActive.id);
+        }
         activeBoardRef.current = nextActive;
       }
 
@@ -459,6 +493,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       commitWorkspace(
         {
           ...current,
+          activeBoardId: targetId,
           boards: nextBoards,
         },
         options

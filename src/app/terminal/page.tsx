@@ -2,15 +2,19 @@
 
 import { useEffect, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { buildWorkspacePath } from "@/lib/auth-ui";
 
 function TerminalRedirectContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
   useEffect(() => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("mode", "terminal");
-    router.replace(`/?${params.toString()}`);
+    const targetUrl = buildWorkspacePath({
+      pathname: "/",
+      currentSearchParams: searchParams,
+      mode: "terminal",
+    });
+    router.replace(targetUrl);
   }, [searchParams, router]);
 
   return (

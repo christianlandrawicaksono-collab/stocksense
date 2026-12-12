@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   GlobalMarketHubSnapshot,
   GlobalMarketsResponse,
@@ -25,6 +25,7 @@ export function useGlobalMarkets(provider: MarketProvider, enabled: boolean) {
     updatedAt: null,
   });
 
+  const etagRef = useRef<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const refresh = useCallback(() => {
@@ -39,11 +40,29 @@ export function useGlobalMarkets(provider: MarketProvider, enabled: boolean) {
 
     async function loadGlobalMarkets() {
       try {
+        const headers: Record<string, string> = {};
+        if (etagRef.current) {
+          headers["If-None-Match"] = etagRef.current;
+        }
         const res = await fetch("/api/global-markets", {
-          cache: "no-store",
+          cache: "no-cache",
+          headers,
           signal: controller.signal,
         });
+        if (cancelled) return;
+
+        if (res.status === 304) {
+          setState((prev) => ({
+            ...prev,
+            isLoading: false,
+          }));
+          return;
+        }
+
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const nextEtag = res.headers.get("etag");
+        if (nextEtag) etagRef.current = nextEtag;
+
         const json = (await res.json()) as GlobalMarketsResponse;
         if (cancelled) return;
         if (Array.isArray(json.hubs) && json.hubs.length > 0) {

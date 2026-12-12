@@ -158,6 +158,8 @@ export interface ScreenClusterInput {
   label: string;
   secondaryText: string;
   clusterCategory?: string;
+  estimatedWidth?: number;
+  estimatedHeight?: number;
 }
 
 export interface ScreenClusterOutput<T extends ScreenClusterInput = ScreenClusterInput> {
@@ -170,11 +172,22 @@ export interface ScreenClusterOutput<T extends ScreenClusterInput = ScreenCluste
   fade: number;
   label: string;
   secondaryText: string;
+  estimatedWidth: number;
+  estimatedHeight: number;
+}
+
+function estimatePillWidth(label: string, secondaryText: string, explicit?: number): number {
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) {
+    return explicit;
+  }
+  const chars = label.length + (secondaryText ? secondaryText.length + 1 : 0);
+  return Math.max(76, Math.min(210, Math.round(chars * 6.3 + 28)));
 }
 
 /**
  * Clusters projected 2D screen-space DOM markers when dense pins sit closer than thresholdPx,
- * while keeping selected markers standalone and separating remaining label boxes cleanly.
+ * while keeping selected markers standalone and separating remaining label boxes cleanly
+ * using pill-width-aware 2D collision repulsion.
  */
 export function clusterScreenMarkers<T extends ScreenClusterInput>(
   markers: readonly T[],
@@ -183,14 +196,23 @@ export function clusterScreenMarkers<T extends ScreenClusterInput>(
     minDx?: number;
     minDy?: number;
     separationPasses?: number;
+    useEstimatedWidths?: boolean;
+    bounds?: {
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    };
   }
 ): ScreenClusterOutput<T>[] {
   if (markers.length === 0) return [];
 
   const thresholdPx = options?.thresholdPx ?? 56;
-  const minDx = options?.minDx ?? 78;
+  const fallbackMinDx = options?.minDx ?? 78;
   const minDy = options?.minDy ?? 24;
   const passes = options?.separationPasses ?? 4;
+  const useEstimatedWidths = options?.useEstimatedWidths ?? false;
+  const bounds = options?.bounds;
 
   const sorted = [...markers].sort((a, b) => {
     if (Boolean(a.isSelected) !== Boolean(b.isSelected)) {
@@ -231,6 +253,8 @@ export function clusterScreenMarkers<T extends ScreenClusterInput>(
     const avgY = members.reduce((sum, m) => sum + m.y, 0) / members.length;
     const maxFade = members.reduce((best, m) => Math.max(best, m.fade), 0);
     const isCluster = members.length > 1;
+    const finalLabel = isCluster ? `${seed.label} +${members.length - 1}` : seed.label;
+    const finalSecondary = isCluster ? `${members.length} titik` : seed.secondaryText;
 
     clusters.push({
       clusterId: isCluster
@@ -242,8 +266,12 @@ export function clusterScreenMarkers<T extends ScreenClusterInput>(
       x: avgX,
       y: avgY,
       fade: maxFade,
-      label: isCluster ? `${seed.label} +${members.length - 1}` : seed.label,
-      secondaryText: isCluster ? `${members.length} titik` : seed.secondaryText,
+      label: finalLabel,
+      secondaryText: finalSecondary,
+      estimatedWidth: useEstimatedWidths
+        ? estimatePillWidth(finalLabel, finalSecondary, isCluster ? undefined : seed.estimatedWidth)
+        : fallbackMinDx,
+      estimatedHeight: seed.estimatedHeight ?? minDy,
     });
   }
 
@@ -252,13 +280,47 @@ export function clusterScreenMarkers<T extends ScreenClusterInput>(
       for (let j = i + 1; j < clusters.length; j += 1) {
         const a = clusters[i];
         const b = clusters[j];
+        const reqDx = useEstimatedWidths
+          ? (a.estimatedWidth + b.estimatedWidth) * 0.5 + 8
+          : fallbackMinDx;
+        const reqDy = useEstimatedWidths
+          ? (a.estimatedHeight + b.estimatedHeight) * 0.5 + 4
+          : minDy;
+
         const dx = b.x - a.x;
         const dy = b.y - a.y;
-        if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
-          const pushY = dy >= 0 ? minDy - dy : -(minDy + dy);
-          b.y += pushY * 0.78;
-          if (Math.abs(dx) < minDx * 0.65) {
-            b.x += (dx >= 0 ? 1 : -1) * 10;
+        const overlapX = reqDx - Math.abs(dx);
+        const overlapY = reqDy - Math.abs(dy);
+
+        if (overlapX > 0 && overlapY > 0) {
+          const aPinned = Boolean(a.primary.isSelected && !a.isCluster);
+          const bPinned = Boolean(b.primary.isSelected && !b.isCluster);
+          const pushFactorA = aPinned && !bPinned ? 0 : bPinned && !aPinned ? 1 : 0.5;
+          const pushFactorB = 1 - pushFactorA;
+
+          // Prefer vertical separation for stacked labels unless horizontal push is smaller
+          if (overlapY <= overlapX * 0.65 || Math.abs(dx) < reqDx * 0.5) {
+            const dirY = dy >= 0 ? 1 : -1;
+            a.y -= dirY * overlapY * pushFactorA * 0.85;
+            b.y += dirY * overlapY * pushFactorB * 0.85;
+            if (Math.abs(dx) < reqDx * 0.45) {
+              const dirX = dx >= 0 ? 1 : -1;
+              a.x -= dirX * 8 * pushFactorA;
+              b.x += dirX * 8 * pushFactorB;
+            }
+          } else {
+            const dirX = dx >= 0 ? 1 : -1;
+            a.x -= dirX * overlapX * pushFactorA * 0.65;
+            b.x += dirX * overlapX * pushFactorB * 0.65;
+          }
+
+          if (bounds) {
+            const halfA = a.estimatedWidth * 0.5;
+            const halfB = b.estimatedWidth * 0.5;
+            a.x = Math.max(bounds.minX + halfA, Math.min(bounds.maxX - halfA, a.x));
+            b.x = Math.max(bounds.minX + halfB, Math.min(bounds.maxX - halfB, b.x));
+            a.y = Math.max(bounds.minY, Math.min(bounds.maxY, a.y));
+            b.y = Math.max(bounds.minY, Math.min(bounds.maxY, b.y));
           }
         }
       }

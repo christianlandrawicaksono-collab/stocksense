@@ -630,6 +630,44 @@ export function sanitizePlainText(raw: unknown, maxLen: number = 140): string {
     .slice(0, maxLen);
 }
 
+function truncateAtWord(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  const sliced = text.slice(0, maxLen).trim();
+  const lastSpace = sliced.lastIndexOf(" ");
+  if (lastSpace >= Math.floor(maxLen * 0.55)) {
+    return sliced.slice(0, lastSpace).trim();
+  }
+  return sliced;
+}
+
+/**
+ * Produces a concise, non-ambiguous screen label for live physical risk events so
+ * live BMKG/GDACS/Marine beacons never mimic static asset hub names (e.g. "Sumbawa-Gresik").
+ */
+export function formatPhysicalEventPinLabel(ev: PhysicalRiskEvent): string {
+  if (ev.source === "bmkg") {
+    const cleanedRegion = ev.regionLabel
+      .replace(/^\d+\s*km\s+[a-z-]+\s+/i, "")
+      .replace(/\s*\([^)]*\)/g, "")
+      .trim();
+    const place = truncateAtWord(cleanedRegion || "Indonesia", 14);
+    return `Gempa ${place}`;
+  }
+  if (ev.source === "open_meteo_marine") {
+    const shortArea = ev.regionLabel
+      .replace(/^Selat\s+/i, "")
+      .replace(/\s*\([^)]*\)/g, "")
+      .trim();
+    return `Ombak ${truncateAtWord(shortArea || "Laut", 12)}`;
+  }
+  if (ev.source === "nasa_firms") {
+    const firstPart = ev.regionLabel.split(/[–-]/)[0]?.trim() || "RI";
+    return `Hotspot ${truncateAtWord(firstPart, 11)}`;
+  }
+  const gdacsText = truncateAtWord(ev.regionLabel || ev.title, 16);
+  return gdacsText || "Peringatan GDACS";
+}
+
 export function formatIsoToWib(isoDate: string): string {
   const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) return "Terkini";

@@ -610,6 +610,7 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
           isExploreMode={isExploreMode}
           onToggleExploreMode={handleToggleExploreMode}
           showFixedDock={isGlobeDockVisible}
+          avoidLeftRail={!isExploreMode}
           reducedMotion={prefersReducedMotion}
         />
 
@@ -623,7 +624,7 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
               exit={{ opacity: 0, x: -10 }}
               transition={{ duration: 0.25 }}
               aria-label="Navigasi Timeline 5 Region"
-              className="pointer-events-auto hidden lg:flex flex-col gap-3 absolute left-5 top-[56%] -translate-y-1/2 z-20 px-3 py-2.5 bg-[#FBFBFA]/82 backdrop-blur-md border border-[#E3DFD5]/80 shadow-[0_6px_22px_rgba(29,31,35,0.06)]"
+              className="pointer-events-auto hidden lg:flex flex-col gap-3 absolute left-5 top-[50%] -translate-y-1/2 z-20 px-3 py-2.5 bg-[#FBFBFA]/82 backdrop-blur-md border border-[#E3DFD5]/80 shadow-[0_6px_22px_rgba(29,31,35,0.06)]"
             >
               <div className="relative pl-5 py-1 space-y-3">
                 {/* Rel 1px vertikal + progress fill FT Teal */}

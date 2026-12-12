@@ -1,42 +1,72 @@
-import { NextResponse, connection } from "next/server";
-import { buildFallbackGlobalMarkets } from "@/lib/global-markets";
+import { NextRequest, NextResponse, connection } from "next/server";
+import {
+  buildFallbackGlobalMarkets,
+  type GlobalMarketHubSnapshot,
+} from "@/lib/global-markets";
 import { getGlobalMarketsServer } from "@/lib/global-markets-server";
+import {
+  DEFAULT_ETAG_CACHE_CONTROL,
+  FALLBACK_ETAG_CACHE_CONTROL,
+  respondWithWeakEtag,
+} from "@/lib/http-etag";
 
-export async function GET() {
+function buildGlobalMarketsFingerprint(
+  provider: string,
+  isFallback: boolean,
+  hubs: readonly GlobalMarketHubSnapshot[]
+) {
+  return {
+    provider,
+    isFallback,
+    hubs: hubs.map((h) => [
+      h.id,
+      h.session.isOpen,
+      h.session.statusLabel,
+      h.session.detailLabel,
+      h.primaryIndex.value,
+      h.primaryIndex.changePercent,
+      Boolean(h.primaryIndex.isFallback),
+      h.secondaryIndex?.value ?? null,
+      h.secondaryIndex?.changePercent ?? null,
+      h.stocks.map((s) => [s.symbol, s.price, s.changePercent, Boolean(s.isFallback)]),
+    ]),
+  };
+}
+
+export async function GET(request: NextRequest) {
   await connection();
   const providerEnv = process.env.MARKET_DATA_PROVIDER || "illustrative";
 
   try {
     if (providerEnv === "yahoo") {
       const result = await getGlobalMarketsServer();
-      return NextResponse.json(
-        {
+      return respondWithWeakEtag(request, {
+        domain: "global-markets",
+        fingerprint: buildGlobalMarketsFingerprint("yahoo", result.isFallback, result.hubs),
+        payload: {
           provider: "yahoo",
           isFallback: result.isFallback,
           hubs: result.hubs,
           timestamp: new Date().toISOString(),
         },
-        {
-          headers: {
-            "Cache-Control": "no-store, no-cache, must-revalidate",
-          },
-        }
-      );
+        cacheControl: result.isFallback
+          ? FALLBACK_ETAG_CACHE_CONTROL
+          : DEFAULT_ETAG_CACHE_CONTROL,
+      });
     }
 
-    return NextResponse.json(
-      {
+    const fallbackHubs = buildFallbackGlobalMarkets();
+    return respondWithWeakEtag(request, {
+      domain: "global-markets",
+      fingerprint: buildGlobalMarketsFingerprint("illustrative", true, fallbackHubs),
+      payload: {
         provider: "illustrative",
         isFallback: true,
-        hubs: buildFallbackGlobalMarkets(),
+        hubs: fallbackHubs,
         timestamp: new Date().toISOString(),
       },
-      {
-        headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate",
-        },
-      }
-    );
+      cacheControl: DEFAULT_ETAG_CACHE_CONTROL,
+    });
   } catch (error: unknown) {
     const errorMsg =
       error instanceof Error ? error.message : "Failed to load global markets";
