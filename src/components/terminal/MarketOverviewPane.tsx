@@ -52,6 +52,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import type { PhysicalFeedsSnapshot } from "@/lib/corridor-trackers";
 import { CatalystCalendarPanel } from "./CatalystCalendarPanel";
 import { MacroSensitivityMatrix } from "./MacroSensitivityMatrix";
 import { SectorTreemapCanvas } from "./SectorTreemapCanvas";
@@ -63,6 +64,7 @@ interface MarketOverviewPaneProps {
   customWatchlist: string[];
   watchlistNotes: Record<string, WatchlistEntryMeta>;
   liveNewsItems: LiveMarketNewsItem[];
+  corridorSnapshot?: PhysicalFeedsSnapshot | null;
   onSelectStock: (ticker: string) => void;
   onSwitchToNews?: () => void;
   onOpenScreener?: () => void;
@@ -130,6 +132,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
   customWatchlist,
   watchlistNotes,
   liveNewsItems,
+  corridorSnapshot = null,
   onSelectStock,
   onSwitchToNews,
   onOpenScreener,
@@ -568,6 +571,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
               onSelectStock={onSelectStock}
               customWatchlist={customWatchlist}
               quotes={quotes}
+              corridorSnapshot={corridorSnapshot}
             />
           </div>
         )}
@@ -1286,6 +1290,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
               onSelectStock={onSelectStock}
               customWatchlist={customWatchlist}
               quotes={quotes}
+              corridorSnapshot={corridorSnapshot}
             />
           </div>
         </div>

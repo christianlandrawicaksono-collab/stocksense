@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  clusterScreenMarkers,
   computeMarketSpikeHeight,
+  computeOffscreenBadgeDirection,
   computeSubsolarPoint,
   computeSunDirectionLocal,
   formatGeoCoordinates,
+  haversineKm,
+  interpolateGeoWaypoints,
   latLonToSphereCoords,
 } from "../globe-math";
 
@@ -45,5 +49,93 @@ describe("globe-math helpers", () => {
   it("formats geographic coordinates cleanly for HUD display", () => {
     expect(formatGeoCoordinates(-6.2088, 106.8456)).toBe("6.2°S · 106.8°E");
     expect(formatGeoCoordinates(40.7128, -74.006)).toBe("40.7°N · 74.0°W");
+  });
+
+  it("computes haversine distances and ocean waypoint interpolation on sphere radius", () => {
+    expect(haversineKm(-6.21, 106.85, -6.21, 106.85)).toBeCloseTo(0, 5);
+    const jktMorowaliKm = haversineKm(-6.21, 106.85, -2.83, 122.16);
+    expect(jktMorowaliKm).toBeGreaterThan(1650);
+    expect(jktMorowaliKm).toBeLessThan(1850);
+
+    const pts = interpolateGeoWaypoints(
+      [
+        { lat: 26.56, lon: 56.25 },
+        { lat: 6.2, lon: 78.8 },
+        { lat: -6.21, lon: 106.85 },
+      ],
+      1.0038,
+      6
+    );
+    expect(pts.length).toBe(13);
+    for (const p of pts) {
+      expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(1.0038, 4);
+    }
+  });
+
+  it("clusters dense screen markers while keeping selected markers standalone", () => {
+    const res = clusterScreenMarkers(
+      [
+        {
+          id: "ID",
+          x: 200,
+          y: 200,
+          priority: 10,
+          fade: 1,
+          isSelected: true,
+          label: "ID",
+          secondaryText: "+0,6%",
+          clusterCategory: "market",
+        },
+        {
+          id: "SG",
+          x: 215,
+          y: 205,
+          priority: 4,
+          fade: 1,
+          isSelected: false,
+          label: "SG",
+          secondaryText: "-0,2%",
+          clusterCategory: "market",
+        },
+        {
+          id: "hub:cikarang",
+          x: 204,
+          y: 204,
+          priority: 3,
+          fade: 1,
+          isSelected: false,
+          label: "Cikarang DC",
+          secondaryText: "DCII/TLKM",
+          clusterCategory: "physical",
+        },
+        {
+          id: "hub:batam",
+          x: 222,
+          y: 218,
+          priority: 2,
+          fade: 1,
+          isSelected: false,
+          label: "Batam DC",
+          secondaryText: "DCII/ISAT",
+          clusterCategory: "physical",
+        },
+      ],
+      { thresholdPx: 50, minDx: 78, minDy: 24, separationPasses: 4 }
+    );
+
+    const selected = res.find((item) => item.primary.id === "ID");
+    expect(selected).toBeDefined();
+    expect(selected?.isCluster).toBe(false);
+
+    const physCluster = res.find((item) => item.isCluster);
+    expect(physCluster).toBeDefined();
+    expect(physCluster?.members).toHaveLength(2);
+    expect(physCluster?.secondaryText).toBe("2 titik");
+  });
+
+  it("maps 2D edge offsets to 8-way off-screen directional glyphs", () => {
+    expect(computeOffscreenBadgeDirection(-1, -1)).toBe("↖");
+    expect(computeOffscreenBadgeDirection(1, 0)).toBe("→");
+    expect(computeOffscreenBadgeDirection(0, 1)).toBe("↓");
   });
 });

@@ -34,6 +34,7 @@ import {
   type GlobalNewsPinId,
   type GlobeNewsPin,
 } from "@/lib/global-news";
+import type { PhysicalFeedsSnapshot } from "@/lib/corridor-trackers";
 import type { GlobeVisualTheme } from "@/components/terminal/WorldGlobe3D";
 import type { LiveMarketNewsItem, SentimentType } from "@/types/market";
 
@@ -62,6 +63,7 @@ export interface NewsChapterJumpRequest {
 interface NewsWorldScrollytellingProps {
   globalItems: GlobalNewsItem[];
   domesticItems: LiveMarketNewsItem[];
+  corridorSnapshot?: PhysicalFeedsSnapshot | null;
   isLoading: boolean;
   isFallback: boolean;
   updatedAtWib: string;
@@ -386,6 +388,7 @@ const ChapterStoryCard: React.FC<ChapterStoryCardProps> = ({
 export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = ({
   globalItems,
   domesticItems,
+  corridorSnapshot = null,
   isLoading,
   isFallback,
   updatedAtWib,
@@ -592,6 +595,11 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
           newsPins={pins}
           selectedNewsPinId={activePinId}
           onSelectNewsPin={handleSelectNewsPin}
+          corridors={corridorSnapshot?.corridors}
+          physicalHubs={corridorSnapshot?.hubs}
+          physicalEvents={corridorSnapshot?.events}
+          corridorAlerts={corridorSnapshot?.activeCorridorAlerts}
+          onSelectBeiStock={onSelectBeiStock}
           cameraZoomBias={-0.16}
           scrollBehavior="scrollytelling"
           scrollProgressRef={scrollProgressRef}
