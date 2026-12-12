@@ -1,9 +1,24 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Briefcase, Compass, Minus, SlidersHorizontal } from "lucide-react";
+import {
+  Activity,
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Briefcase,
+  Compass,
+  GitBranch,
+  Minus,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { formatDesimal, formatPersen, formatRupiah } from "@/lib/format";
+import {
+  evaluateThemeCausalMatrix,
+  type CausalTickerRole,
+  type PhysicalFeedsSnapshot,
+} from "@/lib/corridor-trackers";
 import {
   MACRO_SHOCK_PRESETS,
   evaluateMacroSectorMatrix,
@@ -19,6 +34,7 @@ import {
 } from "@/lib/macro-sensitivity";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { MarketTickerItem } from "@/types/market";
+import { EpistemicBadge } from "./EpistemicBadge";
 
 interface MacroSensitivityMatrixProps {
   macroTickers: MarketTickerItem[];
@@ -26,6 +42,7 @@ interface MacroSensitivityMatrixProps {
   onSelectStock: (ticker: string) => void;
   customWatchlist?: string[];
   quotes?: Record<string, MarketQuote>;
+  corridorSnapshot?: PhysicalFeedsSnapshot | null;
   compact?: boolean;
 }
 
@@ -81,20 +98,44 @@ function renderSignalPill(signal: MacroSignalKind, netImpulse: number, compact?:
   );
 }
 
+function getCausalTickerRoleClass(role: CausalTickerRole): string {
+  if (role === "TAILWIND") {
+    return "bg-[#22C55E]/12 border-[#22C55E]/35 text-[#22C55E] hover:bg-[#22C55E]/22";
+  }
+  if (role === "HEADWIND") {
+    return "bg-[#EF4444]/12 border-[#EF4444]/35 text-[#F87171] hover:bg-[#EF4444]/22";
+  }
+  return "bg-[#141B27] border-white/[0.12] text-[#5EEAD4] hover:bg-[#1E7B85] hover:text-white";
+}
+
 export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
   macroTickers,
   provider,
   onSelectStock,
   customWatchlist = [],
   quotes = {},
+  corridorSnapshot = null,
   compact = false,
 }) => {
   const { paperPortfolio } = useUserCloudData();
+  const [matrixView, setMatrixView] = useState<"sector" | "themes">("sector");
   const [matrixMode, setMatrixMode] = useState<"live" | "whatif">("live");
   const [shockOverrides, setShockOverrides] = useState<MacroShockOverrides>(
     () => ({ ...MACRO_SHOCK_PRESETS[0].shocks })
   );
   const [activePresetId, setActivePresetId] = useState<string>("rupiah_yield_crisis");
+
+  const themeRows = useMemo(
+    () => evaluateThemeCausalMatrix(macroTickers, corridorSnapshot),
+    [macroTickers, corridorSnapshot]
+  );
+  const [selectedThemeId, setSelectedThemeId] = useState<string>(
+    () => themeRows[0]?.id ?? "ai_datacentre_ri"
+  );
+  const activeTheme = useMemo(
+    () => themeRows.find((t) => t.id === selectedThemeId) ?? themeRows[0],
+    [themeRows, selectedThemeId]
+  );
 
   const matrix = useMemo(
     () =>
@@ -169,73 +210,270 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
   return (
     <div
       className={`space-y-2.5 text-xs font-sans ${
-        compact && matrixMode === "whatif" ? "max-h-[410px] overflow-y-auto terminal-scroll pr-0.5" : ""
+        compact && (matrixMode === "whatif" || matrixView === "themes")
+          ? "max-h-[410px] overflow-y-auto terminal-scroll pr-0.5"
+          : ""
       }`}
     >
-      {/* Top Macro Mode Toggle & Summary Strip */}
+      {/* Top View & Macro Mode Toggle + Summary Strip */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
           <div
             className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]"
             role="group"
-            aria-label="Mode matriks sensitivitas makro"
+            aria-label="Pilih tampilan matriks makro atau tema kausal"
           >
             <button
               type="button"
-              onClick={() => setMatrixMode("live")}
+              onClick={() => setMatrixView("sector")}
               className={`px-2 py-0.5 rounded transition ${
-                matrixMode === "live"
-                  ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                matrixView === "sector"
+                  ? "bg-[#161C29] text-white font-semibold"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Live Makro
+              Matriks Sektor
             </button>
             <button
               type="button"
-              onClick={() => setMatrixMode("whatif")}
+              onClick={() => setMatrixView("themes")}
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition ${
-                matrixMode === "whatif"
+                matrixView === "themes"
                   ? "bg-[#1E7B85] text-white font-semibold"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              <SlidersHorizontal className="w-2.5 h-2.5" aria-hidden="true" />
-              <span>Simulasi What-If</span>
+              <GitBranch className="w-2.5 h-2.5" aria-hidden="true" />
+              <span>Rantai Kausal &amp; Tema</span>
             </button>
           </div>
 
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0E15] border border-white/[0.07] text-slate-300">
-            <Compass className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
-            <span>Tailwind:</span>
-            <strong className="text-[#22C55E]">
-              {matrix.strongestTailwindSector?.sectorLabel ?? "Seimbang"}
-            </strong>
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0E15] border border-white/[0.07] text-slate-300">
-            <span>Headwind:</span>
-            <strong className="text-[#F87171]">
-              {matrix.strongestHeadwindSector?.sectorLabel ?? "Seimbang"}
-            </strong>
-          </span>
+          {matrixView === "sector" && (
+            <>
+              <div
+                className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]"
+                role="group"
+                aria-label="Mode matriks sensitivitas makro"
+              >
+                <button
+                  type="button"
+                  onClick={() => setMatrixMode("live")}
+                  className={`px-2 py-0.5 rounded transition ${
+                    matrixMode === "live"
+                      ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Live Makro
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMatrixMode("whatif")}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition ${
+                    matrixMode === "whatif"
+                      ? "bg-[#1E7B85] text-white font-semibold"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Simulasi What-If</span>
+                </button>
+              </div>
+
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0E15] border border-white/[0.07] text-slate-300">
+                <Compass className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+                <span>Tailwind:</span>
+                <strong className="text-[#22C55E]">
+                  {matrix.strongestTailwindSector?.sectorLabel ?? "Seimbang"}
+                </strong>
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0E15] border border-white/[0.07] text-slate-300">
+                <span>Headwind:</span>
+                <strong className="text-[#F87171]">
+                  {matrix.strongestHeadwindSector?.sectorLabel ?? "Seimbang"}
+                </strong>
+              </span>
+            </>
+          )}
         </div>
 
         <span
           className={`px-2 py-0.5 rounded border text-[9.5px] font-mono ${
-            matrixMode === "whatif"
+            matrixView === "themes"
+              ? "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]"
+              : matrixMode === "whatif"
               ? "bg-amber-500/15 border-amber-500/35 text-amber-300"
               : provider === "yahoo" && matrix.activeDriverCount > 0
               ? "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]"
               : "bg-white/[0.04] border-white/[0.08] text-slate-400"
           }`}
         >
-          {matrixMode === "whatif"
+          {matrixView === "themes"
+            ? `${themeRows.length} Tema Fisik → BEI`
+            : matrixMode === "whatif"
             ? "Skenario What-If"
             : provider === "yahoo" && matrix.activeDriverCount > 0
             ? `Live Makro (${matrix.activeDriverCount}/${matrix.drivers.length})`
             : "Model Transmisi Ilustrasi"}
         </span>
       </div>
+
+      {matrixView === "themes" ? (
+        <div className="space-y-2">
+          {/* Strip Status Sumber Open-Data Fisik */}
+          {corridorSnapshot && (
+            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-[#080A0F] border border-white/[0.06] px-2.5 py-1.5 text-[10px]">
+              <div className="flex items-center gap-1.5 text-slate-300">
+                <Activity className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+                <span className="font-medium">Feed Koridor Fisik:</span>
+                <span className="font-mono text-slate-400">
+                  {corridorSnapshot.events.length} sinyal aktif
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                <EpistemicBadge meta={corridorSnapshot.sourceStatuses.bmkg} labelOverride="BMKG" compact />
+                <EpistemicBadge meta={corridorSnapshot.sourceStatuses.gdacs} labelOverride="GDACS" compact />
+                <EpistemicBadge meta={corridorSnapshot.sourceStatuses.marine} labelOverride="Marine" compact />
+                <EpistemicBadge
+                  meta={corridorSnapshot.sourceStatuses.firms}
+                  labelOverride={
+                    corridorSnapshot.sourceStatuses.firms.tier === "not_observable"
+                      ? "FIRMS: N/A"
+                      : "FIRMS"
+                  }
+                  compact
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Grid Theme-to-Ticker Resolver */}
+          <div className={`grid gap-2 ${compact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"}`}>
+            {themeRows.map((theme) => {
+              const isSelected = activeTheme?.id === theme.id;
+              const statusClass =
+                theme.tone === "amber"
+                  ? "bg-amber-500/15 border-amber-500/35 text-amber-300"
+                  : theme.tone === "emerald"
+                  ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[#22C55E]"
+                  : "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]";
+
+              return (
+                <div
+                  key={theme.id}
+                  onClick={() => setSelectedThemeId(theme.id)}
+                  className={`rounded-lg border p-2.5 space-y-2 transition cursor-pointer ${
+                    isSelected
+                      ? "bg-[#0E1420] border-[#2DD4BF]/55 ring-1 ring-[#2DD4BF]/25"
+                      : "bg-[#080A0F] border-white/[0.07] hover:border-white/[0.16]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-100 text-[11.5px] leading-snug">
+                        {theme.title}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5 truncate tnum">
+                        {theme.liveMacroSignalText}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 rounded border font-mono text-[9px] font-semibold ${statusClass}`}
+                    >
+                      {theme.statusLabel}
+                    </span>
+                  </div>
+
+                  {/* 2-Link Causal Chain */}
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-stretch gap-1.5 text-[10px]">
+                    <div className="rounded bg-[#0B0E15] border border-white/[0.06] p-1.5 space-y-0.5">
+                      <div className="font-mono text-[9px] uppercase tracking-wider text-[#2DD4BF] font-semibold">
+                        {theme.link1Label}
+                      </div>
+                      <p className="text-slate-300 leading-relaxed line-clamp-2">
+                        {theme.link1Detail}
+                      </p>
+                      <div className="text-[9.5px] font-mono text-amber-300/90 truncate">
+                        {theme.livePhysicalSignalText}
+                      </div>
+                    </div>
+
+                    <div className="hidden sm:flex items-center justify-center text-slate-500">
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </div>
+
+                    <div className="rounded bg-[#0B0E15] border border-white/[0.06] p-1.5 space-y-0.5">
+                      <div className="font-mono text-[9px] uppercase tracking-wider text-emerald-300 font-semibold">
+                        {theme.link2Label}
+                      </div>
+                      <p className="text-slate-300 leading-relaxed line-clamp-3">
+                        {theme.link2Detail}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Affected Tickers + Provenance */}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {theme.tickers.map((t) => (
+                        <button
+                          key={`${theme.id}-${t.ticker}`}
+                          type="button"
+                          title={t.channel}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectStock(t.ticker);
+                          }}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-bold transition ${getCausalTickerRoleClass(
+                            t.role
+                          )}`}
+                        >
+                          <span>{t.ticker}</span>
+                          <span className="text-[8.5px] opacity-80">
+                            {t.role === "TAILWIND" ? "+" : t.role === "HEADWIND" ? "-" : "•"}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <EpistemicBadge meta={theme.epistemic} compact />
+                      {theme.secondaryEpistemic && (
+                        <EpistemicBadge
+                          meta={theme.secondaryEpistemic}
+                          labelOverride="FIRMS N/A"
+                          compact
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {activeTheme && (
+            <div className="rounded-lg bg-[#0B0E15] border border-white/[0.07] p-2 text-[10px] text-slate-400 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="font-semibold text-slate-200">
+                  Detail Kanal Transmisi: {activeTheme.title}
+                </span>
+                <span className="font-mono text-[9.5px] text-slate-500">
+                  Klik kode saham untuk buka chart &amp; valuasi BEI
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                {activeTheme.tickers.map((t) => (
+                  <span key={`detail-${activeTheme.id}-${t.ticker}`}>
+                    <strong className="font-mono text-[#2DD4BF]">{t.ticker}:</strong> {t.channel}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* What-If Scenario Controls (Presets + Driver Sliders) */}
       {matrixMode === "whatif" && (
@@ -529,6 +767,8 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
           <span>Model sensitivitas struktural BEI (bukan jaminan arah harian)</span>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

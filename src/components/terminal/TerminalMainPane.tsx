@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect, useCallback, useRef, useSyncExtern
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import { STOCKS_DATA, HISTORICAL_SERIES, IHSG_HISTORICAL } from "@/data/stocksData";
+import { IDX_UNIVERSE_BY_TICKER } from "@/lib/idx-universe";
 import {
   getChartPrefsServerSnapshot,
   parseChartPreferencesJson,
@@ -528,25 +529,52 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
         calendarEvents: liveProfileForTicker?.calendarEvents,
       };
     }
+    const universeFallback = IDX_UNIVERSE_BY_TICKER.get(selectedTicker);
     return {
       ticker: selectedTicker,
-      name: customProfile?.name || quote?.name || `${selectedTicker} Tbk`,
-      sector: customProfile?.sector || "Bursa Efek Indonesia",
+      name: customProfile?.name || quote?.name || universeFallback?.name || `${selectedTicker} Tbk`,
+      sector: customProfile?.sector || universeFallback?.sector || "Bursa Efek Indonesia",
       subsector: customProfile?.subsector || "Saham Tercatat BEI",
-      currentPrice: customProfile?.currentPrice ?? quote?.price ?? 0,
-      change1D: customProfile?.changePercent ?? quote?.changePercent ?? 0,
-      marketCapTrillion: customProfile?.marketCapTrillion ?? quote?.marketCapTrillion ?? 0,
-      peRatio: customProfile?.peRatio ?? quote?.peRatio ?? 0,
+      currentPrice:
+        customProfile?.currentPrice ??
+        quote?.price ??
+        (provider !== "yahoo" ? universeFallback?.fallback.price : undefined) ??
+        0,
+      change1D:
+        customProfile?.changePercent ??
+        quote?.changePercent ??
+        (provider !== "yahoo" ? universeFallback?.fallback.changePercent : undefined) ??
+        0,
+      marketCapTrillion:
+        customProfile?.marketCapTrillion ??
+        quote?.marketCapTrillion ??
+        (provider !== "yahoo" ? universeFallback?.fallback.marketCapTrillion : undefined) ??
+        0,
+      peRatio:
+        customProfile?.peRatio ??
+        quote?.peRatio ??
+        (provider !== "yahoo" ? universeFallback?.fallback.peRatio : undefined) ??
+        0,
       historicalPeMean: 0,
       peSd1Plus: 0,
       peSd1Minus: 0,
       peSd2Plus: 0,
       peSd2Minus: 0,
-      pbvRatio: customProfile?.pbvRatio ?? quote?.pbvRatio ?? 0,
+      pbvRatio:
+        customProfile?.pbvRatio ??
+        quote?.pbvRatio ??
+        (provider !== "yahoo" ? universeFallback?.fallback.pbvRatio : undefined) ??
+        0,
       historicalPbvMean: 0,
-      roe: customProfile?.roe,
-      der: customProfile?.der,
-      dividendYield: customProfile?.dividendYield ?? quote?.dividendYield ?? 0,
+      roe:
+        customProfile?.roe ?? (provider !== "yahoo" ? universeFallback?.fallback.roe : undefined),
+      der:
+        customProfile?.der ?? (provider !== "yahoo" ? universeFallback?.fallback.der : undefined),
+      dividendYield:
+        customProfile?.dividendYield ??
+        quote?.dividendYield ??
+        (provider !== "yahoo" ? universeFallback?.fallback.dividendYield : undefined) ??
+        0,
       payoutRatio: customProfile?.payoutRatio,
       hasLiveRoe: Boolean(customProfile?.hasLiveRoe),
       hasLiveDer: Boolean(customProfile?.hasLiveDer),
@@ -558,7 +586,11 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
       calendarEvents: customProfile?.calendarEvents,
       description:
         customProfile?.description ||
-        `Emiten ${selectedTicker}.JK yang diperdagangkan di Bursa Efek Indonesia melalui Yahoo Finance.`,
+        (provider === "yahoo"
+          ? `Emiten ${selectedTicker}.JK yang diperdagangkan di Bursa Efek Indonesia melalui Yahoo Finance.`
+          : universeFallback
+          ? `Emiten ${universeFallback.name} (${selectedTicker}) pada semesta LQ45 BEI — mode data ilustrasi (aktifkan Yahoo Finance untuk kutipan live).`
+          : `Emiten ${selectedTicker}.JK pada Bursa Efek Indonesia — mode data ilustrasi hanya memuat profil kurasi & semesta LQ45 (aktifkan MARKET_DATA_PROVIDER=yahoo untuk metrik live emiten ini).`),
       strengths: [] as string[],
       risks: [] as string[],
     };

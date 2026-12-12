@@ -27,6 +27,7 @@ import {
   formatGlobalIndexValue,
   summarizeGlobalSentiment,
 } from "@/lib/global-markets";
+import type { PhysicalFeedsSnapshot } from "@/lib/corridor-trackers";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { WatchlistEntryMeta } from "@/lib/watchlist";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
@@ -57,6 +58,7 @@ interface UnifiedGlobalCommandDeckProps {
   customWatchlist: string[];
   watchlistNotes: Record<string, WatchlistEntryMeta>;
   liveNewsItems: LiveMarketNewsItem[];
+  corridorSnapshot?: PhysicalFeedsSnapshot | null;
   onSelectBeiStock: (ticker: string) => void;
   onAskAiGlobalHub: (hub: GlobalMarketHubSnapshot) => void;
   onJumpToResearch: () => void;
@@ -91,6 +93,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
   customWatchlist,
   watchlistNotes,
   liveNewsItems,
+  corridorSnapshot = null,
   onSelectBeiStock,
   onAskAiGlobalHub,
   onJumpToResearch,
@@ -269,6 +272,14 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                     hubs={hubs}
                     selectedHubId={selectedHubId}
                     onSelectHub={handleSelectHub}
+                    corridors={corridorSnapshot?.corridors}
+                    physicalHubs={corridorSnapshot?.hubs}
+                    physicalEvents={corridorSnapshot?.events}
+                    corridorAlerts={corridorSnapshot?.activeCorridorAlerts}
+                    onSelectBeiStock={(ticker) => {
+                      onSelectBeiStock(ticker);
+                      onJumpToResearch();
+                    }}
                     scrollProgressRef={scrollProgressRef}
                     reducedMotion={Boolean(shouldReduceMotion)}
                   />
@@ -579,6 +590,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                         customWatchlist={customWatchlist}
                         watchlistNotes={watchlistNotes}
                         liveNewsItems={liveNewsItems}
+                        corridorSnapshot={corridorSnapshot}
                         onSelectStock={(t) => {
                           onSelectBeiStock(t);
                           onJumpToResearch();

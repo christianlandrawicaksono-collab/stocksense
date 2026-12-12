@@ -86,3 +86,200 @@ export function formatGeoCoordinates(lat: number, lon: number): string {
   const lonDir = lon >= 0 ? "E" : "W";
   return `${Math.abs(lat).toFixed(1)}°${latDir} · ${Math.abs(lon).toFixed(1)}°${lonDir}`;
 }
+
+export interface GeoPoint {
+  lat: number;
+  lon: number;
+}
+
+/**
+ * Great-circle distance between two (lat, lon) coordinates in kilometers.
+ */
+export function haversineKm(latA: number, lonA: number, latB: number, lonB: number): number {
+  const R = 6371;
+  const dLat = (latB - latA) * DEG2RAD;
+  const dLon = (lonB - lonA) * DEG2RAD;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(latA * DEG2RAD) *
+      Math.cos(latB * DEG2RAD) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+  return R * c;
+}
+
+/**
+ * Interpolates spherical surface 3D points along ordered geographic waypoints
+ * so maritime/commodity corridor splines hug ocean lanes without slicing through land.
+ */
+export function interpolateGeoWaypoints(
+  waypoints: readonly GeoPoint[],
+  radius: number = 1.0038,
+  samplesPerSegment: number = 10
+): Vec3[] {
+  if (waypoints.length === 0) return [];
+  if (waypoints.length === 1) {
+    return [latLonToSphereCoords(waypoints[0].lat, waypoints[0].lon, radius)];
+  }
+
+  const out: Vec3[] = [];
+  const segCount = Math.max(2, samplesPerSegment);
+
+  for (let i = 0; i < waypoints.length - 1; i += 1) {
+    const a = latLonToSphereCoords(waypoints[i].lat, waypoints[i].lon, 1);
+    const b = latLonToSphereCoords(waypoints[i + 1].lat, waypoints[i + 1].lon, 1);
+    const startIdx = i === 0 ? 0 : 1;
+
+    for (let s = startIdx; s <= segCount; s += 1) {
+      const t = s / segCount;
+      const vx = a.x + (b.x - a.x) * t;
+      const vy = a.y + (b.y - a.y) * t;
+      const vz = a.z + (b.z - a.z) * t;
+      const len = Math.hypot(vx, vy, vz) || 1;
+      out.push({
+        x: (vx / len) * radius,
+        y: (vy / len) * radius,
+        z: (vz / len) * radius,
+      });
+    }
+  }
+
+  return out;
+}
+
+export interface ScreenClusterInput {
+  id: string;
+  x: number;
+  y: number;
+  priority: number;
+  fade: number;
+  isSelected?: boolean;
+  label: string;
+  secondaryText: string;
+  clusterCategory?: string;
+}
+
+export interface ScreenClusterOutput<T extends ScreenClusterInput = ScreenClusterInput> {
+  clusterId: string;
+  primary: T;
+  members: T[];
+  isCluster: boolean;
+  x: number;
+  y: number;
+  fade: number;
+  label: string;
+  secondaryText: string;
+}
+
+/**
+ * Clusters projected 2D screen-space DOM markers when dense pins sit closer than thresholdPx,
+ * while keeping selected markers standalone and separating remaining label boxes cleanly.
+ */
+export function clusterScreenMarkers<T extends ScreenClusterInput>(
+  markers: readonly T[],
+  options?: {
+    thresholdPx?: number;
+    minDx?: number;
+    minDy?: number;
+    separationPasses?: number;
+  }
+): ScreenClusterOutput<T>[] {
+  if (markers.length === 0) return [];
+
+  const thresholdPx = options?.thresholdPx ?? 56;
+  const minDx = options?.minDx ?? 78;
+  const minDy = options?.minDy ?? 24;
+  const passes = options?.separationPasses ?? 4;
+
+  const sorted = [...markers].sort((a, b) => {
+    if (Boolean(a.isSelected) !== Boolean(b.isSelected)) {
+      return a.isSelected ? -1 : 1;
+    }
+    return b.priority - a.priority;
+  });
+
+  const clusters: ScreenClusterOutput<T>[] = [];
+  const consumed = new Set<string>();
+
+  for (let i = 0; i < sorted.length; i += 1) {
+    const seed = sorted[i];
+    if (consumed.has(seed.id)) continue;
+    consumed.add(seed.id);
+
+    const members: T[] = [seed];
+    if (!seed.isSelected && thresholdPx > 0) {
+      for (let j = i + 1; j < sorted.length; j += 1) {
+        const cand = sorted[j];
+        if (consumed.has(cand.id) || cand.isSelected) continue;
+        if (
+          seed.clusterCategory &&
+          cand.clusterCategory &&
+          seed.clusterCategory !== cand.clusterCategory
+        ) {
+          continue;
+        }
+        const dist = Math.hypot(cand.x - seed.x, cand.y - seed.y);
+        if (dist <= thresholdPx) {
+          consumed.add(cand.id);
+          members.push(cand);
+        }
+      }
+    }
+
+    const avgX = members.reduce((sum, m) => sum + m.x, 0) / members.length;
+    const avgY = members.reduce((sum, m) => sum + m.y, 0) / members.length;
+    const maxFade = members.reduce((best, m) => Math.max(best, m.fade), 0);
+    const isCluster = members.length > 1;
+
+    clusters.push({
+      clusterId: isCluster
+        ? `cluster:${members.map((m) => m.id).sort().join("+")}`
+        : seed.id,
+      primary: seed,
+      members,
+      isCluster,
+      x: avgX,
+      y: avgY,
+      fade: maxFade,
+      label: isCluster ? `${seed.label} +${members.length - 1}` : seed.label,
+      secondaryText: isCluster ? `${members.length} titik` : seed.secondaryText,
+    });
+  }
+
+  for (let pass = 0; pass < passes; pass += 1) {
+    for (let i = 0; i < clusters.length; i += 1) {
+      for (let j = i + 1; j < clusters.length; j += 1) {
+        const a = clusters[i];
+        const b = clusters[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
+          const pushY = dy >= 0 ? minDy - dy : -(minDy + dy);
+          b.y += pushY * 0.78;
+          if (Math.abs(dx) < minDx * 0.65) {
+            b.x += (dx >= 0 ? 1 : -1) * 10;
+          }
+        }
+      }
+    }
+  }
+
+  return clusters;
+}
+
+/**
+ * Returns an 8-way directional arrow glyph for an off-screen/horizon-occluded target vector.
+ */
+export function computeOffscreenBadgeDirection(dx: number, dy: number): string {
+  if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return "↗";
+  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  if (angleDeg >= -22.5 && angleDeg < 22.5) return "→";
+  if (angleDeg >= 22.5 && angleDeg < 67.5) return "↘";
+  if (angleDeg >= 67.5 && angleDeg < 112.5) return "↓";
+  if (angleDeg >= 112.5 && angleDeg < 157.5) return "↙";
+  if (angleDeg >= 157.5 || angleDeg < -157.5) return "←";
+  if (angleDeg >= -157.5 && angleDeg < -112.5) return "↖";
+  if (angleDeg >= -112.5 && angleDeg < -67.5) return "↑";
+  return "↗";
+}

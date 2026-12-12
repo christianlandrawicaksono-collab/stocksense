@@ -7,17 +7,44 @@ import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from "geojson";
 import worldAtlasRaw from "world-atlas/countries-110m.json";
-import { Cloud, Compass, Eye, EyeOff, Grid3X3, Layers, Minus, Plus, RotateCcw, SunMoon } from "lucide-react";
+import {
+  Activity,
+  Cloud,
+  Compass,
+  Eye,
+  EyeOff,
+  Grid3X3,
+  Layers,
+  Minus,
+  Plus,
+  RotateCcw,
+  Route,
+  SunMoon,
+  X,
+} from "lucide-react";
 import { formatPersen } from "@/lib/format";
 import {
+  clusterScreenMarkers,
   computeMarketSpikeHeight,
+  computeOffscreenBadgeDirection,
   computeSubsolarPoint,
   computeSunDirectionLocal,
   formatGeoCoordinates,
+  interpolateGeoWaypoints,
   latLonToSphereCoords,
+  type ScreenClusterInput,
 } from "@/lib/globe-math";
+import {
+  PHYSICAL_ASSET_HUBS,
+  STRATEGIC_CORRIDORS,
+  type CorridorAlertStatus,
+  type PhysicalAssetHub,
+  type PhysicalRiskEvent,
+  type StrategicCorridor,
+} from "@/lib/corridor-trackers";
 import type { GlobalMarketHubSnapshot, GlobalMarketId } from "@/lib/global-markets";
 import type { GlobalNewsPinId, GlobeNewsPin } from "@/lib/global-news";
+import { EpistemicBadge } from "./EpistemicBadge";
 
 interface GlobeDisplayMarker {
   id: string;
@@ -36,7 +63,27 @@ interface GlobeDisplayMarker {
   isJakartaOrigin: boolean;
 }
 
+interface GlobePhysicalOverlayMarker {
+  id: string;
+  kind: "hub" | "event";
+  label: string;
+  secondaryText: string;
+  tooltip: string;
+  lat: number;
+  lon: number;
+  corridorId?: string;
+  hubId?: string;
+  eventId?: string;
+  severity: "normal" | "elevated" | "critical";
+  accentHexNum: number;
+  dotClass: string;
+  secondaryClass: string;
+}
+
 export type GlobeVisualTheme = "dark-orbital" | "editorial-atlas" | "editorial-cartography";
+
+const MAX_CLUSTER_PILLS = 12;
+const MAX_OFFSCREEN_BADGES = 3;
 
 interface WorldGlobe3DProps {
   hubs?: GlobalMarketHubSnapshot[];
@@ -45,6 +92,13 @@ interface WorldGlobe3DProps {
   newsPins?: GlobeNewsPin[];
   selectedNewsPinId?: GlobalNewsPinId;
   onSelectNewsPin?: (pin: GlobeNewsPin) => void;
+  corridors?: readonly StrategicCorridor[];
+  physicalHubs?: readonly PhysicalAssetHub[];
+  physicalEvents?: readonly PhysicalRiskEvent[];
+  corridorAlerts?: Record<string, CorridorAlertStatus>;
+  selectedCorridorId?: string | null;
+  onSelectCorridor?: (corridor: StrategicCorridor | null) => void;
+  onSelectBeiStock?: (ticker: string) => void;
   cameraZoomBias?: number;
   scrollBehavior?: "pullback" | "scrollytelling";
   scrollProgressRef?: React.RefObject<number>;
@@ -588,6 +642,13 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   newsPins,
   selectedNewsPinId = "US",
   onSelectNewsPin,
+  corridors = STRATEGIC_CORRIDORS,
+  physicalHubs = PHYSICAL_ASSET_HUBS,
+  physicalEvents = [],
+  corridorAlerts,
+  selectedCorridorId: controlledCorridorId,
+  onSelectCorridor,
+  onSelectBeiStock,
   cameraZoomBias = 0,
   scrollBehavior = "pullback",
   scrollProgressRef,
@@ -609,6 +670,35 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   const isEditorialLight = visualTheme !== "dark-orbital";
   const isCartography = visualTheme === "editorial-cartography";
   const activeMarkerId: string = isNewsMode ? selectedNewsPinId : selectedHubId;
+
+  const [internalCorridorId, setInternalCorridorId] = useState<string | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const activeCorridorId =
+    controlledCorridorId !== undefined ? controlledCorridorId : internalCorridorId;
+
+  const setActiveCorridor = useCallback(
+    (corridor: StrategicCorridor | null) => {
+      if (controlledCorridorId === undefined) {
+        setInternalCorridorId(corridor?.id ?? null);
+      }
+      onSelectCorridor?.(corridor);
+    },
+    [controlledCorridorId, onSelectCorridor]
+  );
+
+  const effectiveCorridorAlerts = useMemo<Record<string, CorridorAlertStatus>>(() => {
+    if (corridorAlerts) return corridorAlerts;
+    const map: Record<string, CorridorAlertStatus> = {};
+    for (const c of corridors) map[c.id] = "normal";
+    for (const ev of physicalEvents) {
+      if (!ev.corridorId) continue;
+      if (ev.severity === "critical") map[ev.corridorId] = "disrupted";
+      else if (ev.severity === "elevated" && map[ev.corridorId] !== "disrupted") {
+        map[ev.corridorId] = "elevated";
+      }
+    }
+    return map;
+  }, [corridorAlerts, corridors, physicalEvents]);
 
   const displayMarkers = useMemo<GlobeDisplayMarker[]>(() => {
     if (newsPins && newsPins.length > 0) {
@@ -704,18 +794,181 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
     });
   }, [hubs, selectedHubId, newsPins, selectedNewsPinId, isEditorialLight]);
 
+  const physicalOverlayMarkers = useMemo<GlobePhysicalOverlayMarker[]>(() => {
+    const hubMarkers: GlobePhysicalOverlayMarker[] = physicalHubs.map((hub) => {
+      const alertStatus = effectiveCorridorAlerts[hub.corridorId] ?? "normal";
+      const severity: GlobePhysicalOverlayMarker["severity"] =
+        alertStatus === "disrupted"
+          ? "critical"
+          : alertStatus === "elevated"
+          ? "elevated"
+          : "normal";
+      const accentHexNum = isEditorialLight
+        ? severity === "critical"
+          ? 0x990f3d
+          : severity === "elevated"
+          ? 0xb45309
+          : hub.kind === "digital_ai"
+          ? 0x0d7680
+          : hub.kind === "chokepoint"
+          ? 0x0f5499
+          : 0x0d6343
+        : severity === "critical"
+        ? 0xef4444
+        : severity === "elevated"
+        ? 0xf59e0b
+        : hub.kind === "digital_ai"
+        ? 0x2dd4bf
+        : hub.kind === "chokepoint"
+        ? 0x38bdf8
+        : 0x22c55e;
+
+      const dotClass =
+        severity === "critical"
+          ? isEditorialLight
+            ? "bg-[#990F3D]"
+            : "bg-[#EF4444]"
+          : severity === "elevated"
+          ? isEditorialLight
+            ? "bg-[#B45309]"
+            : "bg-[#F59E0B]"
+          : hub.kind === "digital_ai"
+          ? isEditorialLight
+            ? "bg-[#0D7680]"
+            : "bg-[#2DD4BF]"
+          : hub.kind === "chokepoint"
+          ? isEditorialLight
+            ? "bg-[#0F5499]"
+            : "bg-[#38BDF8]"
+          : isEditorialLight
+          ? "bg-[#0D6343]"
+          : "bg-[#22C55E]";
+
+      return {
+        id: `hub:${hub.id}`,
+        kind: "hub",
+        label: hub.shortLabel,
+        secondaryText: hub.tickers.slice(0, 2).join("/"),
+        tooltip: `${hub.name} (${hub.regionLabel}) · ${hub.tickers.join(", ")}`,
+        lat: hub.lat,
+        lon: hub.lon,
+        corridorId: hub.corridorId,
+        hubId: hub.id,
+        severity,
+        accentHexNum,
+        dotClass,
+        secondaryClass: isEditorialLight ? "text-[#5A6068]" : "text-slate-400",
+      };
+    });
+
+    const eventMarkers: GlobePhysicalOverlayMarker[] = physicalEvents.map((ev) => {
+      const severity: GlobePhysicalOverlayMarker["severity"] =
+        ev.severity === "critical"
+          ? "critical"
+          : ev.severity === "elevated"
+          ? "elevated"
+          : "normal";
+      const accentHexNum = isEditorialLight
+        ? severity === "critical"
+          ? 0x990f3d
+          : 0xb45309
+        : severity === "critical"
+        ? 0xef4444
+        : 0xf59e0b;
+
+      return {
+        id: `ev:${ev.id}`,
+        kind: "event",
+        label: ev.nearestHubName || ev.regionLabel.slice(0, 14),
+        secondaryText: ev.metricLabel,
+        tooltip: `${ev.title} (${ev.observedWib})`,
+        lat: ev.lat,
+        lon: ev.lon,
+        corridorId: ev.corridorId,
+        eventId: ev.id,
+        severity,
+        accentHexNum,
+        dotClass:
+          severity === "critical"
+            ? isEditorialLight
+              ? "bg-[#990F3D]"
+              : "bg-[#EF4444]"
+            : isEditorialLight
+            ? "bg-[#B45309]"
+            : "bg-[#F59E0B]",
+        secondaryClass:
+          severity === "critical"
+            ? isEditorialLight
+              ? "text-[#990F3D]"
+              : "text-[#F87171]"
+            : isEditorialLight
+            ? "text-[#B45309]"
+            : "text-amber-300",
+      };
+    });
+
+    return [...hubMarkers, ...eventMarkers];
+  }, [physicalHubs, physicalEvents, effectiveCorridorAlerts, isEditorialLight]);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const labelElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const clusterPoolRef = useRef<(HTMLButtonElement | null)[]>([]);
+  const offscreenPoolRef = useRef<(HTMLButtonElement | null)[]>([]);
   const markersRef = useRef<GlobeDisplayMarker[]>(displayMarkers);
+  const physicalMarkersRef = useRef<GlobePhysicalOverlayMarker[]>(physicalOverlayMarkers);
+  const corridorsRef = useRef<readonly StrategicCorridor[]>(corridors);
+  const corridorAlertsRef = useRef<Record<string, CorridorAlertStatus>>(effectiveCorridorAlerts);
+  const activeCorridorIdRef = useRef<string | null>(activeCorridorId);
+  const selectedEventIdRef = useRef<string | null>(selectedEventId);
   const activeMarkerIdRef = useRef<string>(activeMarkerId);
   const reducedMotionRef = useRef(reducedMotion);
   const cameraZoomBiasRef = useRef(cameraZoomBias);
   const scrollBehaviorRef = useRef(scrollBehavior);
   const visualThemeRef = useRef<GlobeVisualTheme>(visualTheme);
   const isEditorialLightRef = useRef<boolean>(isEditorialLight);
+  const seamlessRef = useRef<boolean>(seamless);
+
+  const initialMarker = displayMarkers.find((m) => m.id === activeMarkerId) ?? displayMarkers[0];
+  const targetRotRef = useRef<{ rotX: number; rotY: number }>(
+    initialMarker
+      ? getTargetRotationForLatLon(initialMarker.lat, initialMarker.lon)
+      : getTargetRotationForLatLon(-6.2088, 106.8456)
+  );
+  const targetZoomRef = useRef<number>(
+    Math.max(MIN_CAMERA_Z, Math.min(MAX_CAMERA_Z, BASE_CAMERA_Z + cameraZoomBias))
+  );
+  const userInteractedAtRef = useRef<number>(0);
 
   const handleSelectMarker = useCallback(
     (id: string) => {
+      if (id.startsWith("hub:")) {
+        const hubId = id.slice(4);
+        const hub = physicalHubs.find((h) => h.id === hubId);
+        if (hub) {
+          setSelectedEventId(null);
+          const corridor = corridors.find((c) => c.id === hub.corridorId) ?? null;
+          setActiveCorridor(corridor);
+          targetRotRef.current = getTargetRotationForLatLon(hub.lat, hub.lon);
+          userInteractedAtRef.current = Date.now();
+        }
+        return;
+      }
+      if (id.startsWith("ev:")) {
+        const evId = id.slice(3);
+        const ev = physicalEvents.find((e) => e.id === evId);
+        if (ev) {
+          setSelectedEventId(ev.id);
+          const corridor = ev.corridorId
+            ? corridors.find((c) => c.id === ev.corridorId) ?? null
+            : null;
+          if (corridor) setActiveCorridor(corridor);
+          targetRotRef.current = getTargetRotationForLatLon(ev.lat, ev.lon);
+          userInteractedAtRef.current = Date.now();
+        }
+        return;
+      }
+
+      setSelectedEventId(null);
       if (newsPins && newsPins.length > 0) {
         const pin = newsPins.find((p) => p.id === id);
         if (pin) onSelectNewsPin?.(pin);
@@ -723,7 +976,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
       }
       onSelectHub?.(id as GlobalMarketId);
     },
-    [newsPins, onSelectNewsPin, onSelectHub]
+    [newsPins, onSelectNewsPin, onSelectHub, physicalHubs, physicalEvents, corridors, setActiveCorridor]
   );
   const handleSelectMarkerRef = useRef(handleSelectMarker);
 
@@ -731,10 +984,14 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   const [solarMode, setSolarMode] = useState(true);
   const [showClouds, setShowClouds] = useState(true);
   const [showDots, setShowDots] = useState(true);
+  const [showCorridors, setShowCorridors] = useState(true);
+  const [showPhysicalRisks, setShowPhysicalRisks] = useState(true);
 
   const solarModeRef = useRef(solarMode);
   const showCloudsRef = useRef(showClouds);
   const showDotsRef = useRef(showDots);
+  const showCorridorsRef = useRef(showCorridors);
+  const showPhysicalRisksRef = useRef(showPhysicalRisks);
 
   useEffect(() => {
     handleSelectMarkerRef.current = handleSelectMarker;
@@ -743,6 +1000,26 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   useEffect(() => {
     markersRef.current = displayMarkers;
   }, [displayMarkers]);
+
+  useEffect(() => {
+    physicalMarkersRef.current = physicalOverlayMarkers;
+  }, [physicalOverlayMarkers]);
+
+  useEffect(() => {
+    corridorsRef.current = corridors;
+  }, [corridors]);
+
+  useEffect(() => {
+    corridorAlertsRef.current = effectiveCorridorAlerts;
+  }, [effectiveCorridorAlerts]);
+
+  useEffect(() => {
+    activeCorridorIdRef.current = activeCorridorId;
+  }, [activeCorridorId]);
+
+  useEffect(() => {
+    selectedEventIdRef.current = selectedEventId;
+  }, [selectedEventId]);
 
   useEffect(() => {
     activeMarkerIdRef.current = activeMarkerId;
@@ -766,6 +1043,10 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   }, [visualTheme]);
 
   useEffect(() => {
+    seamlessRef.current = seamless;
+  }, [seamless]);
+
+  useEffect(() => {
     solarModeRef.current = solarMode;
   }, [solarMode]);
 
@@ -777,16 +1058,25 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
     showDotsRef.current = showDots;
   }, [showDots]);
 
-  const initialMarker = displayMarkers.find((m) => m.id === activeMarkerId) ?? displayMarkers[0];
-  const targetRotRef = useRef<{ rotX: number; rotY: number }>(
-    initialMarker
-      ? getTargetRotationForLatLon(initialMarker.lat, initialMarker.lon)
-      : getTargetRotationForLatLon(-6.2088, 106.8456)
-  );
-  const targetZoomRef = useRef<number>(
-    Math.max(MIN_CAMERA_Z, Math.min(MAX_CAMERA_Z, BASE_CAMERA_Z + cameraZoomBias))
-  );
-  const userInteractedAtRef = useRef<number>(0);
+  useEffect(() => {
+    showCorridorsRef.current = showCorridors;
+  }, [showCorridors]);
+
+  useEffect(() => {
+    showPhysicalRisksRef.current = showPhysicalRisks;
+  }, [showPhysicalRisks]);
+
+  useEffect(() => {
+    if (!activeCorridorId && !selectedEventId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedEventId(null);
+        setActiveCorridor(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeCorridorId, selectedEventId, setActiveCorridor]);
 
   useEffect(() => {
     const active = displayMarkers.find((m) => m.id === activeMarkerId);
@@ -796,22 +1086,55 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   }, [activeMarkerId, displayMarkers]);
 
   const handleZoomIn = useCallback(() => {
-    targetZoomRef.current = Math.max(MIN_CAMERA_Z, targetZoomRef.current - 0.3);
+    targetZoomRef.current = Math.max(MIN_CAMERA_Z, targetZoomRef.current - 0.35);
   }, []);
 
   const handleZoomOut = useCallback(() => {
-    targetZoomRef.current = Math.min(MAX_CAMERA_Z, targetZoomRef.current + 0.3);
+    targetZoomRef.current = Math.min(MAX_CAMERA_Z, targetZoomRef.current + 0.35);
   }, []);
 
   const handleResetView = useCallback(() => {
     const w = containerRef.current?.clientWidth ?? 640;
     const baseZ = (w < 460 ? MOBILE_CAMERA_Z : BASE_CAMERA_Z) + cameraZoomBiasRef.current;
     targetZoomRef.current = Math.max(MIN_CAMERA_Z, Math.min(MAX_CAMERA_Z, baseZ));
+    setSelectedEventId(null);
+    setActiveCorridor(null);
     const active = markersRef.current.find((m) => m.id === activeMarkerIdRef.current);
     targetRotRef.current = active
       ? getTargetRotationForLatLon(active.lat, active.lon)
       : getTargetRotationForLatLon(-6.2088, 106.8456);
+  }, [setActiveCorridor]);
+
+  const handleClusterClick = useCallback((el: HTMLButtonElement) => {
+    const lat = Number(el.dataset.lat);
+    const lon = Number(el.dataset.lon);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      targetRotRef.current = getTargetRotationForLatLon(lat, lon);
+      targetZoomRef.current = Math.max(MIN_CAMERA_Z, targetZoomRef.current - 0.65);
+      userInteractedAtRef.current = Date.now();
+    }
   }, []);
+
+  const handleOffscreenBadgeClick = useCallback(
+    (el: HTMLButtonElement) => {
+      const lat = Number(el.dataset.lat);
+      const lon = Number(el.dataset.lon);
+      const corridorId = el.dataset.corridorId || "";
+      const eventId = el.dataset.eventId || "";
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        targetRotRef.current = getTargetRotationForLatLon(lat, lon);
+        userInteractedAtRef.current = Date.now();
+      }
+      if (eventId) {
+        setSelectedEventId(eventId);
+      }
+      if (corridorId) {
+        const matched = corridors.find((c) => c.id === corridorId) ?? null;
+        if (matched) setActiveCorridor(matched);
+      }
+    },
+    [corridors, setActiveCorridor]
+  );
 
   const countryFeatures = useMemo(() => extractCountryFeatures(), []);
   const selectedMarker = useMemo(
@@ -821,6 +1144,14 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   const selectedNewsPin = useMemo(
     () => (newsPins && newsPins.length > 0 ? newsPins.find((p) => p.id === selectedNewsPinId) ?? newsPins[0] : null),
     [newsPins, selectedNewsPinId]
+  );
+  const activeCorridor = useMemo(
+    () => (activeCorridorId ? corridors.find((c) => c.id === activeCorridorId) ?? null : null),
+    [activeCorridorId, corridors]
+  );
+  const activePhysicalEvent = useMemo(
+    () => (selectedEventId ? physicalEvents.find((e) => e.id === selectedEventId) ?? null : null),
+    [selectedEventId, physicalEvents]
   );
 
   const [solarUtcLabel, setSolarUtcLabel] = useState<string>(
@@ -836,7 +1167,13 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
 
   const highlightUpdaterRef = useRef<((isoNumeric: string) => void) | null>(null);
   const dynamicDataUpdaterRef = useRef<
-    ((nextMarkers: GlobeDisplayMarker[], nextSelectedId: string) => void) | null
+    ((
+      nextMarkers: GlobeDisplayMarker[],
+      nextSelectedId: string,
+      nextCorridors: readonly StrategicCorridor[],
+      nextPhysicalMarkers: GlobePhysicalOverlayMarker[],
+      nextAlerts: Record<string, CorridorAlertStatus>
+    ) => void) | null
   >(null);
 
   useEffect(() => {
@@ -845,9 +1182,15 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
       highlightUpdaterRef.current(active.isoNumeric);
     }
     if (dynamicDataUpdaterRef.current) {
-      dynamicDataUpdaterRef.current(displayMarkers, activeMarkerId);
+      dynamicDataUpdaterRef.current(
+        displayMarkers,
+        activeMarkerId,
+        corridors,
+        physicalOverlayMarkers,
+        effectiveCorridorAlerts
+      );
     }
-  }, [displayMarkers, activeMarkerId]);
+  }, [displayMarkers, activeMarkerId, corridors, physicalOverlayMarkers, effectiveCorridorAlerts]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1064,7 +1407,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
     orbitalRing.rotation.y = 0.24;
     scene.add(orbitalRing);
 
-    // 6. 3D Vertical Spikes, Radar Ripples & Glowing Tube Arcs
+    // 6. 3D Vertical Spikes, Radar Ripples, Glowing Tube Arcs, Corridor Splines & Physical Hubs
     interface MarkerEntry {
       id: string;
       tipPos: THREE.Vector3;
@@ -1074,33 +1417,81 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
       isPulsing: boolean;
     }
 
+    interface PhysicalEntry {
+      id: string;
+      kind: "hub" | "event";
+      label: string;
+      secondaryText: string;
+      lat: number;
+      lon: number;
+      corridorId?: string;
+      eventId?: string;
+      severity: "normal" | "elevated" | "critical";
+      pos: THREE.Vector3;
+      ringMesh?: THREE.Mesh;
+    }
+
+    interface CorridorMeshEntry {
+      corridor: StrategicCorridor;
+      mat: THREE.MeshBasicMaterial;
+      baseOpacity: number;
+    }
+
+    interface ArcMaterialEntry {
+      markerId: string;
+      mat: THREE.ShaderMaterial;
+      defaultBaseOpacity: number;
+    }
+
     const markersGroup = new THREE.Group();
     const arcsGroup = new THREE.Group();
+    const corridorsGroup = new THREE.Group();
+    const physicalHubsGroup = new THREE.Group();
+    const physicalEventsGroup = new THREE.Group();
+    globeGroup.add(corridorsGroup);
+    globeGroup.add(physicalHubsGroup);
+    globeGroup.add(physicalEventsGroup);
     globeGroup.add(markersGroup);
     globeGroup.add(arcsGroup);
 
     const markerEntries: MarkerEntry[] = [];
-    const cometMaterials: THREE.ShaderMaterial[] = [];
+    const physicalEntries: PhysicalEntry[] = [];
+    const corridorMeshes: CorridorMeshEntry[] = [];
+    const arcMaterialEntries: ArcMaterialEntry[] = [];
     const dynamicDisposables: (THREE.BufferGeometry | THREE.Material)[] = [];
     const hitMeshes: THREE.Mesh[] = [];
 
     const capGeo = new THREE.SphereGeometry(0.011, 14, 14);
     const hitGeo = new THREE.SphereGeometry(0.072, 12, 12);
     const pulseRingGeo = new THREE.RingGeometry(0.018, 0.026, 28);
+    const physicalDiamondGeo = new THREE.OctahedronGeometry(0.0115, 0);
+    const physicalEventGeo = new THREE.OctahedronGeometry(0.0145, 0);
 
     const clearDynamicVisuals = () => {
       while (markersGroup.children.length > 0) markersGroup.remove(markersGroup.children[0]);
       while (arcsGroup.children.length > 0) arcsGroup.remove(arcsGroup.children[0]);
+      while (corridorsGroup.children.length > 0) corridorsGroup.remove(corridorsGroup.children[0]);
+      while (physicalHubsGroup.children.length > 0) {
+        physicalHubsGroup.remove(physicalHubsGroup.children[0]);
+      }
+      while (physicalEventsGroup.children.length > 0) {
+        physicalEventsGroup.remove(physicalEventsGroup.children[0]);
+      }
       for (const d of dynamicDisposables) d.dispose();
       dynamicDisposables.length = 0;
       markerEntries.length = 0;
-      cometMaterials.length = 0;
+      physicalEntries.length = 0;
+      corridorMeshes.length = 0;
+      arcMaterialEntries.length = 0;
       hitMeshes.length = 0;
     };
 
     const rebuildVisuals = (
       currentMarkers: GlobeDisplayMarker[],
-      activeId: string
+      activeId: string,
+      currentCorridors: readonly StrategicCorridor[],
+      currentPhysicalMarkers: GlobePhysicalOverlayMarker[],
+      currentAlerts: Record<string, CorridorAlertStatus>
     ) => {
       clearDynamicVisuals();
 
@@ -1205,17 +1596,140 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
             (index * 0.13) % 1,
             isEditorialLightRef.current
           );
+          const defaultBaseOpacity = cometMat.uniforms.uBaseOpacity.value as number;
           dynamicDisposables.push(tubeGeo, cometMat);
-          cometMaterials.push(cometMat);
+          arcMaterialEntries.push({
+            markerId: marker.id,
+            mat: cometMat,
+            defaultBaseOpacity,
+          });
 
           const tubeMesh = new THREE.Mesh(tubeGeo, cometMat);
           arcsGroup.add(tubeMesh);
         }
       });
+
+      // Layer 1.0038: Ocean-hugging Strategic Maritime & Commodity Corridor Splines
+      for (const corridor of currentCorridors) {
+        const pts = interpolateGeoWaypoints(corridor.waypoints, EARTH_RADIUS * 1.0038, 7).map(
+          (p) => new THREE.Vector3(p.x, p.y, p.z)
+        );
+        if (pts.length < 2) continue;
+
+        const alertStatus = currentAlerts[corridor.id] ?? "normal";
+        const colorHex = isEditorialLightRef.current
+          ? alertStatus === "disrupted"
+            ? 0x990f3d
+            : alertStatus === "elevated"
+            ? 0xb45309
+            : corridor.kind === "digital_ai"
+            ? 0x0d7680
+            : corridor.kind === "commodity"
+            ? 0x0d6343
+            : 0x0f5499
+          : alertStatus === "disrupted"
+          ? 0xef4444
+          : alertStatus === "elevated"
+          ? 0xf59e0b
+          : corridor.kind === "digital_ai"
+          ? 0x2dd4bf
+          : corridor.kind === "commodity"
+          ? 0x22c55e
+          : 0x38bdf8;
+
+        const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.35);
+        const tubeGeo = new THREE.TubeGeometry(
+          curve,
+          Math.max(24, pts.length * 2),
+          alertStatus === "normal" ? 0.0029 : 0.0041,
+          5,
+          false
+        );
+        const baseOpacity = alertStatus === "disrupted" ? 0.78 : alertStatus === "elevated" ? 0.68 : 0.48;
+        const tubeMat = new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: baseOpacity,
+          depthWrite: false,
+        });
+        dynamicDisposables.push(tubeGeo, tubeMat);
+        corridorMeshes.push({ corridor, mat: tubeMat, baseOpacity });
+        corridorsGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+      }
+
+      // Layer 1.006: Physical Asset Hubs & Live Physical Risk Beacons
+      for (const pm of currentPhysicalMarkers) {
+        const isEvent = pm.kind === "event";
+        const basePos = latLonToVector3(
+          pm.lat,
+          pm.lon,
+          EARTH_RADIUS * (isEvent ? 1.012 : 1.008)
+        );
+        const targetGroup = isEvent ? physicalEventsGroup : physicalHubsGroup;
+
+        const beaconMat = new THREE.MeshBasicMaterial({
+          color: pm.accentHexNum,
+          transparent: true,
+          opacity: isEvent ? 0.94 : 0.85,
+        });
+        dynamicDisposables.push(beaconMat);
+        const beaconMesh = new THREE.Mesh(
+          isEvent ? physicalEventGeo : physicalDiamondGeo,
+          beaconMat
+        );
+        beaconMesh.position.copy(basePos);
+        beaconMesh.lookAt(basePos.clone().multiplyScalar(2));
+        targetGroup.add(beaconMesh);
+
+        let ringMesh: THREE.Mesh | undefined;
+        if (isEvent || pm.severity !== "normal") {
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: pm.accentHexNum,
+            transparent: true,
+            opacity: isEvent ? 0.7 : 0.42,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          dynamicDisposables.push(ringMat);
+          ringMesh = new THREE.Mesh(pulseRingGeo, ringMat);
+          ringMesh.position.copy(basePos.clone().multiplyScalar(0.996));
+          ringMesh.lookAt(basePos.clone().multiplyScalar(2));
+          targetGroup.add(ringMesh);
+        }
+
+        const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+        dynamicDisposables.push(hitMat);
+        const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+        hitMesh.position.copy(basePos);
+        hitMesh.scale.setScalar(0.75);
+        hitMesh.userData = { markerId: pm.id };
+        targetGroup.add(hitMesh);
+        hitMeshes.push(hitMesh);
+
+        physicalEntries.push({
+          id: pm.id,
+          kind: pm.kind,
+          label: pm.label,
+          secondaryText: pm.secondaryText,
+          lat: pm.lat,
+          lon: pm.lon,
+          corridorId: pm.corridorId,
+          eventId: pm.eventId,
+          severity: pm.severity,
+          pos: basePos,
+          ringMesh,
+        });
+      }
     };
 
     dynamicDataUpdaterRef.current = rebuildVisuals;
-    rebuildVisuals(markersRef.current, activeMarkerIdRef.current);
+    rebuildVisuals(
+      markersRef.current,
+      activeMarkerIdRef.current,
+      corridorsRef.current,
+      physicalMarkersRef.current,
+      corridorAlertsRef.current
+    );
     const initialActive = markersRef.current.find((m) => m.id === activeMarkerIdRef.current);
     if (initialActive) {
       updateHighlightCountry(initialActive.isoNumeric);
@@ -1325,6 +1839,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
 
     const worldPosScratch = new THREE.Vector3();
     const camDirScratch = new THREE.Vector3();
+    const normalScratch = new THREE.Vector3();
     const projScratch = new THREE.Vector3();
     const atlasBorderCol = new THREE.Color(0xfbfbfa);
     const cartoBorderCol = new THREE.Color(0x262a33);
@@ -1438,10 +1953,56 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
       }
       orbitalRing.rotation.z = elapsed * (isReduced ? 0 : 0.035);
 
-      // Animate comet trails along all 3D tube arcs
+      // Layer visibility + Focus Dimming (Aureum EO geospatial focus discipline)
+      const corridorsVisible = showCorridorsRef.current;
+      const risksVisible = showPhysicalRisksRef.current;
+      corridorsGroup.visible = corridorsVisible;
+      physicalHubsGroup.visible = corridorsVisible;
+      physicalEventsGroup.visible = risksVisible;
+
+      const focusCorridorId = activeCorridorIdRef.current;
+      const activeHubOrPin = activeMarkerIdRef.current;
+
+      for (const cm of corridorMeshes) {
+        let targetOpacity = cm.baseOpacity;
+        if (focusCorridorId) {
+          targetOpacity = cm.corridor.id === focusCorridorId ? 0.9 : 0.12;
+        } else if (activeHubOrPin && activeHubOrPin !== "ID") {
+          const isLinked =
+            cm.corridor.linkedMarketHubIds.includes(activeHubOrPin as GlobalMarketId) ||
+            cm.corridor.linkedNewsPinIds.includes(activeHubOrPin as GlobalNewsPinId);
+          targetOpacity = isLinked ? Math.max(0.68, cm.baseOpacity) : 0.16;
+        }
+        cm.mat.opacity += (targetOpacity - cm.mat.opacity) * Math.min(1, dt * 8);
+      }
+
+      // Animate comet trails along all 3D tube arcs with Focus Dimming
       const shaderTime = isReduced ? 0.5 : elapsed;
-      for (const cm of cometMaterials) {
-        cm.uniforms.uTime.value = shaderTime;
+      for (const arc of arcMaterialEntries) {
+        arc.mat.uniforms.uTime.value = shaderTime;
+        const targetBase = focusCorridorId
+          ? 0.08
+          : arc.markerId === activeHubOrPin
+          ? arc.defaultBaseOpacity
+          : activeHubOrPin && activeHubOrPin !== "ID"
+          ? 0.11
+          : arc.defaultBaseOpacity;
+        arc.mat.uniforms.uBaseOpacity.value +=
+          (targetBase - (arc.mat.uniforms.uBaseOpacity.value as number)) * Math.min(1, dt * 8);
+      }
+
+      // Animate physical event rings
+      for (const pe of physicalEntries) {
+        if (!pe.ringMesh) continue;
+        if (!isReduced) {
+          const speed = pe.severity === "critical" ? 1.35 : 0.9;
+          const wave = ((elapsed * speed + pe.pos.x) % 1 + 1) % 1;
+          pe.ringMesh.scale.setScalar(1 + wave * 2.5);
+          (pe.ringMesh.material as THREE.MeshBasicMaterial).opacity = (1 - wave) * 0.72;
+        } else {
+          pe.ringMesh.scale.setScalar(1.25);
+          (pe.ringMesh.material as THREE.MeshBasicMaterial).opacity = 0.45;
+        }
       }
 
       // Animate dual concentric radar ripples on surface
@@ -1469,19 +2030,17 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
 
       renderer.render(scene, camera);
 
-      // Project 3D spike tips to HTML HUD labels with 4-pass collision separation
+      // Project 3D markers & physical hubs/events to screen-space DOM with auto-clustering + offscreen edge badges
       globeGroup.updateMatrixWorld();
 
-      interface ProjectedLabel {
-        id: string;
+      interface ProjectedNode extends ScreenClusterInput {
         el: HTMLButtonElement;
-        x: number;
-        y: number;
-        fade: number;
-        priority: number;
+        corridorId?: string;
+        lat: number;
+        lon: number;
       }
 
-      const visibleLabels: ProjectedLabel[] = [];
+      const projectedNodes: ProjectedNode[] = [];
 
       for (const m of markerEntries) {
         const el = labelElsRef.current.get(m.id);
@@ -1489,21 +2048,28 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
 
         worldPosScratch.copy(m.tipPos).applyMatrix4(globeGroup.matrixWorld);
         camDirScratch.copy(camera.position).sub(worldPosScratch).normalize();
-        const surfaceNormal = worldPosScratch.clone().normalize();
-        const facing = surfaceNormal.dot(camDirScratch);
+        normalScratch.copy(worldPosScratch).normalize();
+        const facing = normalScratch.dot(camDirScratch);
 
         if (facing > 0.16) {
           projScratch.copy(worldPosScratch).project(camera);
           const sx = (projScratch.x * 0.5 + 0.5) * canvasW;
           const sy = (-projScratch.y * 0.5 + 0.5) * canvasH;
           const fade = Math.min(1, (facing - 0.16) / 0.24);
-          visibleLabels.push({
+          const meta = markersRef.current.find((item) => item.id === m.id);
+          projectedNodes.push({
             id: m.id,
             el,
             x: sx,
             y: sy,
             fade,
-            priority: m.id === activeMarkerIdRef.current ? 10 : facing,
+            priority: m.id === activeMarkerIdRef.current ? 10 : 2 + facing,
+            isSelected: m.id === activeMarkerIdRef.current,
+            label: meta?.label ?? m.id,
+            secondaryText: meta?.secondaryText ?? "",
+            clusterCategory: "market",
+            lat: meta?.lat ?? 0,
+            lon: meta?.lon ?? 0,
           });
         } else {
           el.style.opacity = "0";
@@ -1511,34 +2077,196 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         }
       }
 
-      visibleLabels.sort((a, b) => b.priority - a.priority);
-      const minDx = 76;
-      const minDy = 24;
-      for (let pass = 0; pass < 4; pass += 1) {
-        for (let i = 0; i < visibleLabels.length; i += 1) {
-          for (let j = i + 1; j < visibleLabels.length; j += 1) {
-            const a = visibleLabels[i];
-            const b = visibleLabels[j];
-            const dx = b.x - a.x;
-            const dy = b.y - a.y;
-            if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
-              const pushY = dy >= 0 ? minDy - dy : -(minDy + dy);
-              b.y += pushY * 0.78;
-              if (Math.abs(dx) < minDx * 0.65) {
-                b.x += (dx >= 0 ? 1 : -1) * 10;
-              }
-            }
+      interface OffscreenCandidate {
+        id: string;
+        label: string;
+        lat: number;
+        lon: number;
+        corridorId?: string;
+        eventId?: string;
+        dx: number;
+        dy: number;
+        priority: number;
+      }
+      const offscreenCandidates: OffscreenCandidate[] = [];
+
+      for (const pe of physicalEntries) {
+        const el = labelElsRef.current.get(pe.id);
+        if (!el) continue;
+        const shouldShowLayer = pe.kind === "event" ? risksVisible : corridorsVisible;
+        if (!shouldShowLayer) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          continue;
+        }
+
+        worldPosScratch.copy(pe.pos).applyMatrix4(globeGroup.matrixWorld);
+        camDirScratch.copy(camera.position).sub(worldPosScratch).normalize();
+        normalScratch.copy(worldPosScratch).normalize();
+        const facing = normalScratch.dot(camDirScratch);
+        const isFocusedCorridor = Boolean(focusCorridorId && pe.corridorId === focusCorridorId);
+        const isSelectedEvent = Boolean(selectedEventIdRef.current && pe.eventId === selectedEventIdRef.current);
+
+        projScratch.copy(worldPosScratch).project(camera);
+        const sx = (projScratch.x * 0.5 + 0.5) * canvasW;
+        const sy = (-projScratch.y * 0.5 + 0.5) * canvasH;
+        const inCanvas = sx >= 24 && sx <= canvasW - 24 && sy >= 24 && sy <= canvasH - 24;
+
+        if (facing > 0.16 && inCanvas) {
+          const fade = Math.min(1, (facing - 0.16) / 0.24);
+          projectedNodes.push({
+            id: pe.id,
+            el,
+            x: sx,
+            y: sy,
+            fade,
+            priority:
+              isSelectedEvent || isFocusedCorridor
+                ? 8
+                : pe.kind === "event"
+                ? pe.severity === "critical"
+                  ? 7
+                  : 5.5
+                : 1 + facing,
+            isSelected: isSelectedEvent || isFocusedCorridor,
+            label: pe.label,
+            secondaryText: pe.secondaryText,
+            clusterCategory: pe.kind === "event" ? "event" : "physical",
+            corridorId: pe.corridorId,
+            lat: pe.lat,
+            lon: pe.lon,
+          });
+        } else {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          const isImportantOffscreen =
+            isSelectedEvent ||
+            isFocusedCorridor ||
+            (pe.kind === "event" && pe.severity !== "normal") ||
+            pe.id === "hub:selat_hormuz_choke" ||
+            pe.id === "hub:selat_malaka_choke";
+          if (isImportantOffscreen) {
+            const rawDx = sx - canvasW * 0.5;
+            const rawDy = sy - canvasH * 0.5;
+            const flip = projScratch.z > 1 || facing <= 0 ? -1 : 1;
+            offscreenCandidates.push({
+              id: pe.id,
+              label: pe.label,
+              lat: pe.lat,
+              lon: pe.lon,
+              corridorId: pe.corridorId,
+              eventId: pe.eventId,
+              dx: rawDx * flip,
+              dy: rawDy * flip,
+              priority: isSelectedEvent || isFocusedCorridor ? 10 : pe.kind === "event" ? 8 : 4,
+            });
           }
         }
       }
 
+      const zoomFactor = Math.max(
+        0,
+        Math.min(1, (camera.position.z - MIN_CAMERA_Z) / (MAX_CAMERA_Z - MIN_CAMERA_Z))
+      );
+      const clusterThresholdPx = (seamlessRef.current ? 36 : 26) + zoomFactor * 48;
+      const clustered = clusterScreenMarkers(projectedNodes, {
+        thresholdPx: clusterThresholdPx,
+        minDx: 78,
+        minDy: 24,
+        separationPasses: 4,
+      });
+
       const minTopY = canvasW < 440 ? 66 : 46;
-      for (const lbl of visibleLabels) {
-        const cx = Math.max(46, Math.min(canvasW - 46, lbl.x));
-        const cy = Math.max(minTopY, Math.min(canvasH - 46, lbl.y));
-        lbl.el.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0) translate(-50%, -118%)`;
-        lbl.el.style.opacity = lbl.fade.toFixed(2);
-        lbl.el.style.pointerEvents = "auto";
+      let clusterPoolIdx = 0;
+
+      for (const item of clustered) {
+        const cx = Math.max(48, Math.min(canvasW - 48, item.x));
+        const cy = Math.max(minTopY, Math.min(canvasH - 48, item.y));
+
+        if (!item.isCluster) {
+          const node = item.primary;
+          node.el.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(
+            1
+          )}px, 0) translate(-50%, -118%)`;
+          node.el.style.opacity = item.fade.toFixed(2);
+          node.el.style.pointerEvents = "auto";
+        } else {
+          for (const member of item.members) {
+            member.el.style.opacity = "0";
+            member.el.style.pointerEvents = "none";
+          }
+          const clusterBtn = clusterPoolRef.current[clusterPoolIdx];
+          if (clusterBtn) {
+            clusterPoolIdx += 1;
+            const avgLat =
+              item.members.reduce((sum, m) => sum + m.lat, 0) / item.members.length;
+            const avgLon =
+              item.members.reduce((sum, m) => sum + m.lon, 0) / item.members.length;
+            clusterBtn.dataset.lat = avgLat.toFixed(4);
+            clusterBtn.dataset.lon = avgLon.toFixed(4);
+            const titleEl = clusterBtn.querySelector<HTMLElement>("[data-cluster-title]");
+            const countEl = clusterBtn.querySelector<HTMLElement>("[data-cluster-count]");
+            if (titleEl) titleEl.textContent = item.label;
+            if (countEl) countEl.textContent = item.secondaryText;
+            clusterBtn.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(
+              1
+            )}px, 0) translate(-50%, -118%)`;
+            clusterBtn.style.opacity = item.fade.toFixed(2);
+            clusterBtn.style.pointerEvents = "auto";
+          }
+        }
+      }
+
+      for (let i = clusterPoolIdx; i < MAX_CLUSTER_PILLS; i += 1) {
+        const btn = clusterPoolRef.current[i];
+        if (btn) {
+          btn.style.opacity = "0";
+          btn.style.pointerEvents = "none";
+        }
+      }
+
+      offscreenCandidates.sort((a, b) => b.priority - a.priority);
+      const maxOffscreen = seamlessRef.current ? 2 : MAX_OFFSCREEN_BADGES;
+      let offIdx = 0;
+      for (const cand of offscreenCandidates) {
+        if (offIdx >= maxOffscreen) break;
+        const badgeBtn = offscreenPoolRef.current[offIdx];
+        if (!badgeBtn) continue;
+        offIdx += 1;
+
+        const norm = Math.hypot(cand.dx, cand.dy) || 1;
+        const ux = cand.dx / norm;
+        const uy = cand.dy / norm;
+        const halfW = Math.max(80, canvasW * 0.5 - 64);
+        const halfH = Math.max(70, canvasH * 0.5 - 58);
+        const tX = Math.abs(ux) > 0.001 ? halfW / Math.abs(ux) : 1e6;
+        const tY = Math.abs(uy) > 0.001 ? halfH / Math.abs(uy) : 1e6;
+        const edgeDist = Math.min(tX, tY);
+        const bx = Math.max(64, Math.min(canvasW - 64, canvasW * 0.5 + ux * edgeDist));
+        const by = Math.max(minTopY + 8, Math.min(canvasH - 54, canvasH * 0.5 + uy * edgeDist));
+        const dirGlyph = computeOffscreenBadgeDirection(ux, uy);
+
+        badgeBtn.dataset.lat = cand.lat.toFixed(4);
+        badgeBtn.dataset.lon = cand.lon.toFixed(4);
+        badgeBtn.dataset.corridorId = cand.corridorId ?? "";
+        badgeBtn.dataset.eventId = cand.eventId ?? "";
+        const arrowEl = badgeBtn.querySelector<HTMLElement>("[data-offscreen-arrow]");
+        const textEl = badgeBtn.querySelector<HTMLElement>("[data-offscreen-label]");
+        if (arrowEl) arrowEl.textContent = dirGlyph;
+        if (textEl) textEl.textContent = cand.label;
+        badgeBtn.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(
+          1
+        )}px, 0) translate(-50%, -50%)`;
+        badgeBtn.style.opacity = "0.92";
+        badgeBtn.style.pointerEvents = "auto";
+      }
+
+      for (let i = offIdx; i < MAX_OFFSCREEN_BADGES; i += 1) {
+        const badgeBtn = offscreenPoolRef.current[i];
+        if (badgeBtn) {
+          badgeBtn.style.opacity = "0";
+          badgeBtn.style.pointerEvents = "none";
+        }
       }
     };
 
@@ -1607,6 +2335,8 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
       capGeo.dispose();
       hitGeo.dispose();
       pulseRingGeo.dispose();
+      physicalDiamondGeo.dispose();
+      physicalEventGeo.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -1740,11 +2470,40 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
               <Grid3X3 className="w-3 h-3" aria-hidden="true" />
               <span className="hidden md:inline">Titik</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setShowCorridors((v) => !v)}
+              aria-pressed={showCorridors}
+              title="Tampilkan / sembunyikan jalur koridor maritim & hub komoditas/AI RI"
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded transition ${
+                showCorridors ? hudActiveBtnClass : hudIdleBtnClass
+              }`}
+            >
+              <Route className="w-3 h-3" aria-hidden="true" />
+              <span className="hidden lg:inline">Koridor</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPhysicalRisks((v) => !v)}
+              aria-pressed={showPhysicalRisks}
+              title="Tampilkan / sembunyikan beacon risiko fisik BMKG, GDACS & laut"
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded transition ${
+                showPhysicalRisks ? hudActiveBtnClass : hudIdleBtnClass
+              }`}
+            >
+              <Activity className="w-3 h-3" aria-hidden="true" />
+              <span className="hidden lg:inline">Risiko</span>
+              {physicalEvents.length > 0 && (
+                <span className="px-1 rounded-full bg-amber-500/20 text-amber-300 font-mono text-[9px] tnum">
+                  {physicalEvents.length}
+                </span>
+              )}
+            </button>
           </div>
         </>
       )}
 
-      {/* Screen-Projected Interactive Hub / News Hotspot Badges */}
+      {/* Screen-Projected Interactive Hub, Corridor & Risk Hotspot Badges (with DOM Auto-Clustering & Off-Screen Edge Badges) */}
       <div className="pointer-events-none absolute inset-0 z-[5] overflow-hidden">
         {displayMarkers.map((marker) => (
           <button
@@ -1782,7 +2541,192 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
             </span>
           </button>
         ))}
+
+        {physicalOverlayMarkers.map((pm) => {
+          const isSelectedPhysical =
+            (pm.eventId && pm.eventId === selectedEventId) ||
+            (pm.corridorId && pm.corridorId === activeCorridorId);
+          return (
+            <button
+              key={pm.id}
+              type="button"
+              data-cursor-hint={pm.kind === "event" ? "Cek Risiko" : "Cek Koridor"}
+              ref={(el) => {
+                if (el) labelElsRef.current.set(pm.id, el);
+                else labelElsRef.current.delete(pm.id);
+              }}
+              onClick={() => handleSelectMarker(pm.id)}
+              style={{ opacity: 0 }}
+              title={pm.tooltip}
+              className={`absolute top-0 left-0 px-1.5 py-0.5 rounded border backdrop-blur-md transition-colors text-[9.5px] font-mono tnum flex items-center gap-1 ${
+                isEditorialLight
+                  ? isSelectedPhysical
+                    ? "z-20 bg-[#0D7680] border-[#0D7680] text-white shadow-md"
+                    : "z-[8] bg-[#FBFBFA]/88 border-[#D5D1C8] text-[#1D1F23] hover:border-[#0D7680] shadow-sm"
+                  : isSelectedPhysical
+                  ? "z-20 bg-[#1E7B85] border-[#2DD4BF] text-white shadow-lg"
+                  : "z-[8] bg-[#0B0E15]/78 border-white/[0.1] text-slate-300 hover:border-[#2DD4BF]/60 shadow"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`w-1.5 h-1.5 rotate-45 shrink-0 ${pm.dotClass}`}
+              />
+              <span className="font-semibold">{pm.label}</span>
+              <span className={isSelectedPhysical ? "text-[#CCFBF1]" : pm.secondaryClass}>
+                {pm.secondaryText}
+              </span>
+            </button>
+          );
+        })}
+
+        {/* Auto-Clustered DOM Pill Pool (0 React re-render per frame) */}
+        {Array.from({ length: MAX_CLUSTER_PILLS }, (_, idx) => (
+          <button
+            key={`cluster-pool-${idx}`}
+            type="button"
+            data-cursor-hint="Zoom Klaster"
+            ref={(el) => {
+              clusterPoolRef.current[idx] = el;
+            }}
+            onClick={(e) => handleClusterClick(e.currentTarget)}
+            style={{ opacity: 0, pointerEvents: "none" }}
+            title="Klik untuk zoom & buka detail titik di area ini"
+            className={`absolute top-0 left-0 z-[15] px-2 py-0.5 rounded-full border backdrop-blur-md transition-colors text-[9.5px] font-mono tnum flex items-center gap-1.5 ${
+              isEditorialLight
+                ? "bg-[#1D1F23]/90 border-[#1D1F23] text-[#FBFBFA] hover:bg-[#0D7680] hover:border-[#0D7680] shadow-sm"
+                : "bg-[#111927]/92 border-[#2DD4BF]/45 text-[#5EEAD4] hover:bg-[#1E7B85] hover:text-white shadow-lg"
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-current opacity-85" aria-hidden="true" />
+            <span data-cluster-title className="font-semibold" />
+            <span
+              data-cluster-count
+              className="px-1 rounded bg-white/15 text-[8.5px] font-bold"
+            />
+          </button>
+        ))}
+
+        {/* Off-Screen Directional Edge Badges (Aureum EO Spatial Awareness) */}
+        {Array.from({ length: MAX_OFFSCREEN_BADGES }, (_, idx) => (
+          <button
+            key={`offscreen-pool-${idx}`}
+            type="button"
+            data-cursor-hint="Terbang ke Koridor"
+            ref={(el) => {
+              offscreenPoolRef.current[idx] = el;
+            }}
+            onClick={(e) => handleOffscreenBadgeClick(e.currentTarget)}
+            style={{ opacity: 0, pointerEvents: "none" }}
+            title="Klik untuk mengarahkan globe ke koridor/risiko terkait"
+            className={`absolute top-0 left-0 z-[18] px-2 py-0.5 rounded-full border backdrop-blur-md transition-colors text-[9.5px] font-mono flex items-center gap-1 ${
+              isEditorialLight
+                ? "bg-[#FBFBFA]/92 border-[#0D7680]/45 text-[#0D7680] hover:bg-[#0D7680] hover:text-white shadow-sm"
+                : "bg-[#0B0E15]/88 border-[#2DD4BF]/40 text-[#5EEAD4] hover:bg-[#1E7B85] hover:text-white shadow-lg"
+            }`}
+          >
+            <span data-offscreen-arrow className="font-bold" aria-hidden="true" />
+            <span data-offscreen-label className="font-semibold whitespace-nowrap" />
+          </button>
+        ))}
       </div>
+
+      {/* Active Physical Corridor / Event Inspector Strip (ESC 1-level dismiss) */}
+      {(activeCorridor || activePhysicalEvent) && (
+        <div
+          className={`absolute z-[25] rounded-lg border backdrop-blur-md p-2.5 space-y-1.5 max-w-[345px] ${
+            seamless ? "bottom-16 left-3 sm:left-5" : "bottom-12 left-2.5"
+          } ${
+            isEditorialLight
+              ? "bg-[#FBFBFA]/95 border-[#D5D1C8] text-[#1D1F23] shadow-lg"
+              : "bg-[#0B0E15]/94 border-[#2DD4BF]/40 text-slate-200 shadow-xl"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-[9.5px] font-mono">
+                <span
+                  className={`font-bold uppercase tracking-wider ${
+                    isEditorialLight ? "text-[#0D7680]" : "text-[#2DD4BF]"
+                  }`}
+                >
+                  {activePhysicalEvent ? activePhysicalEvent.metricLabel : activeCorridor?.shortLabel}
+                </span>
+                {activePhysicalEvent ? (
+                  <EpistemicBadge meta={activePhysicalEvent.epistemic} compact />
+                ) : (
+                  <span
+                    className={`px-1 py-0 rounded border text-[9px] ${
+                      isEditorialLight
+                        ? "border-[#D5D1C8] text-[#5A6068]"
+                        : "border-white/10 text-slate-400"
+                    }`}
+                  >
+                    Registri Koridor
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] font-semibold leading-snug">
+                {activePhysicalEvent ? activePhysicalEvent.title : activeCorridor?.name}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedEventId(null);
+                setActiveCorridor(null);
+              }}
+              aria-label="Tutup detail koridor"
+              className={`p-0.5 rounded transition ${
+                isEditorialLight
+                  ? "text-[#676E7E] hover:text-[#1D1F23] hover:bg-black/5"
+                  : "text-slate-400 hover:text-white hover:bg-white/10"
+              }`}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <p
+            className={`text-[10.5px] leading-relaxed ${
+              isEditorialLight ? "text-[#4E5563]" : "text-slate-400"
+            }`}
+          >
+            {activePhysicalEvent
+              ? `${activePhysicalEvent.regionLabel} · ${activePhysicalEvent.observedWib}${
+                  activePhysicalEvent.distanceKm !== undefined && activePhysicalEvent.nearestHubName
+                    ? ` (${activePhysicalEvent.distanceKm} km dari ${activePhysicalEvent.nearestHubName})`
+                    : ""
+                }`
+              : activeCorridor?.causalSummary}
+          </p>
+
+          {((activePhysicalEvent?.affectedTickers.length ?? 0) > 0 ||
+            (activeCorridor?.affectedTickers.length ?? 0) > 0) && (
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              {(activePhysicalEvent
+                ? activePhysicalEvent.affectedTickers
+                : activeCorridor!.affectedTickers.map((t) => t.ticker)
+              )
+                .slice(0, 5)
+                .map((ticker) => (
+                  <button
+                    key={ticker}
+                    type="button"
+                    onClick={() => onSelectBeiStock?.(ticker)}
+                    className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-bold transition ${
+                      isEditorialLight
+                        ? "bg-[#F3F0E9] border-[#D5D1C8] text-[#1D1F23] hover:bg-[#0D7680] hover:text-white hover:border-[#0D7680]"
+                        : "bg-[#141B27] border-white/10 text-[#2DD4BF] hover:bg-[#1E7B85] hover:text-white"
+                    }`}
+                  >
+                    {ticker}
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* HUD BAWAH: 2A Unified Instrument Dock di Kiri-Bawah (portal ke document.body agar bebas jebakan stacking-context sticky di Mobile & Desktop!) */}
       {seamless ? (
@@ -1869,6 +2813,34 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
           >
             <Grid3X3 className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span className="hidden xl:inline">Titik</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowCorridors((v) => !v)}
+            aria-pressed={showCorridors}
+            data-cursor-hint="Koridor RI"
+            title="Tampilkan / sembunyikan jalur koridor maritim & hub komoditas/AI RI"
+            className={`inline-flex items-center gap-1 px-1.5 py-1 transition ${
+              showCorridors ? hudActiveBtnClass : hudIdleBtnClass
+            }`}
+          >
+            <Route className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span className="hidden xl:inline">Koridor</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowPhysicalRisks((v) => !v)}
+            aria-pressed={showPhysicalRisks}
+            data-cursor-hint="Risiko Fisik"
+            title="Tampilkan / sembunyikan beacon risiko fisik BMKG, GDACS & laut"
+            className={`inline-flex items-center gap-1 px-1.5 py-1 transition ${
+              showPhysicalRisks ? hudActiveBtnClass : hudIdleBtnClass
+            }`}
+          >
+            <Activity className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span className="hidden xl:inline">Risiko</span>
           </button>
 
           {/* Segmen 3: Kontrol Zoom (+ / - / Reset) */}

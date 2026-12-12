@@ -186,6 +186,7 @@ const ResearchCanvasWorkspace = withChunkReadySignal(
 );
 import { ArrowUp, Search, X } from "lucide-react";
 import { useMarketData } from "@/hooks/useMarketData";
+import { useCorridors } from "@/hooks/useCorridors";
 import { useGlobalMarkets } from "@/hooks/useGlobalMarkets";
 import { useGlobalNews } from "@/hooks/useGlobalNews";
 import { useLiveNews } from "@/hooks/useLiveNews";
@@ -407,6 +408,10 @@ function HomeContent() {
   const globalMarkets = useGlobalMarkets(
     provider,
     currentMode === "terminal" && isGlobalDeckOpen
+  );
+
+  const physicalCorridors = useCorridors(
+    currentMode === "berita" || (currentMode === "terminal" && isGlobalDeckOpen)
   );
 
   const globalNews = useGlobalNews(provider, currentMode === "berita");
@@ -1158,6 +1163,7 @@ function HomeContent() {
                       customWatchlist={customWatchlist}
                       watchlistNotes={watchlistNotes}
                       liveNewsItems={liveNews.items}
+                      corridorSnapshot={physicalCorridors.snapshot}
                       onSelectBeiStock={handleSelectTicker}
                       onAskAiGlobalHub={handleAskAiGlobalHub}
                       onJumpToResearch={scrollToResearchWorkstation}
@@ -1545,6 +1551,7 @@ function HomeContent() {
               <NewsWorldScrollytelling
                 globalItems={globalNews.items}
                 domesticItems={liveNews.items}
+                corridorSnapshot={physicalCorridors.snapshot}
                 isLoading={globalNews.isLoading}
                 isFallback={globalNews.isFallback}
                 updatedAtWib={globalNews.updatedAtWib || liveNews.updatedAtWib}
