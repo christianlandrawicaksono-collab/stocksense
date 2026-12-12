@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   GlobalNewsApiResponse,
   GlobalNewsItem,
@@ -35,6 +35,7 @@ export function useGlobalNews(provider: MarketProvider, enabled: boolean) {
     updatedAtWib: "",
   });
 
+  const etagRef = useRef<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const refresh = useCallback(() => {
@@ -56,11 +57,29 @@ export function useGlobalNews(provider: MarketProvider, enabled: boolean) {
       const timeoutId = window.setTimeout(() => controller.abort(), 11_000);
 
       try {
+        const headers: Record<string, string> = {};
+        if (etagRef.current) {
+          headers["If-None-Match"] = etagRef.current;
+        }
         const res = await fetch("/api/news/global", {
-          cache: "no-store",
+          cache: "no-cache",
+          headers,
           signal: controller.signal,
         });
+        if (cancelled) return;
+
+        if (res.status === 304) {
+          setState((prev) => ({
+            ...prev,
+            isLoading: false,
+          }));
+          return;
+        }
+
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const nextEtag = res.headers.get("etag");
+        if (nextEtag) etagRef.current = nextEtag;
+
         const json = (await res.json()) as GlobalNewsApiResponse;
         if (cancelled) return;
         if (Array.isArray(json.items) && json.items.length > 0) {

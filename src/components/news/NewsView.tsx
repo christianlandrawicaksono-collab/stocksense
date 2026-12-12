@@ -100,6 +100,7 @@ interface NewsViewProps {
   aiBriefNotice?: string | null;
   isAiBriefLoading?: boolean;
   onRequestAiBrief?: (items: LiveMarketNewsItem[], macroTickers: MarketTickerItem[]) => void;
+  isAiModalOpen?: boolean;
   hideEmbeddedTicker?: boolean;
 }
 
@@ -123,6 +124,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
   aiBriefNotice = null,
   isAiBriefLoading = false,
   onRequestAiBrief,
+  isAiModalOpen = false,
   hideEmbeddedTicker = false,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<NewsFilterCategory>("ALL");
@@ -1215,6 +1217,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
             todayCount={todayNewsCount}
             isSavedActive={onlyBookmarked}
             savedCount={bookmarkedItems.length}
+            isAiModalOpen={isAiModalOpen}
             onFocusSearch={handleFocusSearch}
             onToggleToday={() => {
               setSelectedTimeRange((prev) => (prev === "TODAY" ? "ALL" : "TODAY"));

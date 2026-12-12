@@ -133,9 +133,47 @@ describe("globe-math helpers", () => {
     expect(physCluster?.secondaryText).toBe("2 titik");
   });
 
-  it("maps 2D edge offsets to 8-way off-screen directional glyphs", () => {
+  it("maps 2D edge offsets to 8-way off-screen directional glyphs and separates wide pills", () => {
     expect(computeOffscreenBadgeDirection(-1, -1)).toBe("↖");
     expect(computeOffscreenBadgeDirection(1, 0)).toBe("→");
     expect(computeOffscreenBadgeDirection(0, 1)).toBe("↓");
+
+    const wide = clusterScreenMarkers(
+      [
+        {
+          id: "hub:sumbawa",
+          x: 300,
+          y: 260,
+          priority: 4,
+          fade: 1,
+          isSelected: false,
+          label: "Sumbawa-Gresik",
+          secondaryText: "AMMN/ANTM",
+          clusterCategory: "physical",
+        },
+        {
+          id: "ev:bmkg:1",
+          x: 315,
+          y: 264,
+          priority: 7,
+          fade: 1,
+          isSelected: false,
+          label: "Gempa NTB",
+          secondaryText: "M 5.3 · 10 km",
+          clusterCategory: "event",
+        },
+      ],
+      {
+        thresholdPx: 40,
+        minDy: 26,
+        separationPasses: 8,
+        useEstimatedWidths: true,
+        bounds: { minX: 16, maxX: 640, minY: 46, maxY: 500 },
+      }
+    );
+    expect(wide).toHaveLength(2);
+    const dy = Math.abs(wide[0].y - wide[1].y);
+    const dx = Math.abs(wide[0].x - wide[1].x);
+    expect(dy >= 24 || dx >= 140).toBe(true);
   });
 });

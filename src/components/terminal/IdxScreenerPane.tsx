@@ -27,7 +27,9 @@ import {
   applyScreenerPreset,
   buildScreenerQuadrantPoints,
   filterAndSortScreenerRows,
+  filterNonCollidingTicks,
   getScreenerSectors,
+  resolveScreenerLabelPlacements,
   type ScreenerFilters,
   type ScreenerQuadrantAxisMode,
   type ScreenerQuadrantId,
@@ -572,6 +574,18 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                       ? { x: left, y: top, w: midX - left, h: midY - top }
                       : { x: midX, y: top, w: left + plotW - midX, h: midY - top };
 
+                  const safeXTicks = filterNonCollidingTicks(quadrantData.xTicks, plotW, 42);
+                  const safeYTicks = filterNonCollidingTicks(quadrantData.yTicks, plotH, 18);
+                  const labelPlacements = resolveScreenerLabelPlacements(quadrantData.points, {
+                    left,
+                    top,
+                    plotW,
+                    plotH,
+                    permanentTickers: topLabeledTickers,
+                    inspectedTicker: inspectedPoint?.ticker,
+                    selectedTicker,
+                  });
+
                   return (
                     <>
                       {/* Sweet Spot Tint */}
@@ -653,7 +667,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                       </text>
 
                       {/* X Ticks */}
-                      {quadrantData.xTicks.map((tk) => {
+                      {safeXTicks.map((tk) => {
                         const tx = left + (tk.pct / 100) * plotW;
                         return (
                           <text
@@ -671,7 +685,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                       })}
 
                       {/* Y Ticks */}
-                      {quadrantData.yTicks.map((tk) => {
+                      {safeYTicks.map((tk) => {
                         const ty = top + (1 - tk.pct / 100) * plotH;
                         return (
                           <text
@@ -699,15 +713,13 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                         {quadrantData.xLabel}
                       </text>
 
-                      {/* Data Points */}
+                      {/* Data Points (circles pass first, labels pass second so bubbles never occlude text) */}
                       {quadrantData.points.map((pt) => {
                         const cx = left + (pt.xPct / 100) * plotW;
                         const cy = top + (1 - pt.yPct / 100) * plotH;
                         const style = QUADRANT_DOT_STYLE[pt.quadrant];
                         const isInspected = inspectedPoint?.ticker === pt.ticker;
                         const isSelectedStock = selectedTicker === pt.ticker;
-                        const showLabel =
-                          isInspected || isSelectedStock || topLabeledTickers.has(pt.ticker);
 
                         return (
                           <g
@@ -737,20 +749,33 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                               stroke={style.stroke}
                               strokeWidth={isInspected ? 1.5 : 0.8}
                             />
-                            {showLabel && (
-                              <text
-                                x={cx}
-                                y={cy - pt.radius - 3.5}
-                                textAnchor="middle"
-                                fill={isInspected ? "#FFFFFF" : "#CBD5E1"}
-                                fontSize={isInspected ? "10.5" : "9"}
-                                fontWeight={isInspected ? "700" : "600"}
-                                fontFamily="monospace"
-                              >
-                                {pt.ticker}
-                              </text>
-                            )}
                           </g>
+                        );
+                      })}
+
+                      {/* Anti-Collision Ticker Labels Layer (always rendered above bubbles with halo) */}
+                      {quadrantData.points.map((pt) => {
+                        const placement = labelPlacements.get(pt.ticker);
+                        if (!placement) return null;
+                        const isInspected = inspectedPoint?.ticker === pt.ticker;
+
+                        return (
+                          <text
+                            key={`lbl-${pt.ticker}`}
+                            x={placement.x}
+                            y={placement.y}
+                            textAnchor={placement.textAnchor}
+                            fill={isInspected ? "#FFFFFF" : "#E2E8F0"}
+                            stroke="#080A0F"
+                            strokeWidth="3"
+                            paintOrder="stroke"
+                            fontSize={isInspected ? "10.5" : "9"}
+                            fontWeight={isInspected ? "700" : "600"}
+                            fontFamily="monospace"
+                            className="pointer-events-none"
+                          >
+                            {pt.ticker}
+                          </text>
                         );
                       })}
                     </>

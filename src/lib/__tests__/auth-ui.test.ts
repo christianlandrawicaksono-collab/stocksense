@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   appendWelcomeFlag,
+  buildLoginRedirectHref,
+  buildWorkspacePath,
   formatAuthErrorMessage,
   getGlobalMarketClockStatuses,
+  resolveWorkspaceDeepLink,
   sanitizeCallbackPath,
+  sanitizeCanvasBoardId,
+  sanitizeInternalTicker,
 } from "../auth-ui";
 
 describe("auth-ui routing, error diagnostics, and global exchange clock", () => {
@@ -50,5 +55,46 @@ describe("auth-ui routing, error diagnostics, and global exchange clock", () => 
     expect(byId.TSE.isOpen).toBe(true);
     expect(byId.LSE.isOpen).toBe(false);
     expect(byId.NYSE.isOpen).toBe(false);
+  });
+
+  it("preserves deep-link params (?mode=...&ticker=...&board=...) and legacy ?saham=... across redirects", () => {
+    expect(sanitizeInternalTicker(" bmri ")).toBe("BMRI");
+    expect(sanitizeInternalTicker("bad!1")).toBeNull();
+    expect(sanitizeCanvasBoardId("board_123-abc")).toBe("board_123-abc");
+    expect(sanitizeCanvasBoardId("bad/board?x=1")).toBeNull();
+
+    const fromTicker = resolveWorkspaceDeepLink("?mode=terminal&ticker=BMRI");
+    expect(fromTicker.mode).toBe("terminal");
+    expect(fromTicker.ticker).toBe("BMRI");
+    expect(fromTicker.hasExplicitTicker).toBe(true);
+
+    const fromLegacySaham = resolveWorkspaceDeepLink("?saham=tlkm");
+    expect(fromLegacySaham.mode).toBe("terminal");
+    expect(fromLegacySaham.ticker).toBe("TLKM");
+
+    const fromCanvas = resolveWorkspaceDeepLink("?mode=canvas&board=board_main_2");
+    expect(fromCanvas.mode).toBe("canvas");
+    expect(fromCanvas.boardId).toBe("board_main_2");
+
+    expect(
+      buildWorkspacePath({
+        pathname: "/",
+        currentSearchParams: "mode=terminal&saham=BBRI&auth_welcome=1",
+        ticker: "ASII",
+      })
+    ).toBe("/?mode=terminal&ticker=ASII");
+
+    const loginHref = buildLoginRedirectHref(
+      "/",
+      "mode=canvas&ticker=BBCA&board=board_alpha&auth_welcome=1"
+    );
+    expect(loginHref).toBe(
+      `/login?next=${encodeURIComponent("/?mode=canvas&ticker=BBCA&board=board_alpha")}`
+    );
+
+    const decodedNext = decodeURIComponent(loginHref.replace("/login?next=", ""));
+    expect(appendWelcomeFlag(decodedNext)).toBe(
+      "/?mode=canvas&ticker=BBCA&board=board_alpha&auth_welcome=1"
+    );
   });
 });

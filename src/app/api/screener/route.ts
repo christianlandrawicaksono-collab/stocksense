@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse, connection } from "next/server";
+import {
+  DEFAULT_ETAG_CACHE_CONTROL,
+  FALLBACK_ETAG_CACHE_CONTROL,
+  respondWithWeakEtag,
+} from "@/lib/http-etag";
 import { getScreenerUniverseServer } from "@/lib/market-server";
 import type { IdxUniverseId } from "@/lib/idx-universe";
 
@@ -9,23 +14,41 @@ export async function GET(request: NextRequest) {
     const rawUniverse = (searchParams.get("universe") || "idx30").trim().toLowerCase();
     const universe: IdxUniverseId = rawUniverse === "lq45" ? "lq45" : "idx30";
     const providerEnv = process.env.MARKET_DATA_PROVIDER || "illustrative";
+    const provider = providerEnv === "yahoo" ? "yahoo" : "illustrative";
 
     const { rows, isFallback } = await getScreenerUniverseServer(universe, providerEnv);
 
-    return NextResponse.json(
-      {
-        provider: providerEnv === "yahoo" ? "yahoo" : "illustrative",
+    return respondWithWeakEtag(request, {
+      domain: "screener",
+      fingerprint: {
+        provider,
+        universe,
+        isFallback,
+        rows: rows.map((r) => [
+          r.ticker,
+          r.price,
+          r.changePercent,
+          r.peRatio,
+          r.pbvRatio,
+          r.roe,
+          r.der,
+          r.dividendYield,
+          r.quantScore,
+          r.isLive,
+        ]),
+      },
+      payload: {
+        provider,
         universe,
         isFallback,
         rows,
         timestamp: new Date().toISOString(),
       },
-      {
-        headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate",
-        },
-      }
-    );
+      cacheControl:
+        provider === "yahoo" && isFallback
+          ? FALLBACK_ETAG_CACHE_CONTROL
+          : DEFAULT_ETAG_CACHE_CONTROL,
+    });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "Failed to load screener universe";
     console.error("[API /api/screener] Error:", msg);

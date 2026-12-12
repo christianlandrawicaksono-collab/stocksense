@@ -210,6 +210,7 @@ import {
   type WatchlistEntryMeta,
 } from "@/lib/watchlist";
 import { createEpistemicMeta } from "@/lib/epistemic";
+import { buildWorkspacePath, resolveWorkspaceDeepLink } from "@/lib/auth-ui";
 import type { AiArticleContext, AiMarketContext } from "@/app/api/ai/analyze/route";
 import type { LiveMarketNewsItem } from "@/types/market";
 
@@ -282,17 +283,12 @@ function HomeContent() {
   const pathname = usePathname();
 
   // Read state directly from URL query parameters (single source of truth for SSR and Client)
-  const rawMode = searchParams.get("mode");
-  const rawSaham = searchParams.get("saham");
-  const rawView = searchParams.get("view");
-  const currentMode: AppMode =
-    rawMode === "canvas"
-      ? "canvas"
-      : rawMode === "terminal" || (!rawMode && !!rawSaham)
-      ? "terminal"
-      : "berita";
-  const preferBeiOverviewTab = rawView === "pasar";
-  const selectedTicker = rawSaham || "BBCA";
+  const {
+    mode: currentMode,
+    ticker: selectedTicker,
+    boardId: requestedBoardId,
+    preferBeiOverviewTab,
+  } = useMemo(() => resolveWorkspaceDeepLink(searchParams), [searchParams]);
 
   const isMobileViewport = useSyncExternalStore(
     subscribeMobileViewport,
@@ -591,37 +587,35 @@ function HomeContent() {
   };
 
   // Helper to update URL params via Next.js router without full reload
-  const updateUrlParams = (updates: {
-    mode?: AppMode;
-    saham?: string | null;
-    view?: "riset" | "pasar" | null;
-  }) => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("berita");
-    params.delete("artikel");
+  const updateUrlParams = useCallback(
+    (updates: {
+      mode?: AppMode;
+      ticker?: string | null;
+      board?: string | null;
+      view?: "riset" | "pasar" | null;
+    }) => {
+      const targetUrl = buildWorkspacePath({
+        pathname,
+        currentSearchParams: searchParams,
+        mode: updates.mode,
+        ticker: updates.ticker,
+        board: updates.board,
+        view: updates.view,
+      });
+      router.replace(targetUrl, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
 
-    if (updates.mode !== undefined) {
-      params.set("mode", updates.mode);
-    }
-    if (updates.saham !== undefined) {
-      if (updates.saham) {
-        params.set("saham", updates.saham);
-      } else {
-        params.delete("saham");
-      }
-    }
-    if (updates.view !== undefined) {
-      if (updates.view === "pasar") {
-        params.set("view", "pasar");
-      } else {
-        params.delete("view");
-      }
-    }
-
-    const query = params.toString();
-    const targetUrl = query ? `${pathname}?${query}` : pathname;
-    router.replace(targetUrl, { scroll: false });
-  };
+  const handleCanvasBoardChange = useCallback(
+    (boardId: string) => {
+      updateUrlParams({
+        mode: "canvas",
+        board: boardId,
+      });
+    },
+    [updateUrlParams]
+  );
 
   const handleModeChange = (mode: AppMode) => {
     if (mode !== currentMode) {
@@ -631,17 +625,20 @@ function HomeContent() {
       setIsAiModalOpen(false);
       updateUrlParams({
         mode: "canvas",
+        board: requestedBoardId,
         view: null,
       });
     } else if (mode === "terminal") {
       updateUrlParams({
         mode: "terminal",
-        saham: selectedTicker,
+        ticker: selectedTicker,
+        board: null,
       });
     } else {
       setOriginLiveNews(null);
       updateUrlParams({
         mode: "berita",
+        board: null,
         view: null,
       });
     }
@@ -751,7 +748,8 @@ function HomeContent() {
     setOriginLiveNews(liveItem || null);
     updateUrlParams({
       mode: "terminal",
-      saham: ticker,
+      ticker,
+      board: null,
       view: null,
     });
     setTimeout(() => {
@@ -768,7 +766,8 @@ function HomeContent() {
     }
     updateUrlParams({
       mode: "terminal",
-      saham: ticker,
+      ticker,
+      board: null,
       view: null,
     });
     setTimeout(() => {
@@ -1118,6 +1117,8 @@ function HomeContent() {
             quotes={quotes}
             liveNewsItems={liveNews.items}
             macroTickers={macroTickers}
+            requestedBoardId={requestedBoardId}
+            onActiveBoardChange={handleCanvasBoardChange}
             onOpenTickerInTerminal={handleSelectTicker}
           />
         ) : currentMode === "terminal" ? (
@@ -1384,7 +1385,9 @@ function HomeContent() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 8 }}
                   transition={{ duration: 0.2 }}
-                  className={`fixed bottom-12 right-3 sm:right-5 z-50 max-w-sm px-3.5 py-2 rounded-[6px] border shadow-2xl text-xs font-sans flex items-center gap-2.5 ${
+                  className={`fixed bottom-12 right-3 sm:right-5 z-50 max-w-sm px-3.5 py-2 rounded-[6px] border shadow-2xl text-xs font-sans flex items-center gap-2.5 transition-[right] duration-200 ${
+                    isAiModalOpen ? "xl:right-[456px]" : ""
+                  } ${
                     pendingOrderToast.kind === "ok"
                       ? "bg-[#0D1E1B]/95 border-[#22C55E]/45 text-[#86EFAC]"
                       : "bg-[#221015]/95 border-[#EF4444]/45 text-[#FCA5A5]"
@@ -1597,6 +1600,7 @@ function HomeContent() {
                       buildLiveNewsArticleContext(item)
                     );
                   }}
+                  isAiModalOpen={isAiModalOpen}
                   hideEmbeddedTicker
                 />
               </EditorialPaperCurtain>

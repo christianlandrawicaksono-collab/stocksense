@@ -10,7 +10,9 @@ import {
   buildScreenerQuadrantPoints,
   buildScreenerRow,
   filterAndSortScreenerRows,
+  filterNonCollidingTicks,
   getScreenerSectors,
+  resolveScreenerLabelPlacements,
   type ScreenerStockRow,
 } from "@/lib/stock-screener";
 
@@ -124,5 +126,61 @@ describe("Quantitative Stock Screener Engine", () => {
     const mosQuant = buildScreenerQuadrantPoints(allRows, "mos_vs_quant");
     expect(mosQuant.points.length).toBeGreaterThan(35);
     expect(mosQuant.xMidPct).toBe(50);
+  });
+
+  it("places scatter bubble labels and axis ticks without overlapping collisions", () => {
+    const tightPoints = buildScreenerQuadrantPoints(allRows, "pe_vs_roe").points.slice(0, 6);
+    const clustered = tightPoints.map((pt, idx) => ({
+      ...pt,
+      xPct: 35 + (idx % 2) * 1.2,
+      yPct: 55 + Math.floor(idx / 2) * 1.5,
+    }));
+    const permanent = new Set(clustered.map((p) => p.ticker));
+
+    const placements = resolveScreenerLabelPlacements(clustered, {
+      left: 48,
+      top: 22,
+      plotW: 574,
+      plotH: 220,
+      permanentTickers: permanent,
+      inspectedTicker: clustered[0].ticker,
+      selectedTicker: clustered[1].ticker,
+    });
+
+    expect(placements.has(clustered[0].ticker)).toBe(true);
+    expect(placements.has(clustered[1].ticker)).toBe(true);
+    const toBox = (p: { ticker: string; x: number; y: number; textAnchor: "middle" | "start" | "end" }) => {
+      const w = p.ticker.length * 6.4 + 8;
+      const left =
+        p.textAnchor === "middle"
+          ? p.x - w / 2
+          : p.textAnchor === "start"
+          ? p.x
+          : p.x - w;
+      return { left, right: left + w, top: p.y - 11, bottom: p.y };
+    };
+    const boxes = Array.from(placements.values()).map(toBox);
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const overlaps = !(
+          boxes[i].right < boxes[j].left ||
+          boxes[i].left > boxes[j].right ||
+          boxes[i].bottom < boxes[j].top ||
+          boxes[i].top > boxes[j].bottom
+        );
+        expect(overlaps).toBe(false);
+      }
+    }
+
+    const ticks = filterNonCollidingTicks(
+      [
+        { pct: 0, label: "0" },
+        { pct: 2, label: "2" },
+        { pct: 50, label: "50" },
+      ],
+      500,
+      40
+    );
+    expect(ticks.map((t) => t.label)).toEqual(["0", "50"]);
   });
 });

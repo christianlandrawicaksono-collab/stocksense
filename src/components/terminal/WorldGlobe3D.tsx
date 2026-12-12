@@ -37,6 +37,7 @@ import {
 import {
   PHYSICAL_ASSET_HUBS,
   STRATEGIC_CORRIDORS,
+  formatPhysicalEventPinLabel,
   type CorridorAlertStatus,
   type PhysicalAssetHub,
   type PhysicalRiskEvent,
@@ -109,6 +110,7 @@ interface WorldGlobe3DProps {
   isExploreMode?: boolean;
   onToggleExploreMode?: () => void;
   showFixedDock?: boolean;
+  avoidLeftRail?: boolean;
   reducedMotion?: boolean;
 }
 
@@ -659,6 +661,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   isExploreMode = false,
   onToggleExploreMode,
   showFixedDock = true,
+  avoidLeftRail = false,
   reducedMotion = false,
 }) => {
   const isClient = useSyncExternalStore(
@@ -672,6 +675,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   const activeMarkerId: string = isNewsMode ? selectedNewsPinId : selectedHubId;
 
   const [internalCorridorId, setInternalCorridorId] = useState<string | null>(null);
+  const [selectedPhysicalHubId, setSelectedPhysicalHubId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const activeCorridorId =
     controlledCorridorId !== undefined ? controlledCorridorId : internalCorridorId;
@@ -849,7 +853,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         kind: "hub",
         label: hub.shortLabel,
         secondaryText: hub.tickers.slice(0, 2).join("/"),
-        tooltip: `${hub.name} (${hub.regionLabel}) · ${hub.tickers.join(", ")}`,
+        tooltip: `${hub.name} (${hub.regionLabel}) · ${hub.tickers.join(", ")} [Registri Hub Tetap]`,
         lat: hub.lat,
         lon: hub.lon,
         corridorId: hub.corridorId,
@@ -879,9 +883,9 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
       return {
         id: `ev:${ev.id}`,
         kind: "event",
-        label: ev.nearestHubName || ev.regionLabel.slice(0, 14),
+        label: formatPhysicalEventPinLabel(ev),
         secondaryText: ev.metricLabel,
-        tooltip: `${ev.title} (${ev.observedWib})`,
+        tooltip: `${ev.title} [Feed Live · ${ev.observedWib}]`,
         lat: ev.lat,
         lon: ev.lon,
         corridorId: ev.corridorId,
@@ -919,6 +923,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   const corridorsRef = useRef<readonly StrategicCorridor[]>(corridors);
   const corridorAlertsRef = useRef<Record<string, CorridorAlertStatus>>(effectiveCorridorAlerts);
   const activeCorridorIdRef = useRef<string | null>(activeCorridorId);
+  const selectedPhysicalHubIdRef = useRef<string | null>(selectedPhysicalHubId);
   const selectedEventIdRef = useRef<string | null>(selectedEventId);
   const activeMarkerIdRef = useRef<string>(activeMarkerId);
   const reducedMotionRef = useRef(reducedMotion);
@@ -946,6 +951,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         const hub = physicalHubs.find((h) => h.id === hubId);
         if (hub) {
           setSelectedEventId(null);
+          setSelectedPhysicalHubId(hub.id);
           const corridor = corridors.find((c) => c.id === hub.corridorId) ?? null;
           setActiveCorridor(corridor);
           targetRotRef.current = getTargetRotationForLatLon(hub.lat, hub.lon);
@@ -957,6 +963,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         const evId = id.slice(3);
         const ev = physicalEvents.find((e) => e.id === evId);
         if (ev) {
+          setSelectedPhysicalHubId(null);
           setSelectedEventId(ev.id);
           const corridor = ev.corridorId
             ? corridors.find((c) => c.id === ev.corridorId) ?? null
@@ -968,6 +975,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         return;
       }
 
+      setSelectedPhysicalHubId(null);
       setSelectedEventId(null);
       if (newsPins && newsPins.length > 0) {
         const pin = newsPins.find((p) => p.id === id);
@@ -1016,6 +1024,10 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   useEffect(() => {
     activeCorridorIdRef.current = activeCorridorId;
   }, [activeCorridorId]);
+
+  useEffect(() => {
+    selectedPhysicalHubIdRef.current = selectedPhysicalHubId;
+  }, [selectedPhysicalHubId]);
 
   useEffect(() => {
     selectedEventIdRef.current = selectedEventId;
@@ -1067,16 +1079,17 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
   }, [showPhysicalRisks]);
 
   useEffect(() => {
-    if (!activeCorridorId && !selectedEventId) return;
+    if (!activeCorridorId && !selectedEventId && !selectedPhysicalHubId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        setSelectedPhysicalHubId(null);
         setSelectedEventId(null);
         setActiveCorridor(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeCorridorId, selectedEventId, setActiveCorridor]);
+  }, [activeCorridorId, selectedEventId, selectedPhysicalHubId, setActiveCorridor]);
 
   useEffect(() => {
     const active = displayMarkers.find((m) => m.id === activeMarkerId);
@@ -1097,6 +1110,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
     const w = containerRef.current?.clientWidth ?? 640;
     const baseZ = (w < 460 ? MOBILE_CAMERA_Z : BASE_CAMERA_Z) + cameraZoomBiasRef.current;
     targetZoomRef.current = Math.max(MIN_CAMERA_Z, Math.min(MAX_CAMERA_Z, baseZ));
+    setSelectedPhysicalHubId(null);
     setSelectedEventId(null);
     setActiveCorridor(null);
     const active = markersRef.current.find((m) => m.id === activeMarkerIdRef.current);
@@ -1425,6 +1439,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
       lat: number;
       lon: number;
       corridorId?: string;
+      hubId?: string;
       eventId?: string;
       severity: "normal" | "elevated" | "critical";
       pos: THREE.Vector3;
@@ -1714,6 +1729,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
           lat: pm.lat,
           lon: pm.lon,
           corridorId: pm.corridorId,
+          hubId: pm.hubId,
           eventId: pm.eventId,
           severity: pm.severity,
           pos: basePos,
@@ -2105,7 +2121,12 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         normalScratch.copy(worldPosScratch).normalize();
         const facing = normalScratch.dot(camDirScratch);
         const isFocusedCorridor = Boolean(focusCorridorId && pe.corridorId === focusCorridorId);
-        const isSelectedEvent = Boolean(selectedEventIdRef.current && pe.eventId === selectedEventIdRef.current);
+        const isSelectedHub = Boolean(
+          selectedPhysicalHubIdRef.current && pe.hubId === selectedPhysicalHubIdRef.current
+        );
+        const isSelectedEvent = Boolean(
+          selectedEventIdRef.current && pe.eventId === selectedEventIdRef.current
+        );
 
         projScratch.copy(worldPosScratch).project(camera);
         const sx = (projScratch.x * 0.5 + 0.5) * canvasW;
@@ -2121,14 +2142,16 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
             y: sy,
             fade,
             priority:
-              isSelectedEvent || isFocusedCorridor
-                ? 8
+              isSelectedEvent || isSelectedHub
+                ? 9
+                : isFocusedCorridor
+                ? 7.2
                 : pe.kind === "event"
                 ? pe.severity === "critical"
                   ? 7
                   : 5.5
                 : 1 + facing,
-            isSelected: isSelectedEvent || isFocusedCorridor,
+            isSelected: isSelectedEvent || isSelectedHub,
             label: pe.label,
             secondaryText: pe.secondaryText,
             clusterCategory: pe.kind === "event" ? "event" : "physical",
@@ -2168,19 +2191,34 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         0,
         Math.min(1, (camera.position.z - MIN_CAMERA_Z) / (MAX_CAMERA_Z - MIN_CAMERA_Z))
       );
-      const clusterThresholdPx = (seamlessRef.current ? 36 : 26) + zoomFactor * 48;
+      const minTopY = canvasW < 440 ? 66 : 46;
+      const rightColumnReserve =
+        seamlessRef.current && currentOffsetRatio > 0.05 && canvasW >= 1024;
+      const labelMaxX = rightColumnReserve
+        ? Math.round(canvasW * 0.525)
+        : Math.max(120, canvasW - 16);
+      const clusterThresholdPx = (seamlessRef.current ? 46 : 34) + zoomFactor * 52;
       const clustered = clusterScreenMarkers(projectedNodes, {
         thresholdPx: clusterThresholdPx,
-        minDx: 78,
-        minDy: 24,
-        separationPasses: 4,
+        minDx: 88,
+        minDy: 26,
+        separationPasses: 8,
+        useEstimatedWidths: true,
+        bounds: {
+          minX: 16,
+          maxX: labelMaxX,
+          minY: minTopY,
+          maxY: Math.max(minTopY + 40, canvasH - 46),
+        },
       });
-
-      const minTopY = canvasW < 440 ? 66 : 46;
       let clusterPoolIdx = 0;
 
       for (const item of clustered) {
-        const cx = Math.max(48, Math.min(canvasW - 48, item.x));
+        const halfPill = (item.estimatedWidth ?? 88) * 0.5;
+        const cx = Math.max(
+          16 + halfPill,
+          Math.min(Math.max(16 + halfPill, labelMaxX - halfPill), item.x)
+        );
         const cy = Math.max(minTopY, Math.min(canvasH - 48, item.y));
 
         if (!item.isCluster) {
@@ -2545,12 +2583,29 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         {physicalOverlayMarkers.map((pm) => {
           const isSelectedPhysical =
             (pm.eventId && pm.eventId === selectedEventId) ||
-            (pm.corridorId && pm.corridorId === activeCorridorId);
+            (pm.hubId && pm.hubId === selectedPhysicalHubId);
+          const isLiveEvent = pm.kind === "event";
+          const pillToneClass = isEditorialLight
+            ? isSelectedPhysical
+              ? "z-20 bg-[#0D7680] border-[#0D7680] text-white shadow-md"
+              : isLiveEvent
+              ? pm.severity === "critical"
+                ? "z-[12] bg-[#FFF1F2]/94 border-[#990F3D]/55 text-[#881337] hover:border-[#990F3D] shadow-sm"
+                : "z-[11] bg-[#FFFBEB]/94 border-[#B45309]/55 text-[#92400E] hover:border-[#B45309] shadow-sm"
+              : "z-[8] bg-[#FBFBFA]/88 border-[#D5D1C8] text-[#1D1F23] hover:border-[#0D7680] shadow-sm"
+            : isSelectedPhysical
+            ? "z-20 bg-[#1E7B85] border-[#2DD4BF] text-white shadow-lg"
+            : isLiveEvent
+            ? pm.severity === "critical"
+              ? "z-[12] bg-[#241016]/90 border-[#EF4444]/55 text-rose-100 hover:border-[#EF4444] shadow-lg"
+              : "z-[11] bg-[#21190B]/90 border-[#F59E0B]/55 text-amber-100 hover:border-[#F59E0B] shadow-lg"
+            : "z-[8] bg-[#0B0E15]/78 border-white/[0.1] text-slate-300 hover:border-[#2DD4BF]/60 shadow";
+
           return (
             <button
               key={pm.id}
               type="button"
-              data-cursor-hint={pm.kind === "event" ? "Cek Risiko" : "Cek Koridor"}
+              data-cursor-hint={isLiveEvent ? "Cek Risiko Live" : "Cek Hub Tetap"}
               ref={(el) => {
                 if (el) labelElsRef.current.set(pm.id, el);
                 else labelElsRef.current.delete(pm.id);
@@ -2558,20 +2613,31 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
               onClick={() => handleSelectMarker(pm.id)}
               style={{ opacity: 0 }}
               title={pm.tooltip}
-              className={`absolute top-0 left-0 px-1.5 py-0.5 rounded border backdrop-blur-md transition-colors text-[9.5px] font-mono tnum flex items-center gap-1 ${
-                isEditorialLight
-                  ? isSelectedPhysical
-                    ? "z-20 bg-[#0D7680] border-[#0D7680] text-white shadow-md"
-                    : "z-[8] bg-[#FBFBFA]/88 border-[#D5D1C8] text-[#1D1F23] hover:border-[#0D7680] shadow-sm"
-                  : isSelectedPhysical
-                  ? "z-20 bg-[#1E7B85] border-[#2DD4BF] text-white shadow-lg"
-                  : "z-[8] bg-[#0B0E15]/78 border-white/[0.1] text-slate-300 hover:border-[#2DD4BF]/60 shadow"
-              }`}
+              className={`absolute top-0 left-0 px-1.5 py-0.5 rounded border backdrop-blur-md transition-colors text-[9.5px] font-mono tnum flex items-center gap-1 ${pillToneClass}`}
             >
               <span
                 aria-hidden="true"
-                className={`w-1.5 h-1.5 rotate-45 shrink-0 ${pm.dotClass}`}
+                className={`w-1.5 h-1.5 shrink-0 ${
+                  isLiveEvent ? "rounded-full animate-pulse" : "rotate-45"
+                } ${pm.dotClass}`}
               />
+              {isLiveEvent && (
+                <span
+                  className={`px-1 rounded-[2px] text-[8px] font-bold tracking-wider uppercase ${
+                    isSelectedPhysical
+                      ? "bg-white/20 text-white"
+                      : isEditorialLight
+                      ? pm.severity === "critical"
+                        ? "bg-[#990F3D]/12 text-[#990F3D]"
+                        : "bg-[#B45309]/14 text-[#92400E]"
+                      : pm.severity === "critical"
+                      ? "bg-red-500/20 text-red-300"
+                      : "bg-amber-500/20 text-amber-300"
+                  }`}
+                >
+                  LIVE
+                </span>
+              )}
               <span className="font-semibold">{pm.label}</span>
               <span className={isSelectedPhysical ? "text-[#CCFBF1]" : pm.secondaryClass}>
                 {pm.secondaryText}
@@ -2632,10 +2698,14 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
       </div>
 
       {/* Active Physical Corridor / Event Inspector Strip (ESC 1-level dismiss) */}
-      {(activeCorridor || activePhysicalEvent) && (
+      {(activeCorridor || activePhysicalEvent) && (!seamless || showFixedDock) && (
         <div
           className={`absolute z-[25] rounded-lg border backdrop-blur-md p-2.5 space-y-1.5 max-w-[345px] ${
-            seamless ? "bottom-16 left-3 sm:left-5" : "bottom-12 left-2.5"
+            seamless
+              ? avoidLeftRail
+                ? "bottom-16 left-3 sm:left-5 lg:left-[216px]"
+                : "bottom-16 left-3 sm:left-5"
+              : "bottom-12 left-2.5"
           } ${
             isEditorialLight
               ? "bg-[#FBFBFA]/95 border-[#D5D1C8] text-[#1D1F23] shadow-lg"
@@ -2662,7 +2732,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
                         : "border-white/10 text-slate-400"
                     }`}
                   >
-                    Registri Koridor
+                    Hub Tetap · Status Terpantau
                   </span>
                 )}
               </div>
@@ -2673,6 +2743,7 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
             <button
               type="button"
               onClick={() => {
+                setSelectedPhysicalHubId(null);
                 setSelectedEventId(null);
                 setActiveCorridor(null);
               }}

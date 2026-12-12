@@ -21,7 +21,7 @@ import {
 import { LoginCursorField } from "@/components/auth/LoginCursorField";
 import { StocksSenseLogo } from "@/components/brand/StocksSenseLogo";
 import { EASE_TERMINAL, MagneticHover } from "@/components/terminal/terminalMotion";
-import { signIn, useSession } from "@/lib/auth-client";
+import { signInSocialWithDeepLink, useSession } from "@/lib/auth-client";
 import {
   AUTH_WELCOME_SESSION_KEY,
   appendWelcomeFlag,
@@ -161,10 +161,7 @@ function LoginPageContent() {
     }
 
     try {
-      const result = await signIn.social({
-        provider,
-        callbackURL: welcomeCallback,
-      });
+      const result = await signInSocialWithDeepLink(provider, rawCallback);
       if (result?.error) {
         if (typeof window !== "undefined") {
           try {

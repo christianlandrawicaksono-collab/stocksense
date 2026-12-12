@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import {
+  DEFAULT_ETAG_CACHE_CONTROL,
+  FALLBACK_ETAG_CACHE_CONTROL,
+  respondWithWeakEtag,
+} from "@/lib/http-etag";
+import {
   getLiveMarketNewsServer,
   getLiveMarketNewsWithWatchlistServer,
   getTickerNewsServer,
@@ -19,42 +24,62 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const watchlistTickers = rawWatchlist
+    ? sanitizeWatchlistTickers(rawWatchlist.split(","), MAX_NEWS_WATCHLIST_ENRICHMENT)
+    : [];
+
   if (providerEnv !== "yahoo") {
-    return NextResponse.json(
-      {
+    return respondWithWeakEtag(request, {
+      domain: "news",
+      fingerprint: {
+        provider: "illustrative",
+        ticker: rawTicker,
+        watchlist: watchlistTickers,
+        items: [],
+      },
+      payload: {
         provider: "illustrative",
         items: [],
         isFallback: true,
         timestamp: new Date().toISOString(),
       },
-      { headers: { "Cache-Control": "no-store" } }
-    );
+      cacheControl: DEFAULT_ETAG_CACHE_CONTROL,
+    });
   }
 
   try {
-    const watchlistTickers = rawWatchlist
-      ? sanitizeWatchlistTickers(rawWatchlist.split(","), MAX_NEWS_WATCHLIST_ENRICHMENT)
-      : [];
-
     const items = rawTicker
       ? await getTickerNewsServer(rawTicker)
       : watchlistTickers.length > 0
       ? await getLiveMarketNewsWithWatchlistServer(watchlistTickers)
       : await getLiveMarketNewsServer();
-    return NextResponse.json(
-      {
+    const isFallback = items.length === 0;
+
+    return respondWithWeakEtag(request, {
+      domain: "news",
+      fingerprint: {
+        provider: "yahoo",
+        ticker: rawTicker,
+        watchlist: watchlistTickers,
+        isFallback,
+        items: items.map((item) => [
+          item.id,
+          item.publishedAt,
+          item.sentiment,
+          item.tickers,
+        ]),
+      },
+      payload: {
         provider: "yahoo",
         ticker: rawTicker || undefined,
         items,
-        isFallback: items.length === 0,
+        isFallback,
         timestamp: new Date().toISOString(),
       },
-      {
-        headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate",
-        },
-      }
-    );
+      cacheControl: isFallback
+        ? FALLBACK_ETAG_CACHE_CONTROL
+        : DEFAULT_ETAG_CACHE_CONTROL,
+    });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "Failed to fetch RSS news";
     return NextResponse.json(

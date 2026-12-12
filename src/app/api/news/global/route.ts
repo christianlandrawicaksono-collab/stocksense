@@ -1,42 +1,64 @@
-import { NextResponse, connection } from "next/server";
+import { NextRequest, NextResponse, connection } from "next/server";
 import { buildFallbackGlobalNewsItems } from "@/lib/global-news";
 import { getGlobalNewsServer } from "@/lib/global-news-server";
+import {
+  DEFAULT_ETAG_CACHE_CONTROL,
+  FALLBACK_ETAG_CACHE_CONTROL,
+  respondWithWeakEtag,
+} from "@/lib/http-etag";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   await connection();
   const providerEnv = process.env.MARKET_DATA_PROVIDER || "illustrative";
 
   try {
     if (providerEnv === "yahoo") {
       const result = await getGlobalNewsServer();
-      return NextResponse.json(
-        {
+      return respondWithWeakEtag(request, {
+        domain: "global-news",
+        fingerprint: {
+          provider: "yahoo",
+          isFallback: result.isFallback,
+          items: result.items.map((item) => [
+            item.id,
+            item.isFallback ? "fallback" : item.publishedAt,
+            item.chapterId,
+            item.sentiment,
+          ]),
+        },
+        payload: {
           provider: "yahoo",
           isFallback: result.isFallback,
           items: result.items,
           timestamp: new Date().toISOString(),
         },
-        {
-          headers: {
-            "Cache-Control": "no-store, no-cache, must-revalidate",
-          },
-        }
-      );
+        cacheControl: result.isFallback
+          ? FALLBACK_ETAG_CACHE_CONTROL
+          : DEFAULT_ETAG_CACHE_CONTROL,
+      });
     }
 
-    return NextResponse.json(
-      {
+    const fallbackItems = buildFallbackGlobalNewsItems();
+    return respondWithWeakEtag(request, {
+      domain: "global-news",
+      fingerprint: {
         provider: "illustrative",
         isFallback: true,
-        items: buildFallbackGlobalNewsItems(),
+        items: fallbackItems.map((item) => [
+          item.id,
+          item.isFallback ? "fallback" : item.publishedAt,
+          item.chapterId,
+          item.sentiment,
+        ]),
+      },
+      payload: {
+        provider: "illustrative",
+        isFallback: true,
+        items: fallbackItems,
         timestamp: new Date().toISOString(),
       },
-      {
-        headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate",
-        },
-      }
-    );
+      cacheControl: DEFAULT_ETAG_CACHE_CONTROL,
+    });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "Failed to load global news";
     console.error("[API /api/news/global] Error:", msg);

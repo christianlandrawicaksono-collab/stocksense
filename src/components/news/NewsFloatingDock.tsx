@@ -11,6 +11,7 @@ interface NewsFloatingDockProps {
   todayCount: number;
   isSavedActive: boolean;
   savedCount: number;
+  isAiModalOpen?: boolean;
   onFocusSearch: () => void;
   onToggleToday: () => void;
   onToggleSaved: () => void;
@@ -28,6 +29,7 @@ export const NewsFloatingDock: React.FC<NewsFloatingDockProps> = ({
   todayCount,
   isSavedActive,
   savedCount,
+  isAiModalOpen = false,
   onFocusSearch,
   onToggleToday,
   onToggleSaved,
@@ -45,11 +47,13 @@ export const NewsFloatingDock: React.FC<NewsFloatingDockProps> = ({
           animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
           exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.97 }}
           transition={{ duration: 0.24, ease: EASE_PREMIUM }}
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3 max-w-[96vw]"
+          className={`fixed bottom-4 left-0 right-0 z-30 flex justify-center pointer-events-none px-3 transition-[right] duration-200 ${
+            isAiModalOpen ? "xl:right-[440px]" : ""
+          }`}
         >
           <nav
             aria-label="Aksi cepat berita"
-            className="pointer-events-auto inline-flex items-center gap-1 p-1.5 rounded-full bg-[#1D1F23]/92 backdrop-blur-md text-white border border-white/15 shadow-xl text-[11px]"
+            className="pointer-events-auto max-w-full inline-flex items-center gap-1 p-1.5 rounded-full bg-[#1D1F23]/92 backdrop-blur-md text-white border border-white/15 shadow-xl text-[11px] overflow-x-auto scrollbar-none"
           >
             <button
               type="button"

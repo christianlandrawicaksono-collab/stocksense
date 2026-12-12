@@ -621,3 +621,220 @@ export function buildScreenerQuadrantPoints(
     omittedCount,
   };
 }
+
+export interface ScreenerLabelPlacement {
+  ticker: string;
+  x: number;
+  y: number;
+  textAnchor: "middle" | "start" | "end";
+}
+
+interface LabelBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+function boxesOverlap(a: LabelBox, b: LabelBox, pad: number = 3): boolean {
+  return !(
+    a.right + pad < b.left ||
+    a.left - pad > b.right ||
+    a.bottom + pad < b.top ||
+    a.top - pad > b.bottom
+  );
+}
+
+/**
+ * Filters SVG axis ticks so adjacent tick labels maintain minimum pixel separation.
+ */
+export function filterNonCollidingTicks<T extends { pct: number; label: string }>(
+  ticks: readonly T[],
+  axisSpanPx: number,
+  minGapPx: number
+): T[] {
+  if (ticks.length <= 1 || axisSpanPx <= 0) return [...ticks];
+  const kept: T[] = [];
+  let lastPos = -Infinity;
+  for (const tk of ticks) {
+    const pos = (tk.pct / 100) * axisSpanPx;
+    if (pos - lastPos >= minGapPx) {
+      kept.push(tk);
+      lastPos = pos;
+    }
+  }
+  return kept;
+}
+
+/**
+ * Resolves non-overlapping SVG label coordinates for priority scatter-plot bubbles
+ * while avoiding quadrant corner headers and plot bounds.
+ */
+export function resolveScreenerLabelPlacements(
+  points: readonly ScreenerQuadrantPoint[],
+  options: {
+    left: number;
+    top: number;
+    plotW: number;
+    plotH: number;
+    permanentTickers: ReadonlySet<string>;
+    inspectedTicker?: string | null;
+    selectedTicker?: string | null;
+  }
+): Map<string, ScreenerLabelPlacement> {
+  const {
+    left,
+    top,
+    plotW,
+    plotH,
+    permanentTickers,
+    inspectedTicker,
+    selectedTicker,
+  } = options;
+
+  const candidates = points.filter(
+    (pt) =>
+      pt.ticker === inspectedTicker ||
+      pt.ticker === selectedTicker ||
+      permanentTickers.has(pt.ticker)
+  );
+
+  const priorityOf = (pt: ScreenerQuadrantPoint) => {
+    if (pt.ticker === inspectedTicker) return 3;
+    if (pt.ticker === selectedTicker) return 2;
+    return 1;
+  };
+
+  const ordered = [...candidates].sort((a, b) => {
+    const pDiff = priorityOf(b) - priorityOf(a);
+    if (pDiff !== 0) return pDiff;
+    return b.radius - a.radius;
+  });
+
+  // Seed corner quadrant captions so scatter labels avoid colliding with them
+  const occupied: LabelBox[] = [
+    { left: left + 4, right: left + 148, top: top + 2, bottom: top + 18 },
+    {
+      left: left + plotW - 152,
+      right: left + plotW - 4,
+      top: top + 2,
+      bottom: top + 18,
+    },
+    {
+      left: left + 4,
+      right: left + 160,
+      top: top + plotH - 20,
+      bottom: top + plotH - 2,
+    },
+    {
+      left: left + plotW - 148,
+      right: left + plotW - 4,
+      top: top + plotH - 20,
+      bottom: top + plotH - 2,
+    },
+  ];
+
+  // Also avoid placing labels on top of any scatter bubble circle
+  for (const pt of points) {
+    const px = left + (pt.xPct / 100) * plotW;
+    const py = top + (1 - pt.yPct / 100) * plotH;
+    occupied.push({
+      left: px - pt.radius - 1,
+      right: px + pt.radius + 1,
+      top: py - pt.radius - 1,
+      bottom: py + pt.radius + 1,
+    });
+  }
+
+  const placed = new Map<string, ScreenerLabelPlacement>();
+
+  for (const pt of ordered) {
+    const cx = left + (pt.xPct / 100) * plotW;
+    const cy = top + (1 - pt.yPct / 100) * plotH;
+    const labelW = pt.ticker.length * 6.4 + 8;
+    const labelH = 11;
+    const isPriority =
+      pt.ticker === inspectedTicker || pt.ticker === selectedTicker;
+
+    const trials: Array<{
+      x: number;
+      y: number;
+      textAnchor: ScreenerLabelPlacement["textAnchor"];
+    }> = [
+      { x: cx, y: cy - pt.radius - 4, textAnchor: "middle" },
+      { x: cx, y: cy + pt.radius + 11, textAnchor: "middle" },
+      { x: cx + pt.radius + 5, y: cy + 3, textAnchor: "start" },
+      { x: cx - pt.radius - 5, y: cy + 3, textAnchor: "end" },
+    ];
+
+    let chosen: {
+      placement: ScreenerLabelPlacement;
+      box: LabelBox;
+    } | null = null;
+
+    for (const trial of trials) {
+      let boxLeft =
+        trial.textAnchor === "middle"
+          ? trial.x - labelW / 2
+          : trial.textAnchor === "start"
+          ? trial.x
+          : trial.x - labelW;
+      let clampedX = trial.x;
+
+      if (boxLeft < left + 4) {
+        const shift = left + 4 - boxLeft;
+        boxLeft += shift;
+        clampedX += shift;
+      } else if (boxLeft + labelW > left + plotW - 4) {
+        const shift = left + plotW - 4 - (boxLeft + labelW);
+        boxLeft += shift;
+        clampedX += shift;
+      }
+
+      const clampedY = clamp(trial.y, top + 12, top + plotH - 4);
+      const box: LabelBox = {
+        left: boxLeft,
+        right: boxLeft + labelW,
+        top: clampedY - labelH,
+        bottom: clampedY,
+      };
+
+      const collides = occupied.some((occ) => boxesOverlap(box, occ, 3));
+      if (!collides) {
+        chosen = {
+          placement: {
+            ticker: pt.ticker,
+            x: Number(clampedX.toFixed(1)),
+            y: Number(clampedY.toFixed(1)),
+            textAnchor: trial.textAnchor,
+          },
+          box,
+        };
+        break;
+      }
+    }
+
+    if (chosen) {
+      occupied.push(chosen.box);
+      placed.set(pt.ticker, chosen.placement);
+    } else if (isPriority) {
+      const clampedX = clamp(cx, left + labelW / 2 + 4, left + plotW - labelW / 2 - 4);
+      const clampedY = clamp(cy - pt.radius - 4, top + 12, top + plotH - 4);
+      const fallbackBox: LabelBox = {
+        left: clampedX - labelW / 2,
+        right: clampedX + labelW / 2,
+        top: clampedY - labelH,
+        bottom: clampedY,
+      };
+      occupied.push(fallbackBox);
+      placed.set(pt.ticker, {
+        ticker: pt.ticker,
+        x: Number(clampedX.toFixed(1)),
+        y: Number(clampedY.toFixed(1)),
+        textAnchor: "middle",
+      });
+    }
+  }
+
+  return placed;
+}

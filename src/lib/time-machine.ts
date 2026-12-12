@@ -465,3 +465,41 @@ export function runTimeMachineSimulation(
     samplePaths,
   };
 }
+
+export interface CanvasAxisLabelSlot {
+  id: string;
+  targetY: number;
+}
+
+/**
+ * Separates vertical canvas axis/threshold label Y coordinates so nearby lines
+ * (e.g. TP & SL) never overlap and always remain inside the drawable bounds.
+ */
+export function resolveVerticalCanvasLabelPositions(
+  items: readonly CanvasAxisLabelSlot[],
+  bounds: { minY: number; maxY: number; minGapPx?: number }
+): Record<string, number> {
+  const minGap = bounds.minGapPx ?? 14;
+  const sorted = [...items].sort((a, b) => a.targetY - b.targetY);
+  const resolved: Array<{ id: string; y: number }> = [];
+
+  for (const item of sorted) {
+    let y = clamp(item.targetY, bounds.minY, bounds.maxY);
+    if (resolved.length > 0) {
+      const prev = resolved[resolved.length - 1];
+      if (y - prev.y < minGap) {
+        y = Math.min(bounds.maxY, prev.y + minGap);
+      }
+    }
+    resolved.push({ id: item.id, y });
+  }
+
+  for (let i = resolved.length - 2; i >= 0; i -= 1) {
+    const next = resolved[i + 1];
+    if (next.y - resolved[i].y < minGap) {
+      resolved[i].y = Math.max(bounds.minY, next.y - minGap);
+    }
+  }
+
+  return Object.fromEntries(resolved.map((item) => [item.id, item.y]));
+}
