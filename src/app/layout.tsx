@@ -25,16 +25,26 @@ const literata = Literata({
   display: "swap",
 });
 
-function resolveSiteUrl(): URL {
-  const raw =
+function resolveSiteUrl(): URL | undefined {
+  const rawEnv =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
     process.env.BETTER_AUTH_URL?.trim() ||
-    (process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
-      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
-      : "https://stocksense-lilac-gamma.vercel.app");
+    process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ||
+    process.env.VERCEL_URL?.trim();
+
+  const candidate = rawEnv
+    ? /^https?:\/\//i.test(rawEnv)
+      ? rawEnv
+      : `https://${rawEnv}`
+    : process.env.NODE_ENV !== "production"
+      ? `http://localhost:${process.env.PORT || 3000}`
+      : undefined;
+
+  if (!candidate) return undefined;
   try {
-    return new URL(raw);
+    return new URL(candidate);
   } catch {
-    return new URL("https://stocksense-lilac-gamma.vercel.app");
+    return undefined;
   }
 }
 

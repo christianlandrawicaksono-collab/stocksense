@@ -200,7 +200,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
                 type="button"
                 onClick={() => onToggleWatchlist(selectedTicker)}
                 disabled={!isInWatchlist && isWatchlistFull}
-                className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition disabled:opacity-50 ${
+                className={`min-h-[38px] sm:min-h-0 inline-flex items-center space-x-1 px-2.5 py-1.5 sm:py-1 rounded-[3px] text-[11px] font-sans border transition disabled:opacity-50 ${
                   isInWatchlist
                     ? "bg-amber-500/12 border-amber-500/35 text-amber-300 hover:bg-amber-500/20"
                     : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-amber-300 hover:border-amber-500/35"
@@ -223,7 +223,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
               <button
                 type="button"
                 onClick={onToggleTargetEditor}
-                className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
+                className={`min-h-[38px] sm:min-h-0 inline-flex items-center space-x-1 px-2.5 py-1.5 sm:py-1 rounded-[3px] text-[11px] font-sans border transition ${
                   targetBuyEval.status === "hit"
                     ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
                     : targetBuyEval.status === "near"
@@ -252,7 +252,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onAskAiStock(selectedTicker)}
-                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans bg-[#131924] hover:bg-[#1A2232] text-slate-200 font-medium border border-[#253145] hover:border-[#2DD4BF]/45 transition"
+                className="min-h-[38px] sm:min-h-0 inline-flex items-center space-x-1 px-2.5 py-1.5 sm:py-1 rounded-[3px] text-[11px] font-sans bg-[#131924] hover:bg-[#1A2232] text-slate-200 font-medium border border-[#253145] hover:border-[#2DD4BF]/45 transition"
                 title={`Analisis AI kontekstual untuk ${selectedTicker}`}
               >
                 <Sparkles className="w-3 h-3 text-[#2DD4BF]" />
@@ -263,7 +263,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
               <button
                 type="button"
                 onClick={onCopyResearch}
-                className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
+                className={`min-h-[38px] sm:min-h-0 inline-flex items-center space-x-1 px-2.5 py-1.5 sm:py-1 rounded-[3px] text-[11px] font-sans border transition ${
                   copiedResearchTicker === stock.ticker
                     ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
                     : "bg-[#111622] hover:bg-[#171E2C] border-[#1B2230] text-slate-300 hover:text-white"
@@ -286,7 +286,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
             <button
               type="button"
               onClick={onPinStockToCanvas}
-              className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
+              className={`min-h-[38px] sm:min-h-0 inline-flex items-center space-x-1 px-2.5 py-1.5 sm:py-1 rounded-[3px] text-[11px] font-sans border transition ${
                 showPinnedCanvasState
                   ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
                   : "bg-[#111622] hover:bg-[#171E2C] border-[#1B2230] text-slate-300 hover:text-[#2DD4BF] hover:border-[#2DD4BF]/40"
@@ -313,7 +313,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
               <button
                 type="button"
                 onClick={onBuildThesisBoard}
-                className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-[3px] text-[11px] font-sans border transition ${
+                className={`min-h-[38px] sm:min-h-0 inline-flex items-center space-x-1 px-2.5 py-1.5 sm:py-1 rounded-[3px] text-[11px] font-sans border transition ${
                   thesisBoardFullNotice
                     ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
                     : "bg-[#111622] hover:bg-[#1E7B85]/20 border-[#1B2230] hover:border-[#2DD4BF]/45 text-slate-300 hover:text-[#2DD4BF]"
@@ -331,7 +331,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
               type="button"
               aria-expanded={isMarketStatsOpen}
               onClick={onToggleMarketStats}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] border transition ${
+              className={`min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-[3px] border transition ${
                 isMarketStatsOpen
                   ? "bg-[#161E2B] border-[#2A3446] text-[#2DD4BF]"
                   : "bg-[#111622] border-[#1B2230] text-slate-300 hover:text-white"

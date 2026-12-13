@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
-import { getUserResearchCanvas, upsertUserResearchCanvas } from "@/lib/user-data-server";
+import {
+  CanvasConflictError,
+  getUserResearchCanvasWithMeta,
+  upsertUserResearchCanvasWithMeta,
+} from "@/lib/user-data-server";
 import { canvasWorkspacePutSchema } from "@/lib/user-schemas";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, no-cache, must-revalidate" };
@@ -16,8 +20,14 @@ export async function GET() {
   }
 
   try {
-    const workspace = await getUserResearchCanvas(auth.user.id);
-    return NextResponse.json({ workspace }, { headers: NO_STORE_HEADERS });
+    const record = await getUserResearchCanvasWithMeta(auth.user.id);
+    return NextResponse.json(
+      {
+        workspace: record?.workspace ?? null,
+        updatedAt: record?.updatedAt ?? null,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error: unknown) {
     console.error("[API /api/user/canvas GET]", error);
     return NextResponse.json(
@@ -56,9 +66,34 @@ export async function PUT(request: NextRequest) {
   }
 
   try {
-    const workspace = await upsertUserResearchCanvas(auth.user.id, parsed.data.workspace);
-    return NextResponse.json({ ok: true, workspace }, { headers: NO_STORE_HEADERS });
+    const record = await upsertUserResearchCanvasWithMeta(
+      auth.user.id,
+      parsed.data.workspace,
+      {
+        expectedUpdatedAt: parsed.data.expectedUpdatedAt,
+        forceOverwrite: parsed.data.forceOverwrite,
+      }
+    );
+    return NextResponse.json(
+      {
+        ok: true,
+        workspace: record.workspace,
+        updatedAt: record.updatedAt,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error: unknown) {
+    if (error instanceof CanvasConflictError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+          serverWorkspace: error.serverWorkspace,
+          serverUpdatedAt: error.serverUpdatedAt,
+        },
+        { status: 409, headers: NO_STORE_HEADERS }
+      );
+    }
     console.error("[API /api/user/canvas PUT]", error);
     return NextResponse.json(
       { error: "Gagal menyimpan papan Research Canvas ke database cloud." },

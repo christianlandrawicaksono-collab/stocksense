@@ -32,6 +32,13 @@ import {
   type NewsPublisherGroup,
   type NewsTimeRange,
 } from "@/lib/news-brief";
+import {
+  DEFAULT_NEWS_FILTERS,
+  hasNonDefaultNewsFilters,
+  persistNewsFiltersToBrowser,
+  readInitialPersistedNewsFilters,
+  type PersistedNewsFilters,
+} from "@/lib/news-filters";
 import { resolveBookmarkedNewsPool } from "@/lib/news-bookmarks";
 import type { WatchlistEntryMeta } from "@/lib/watchlist";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
@@ -127,17 +134,63 @@ export const NewsView: React.FC<NewsViewProps> = ({
   isAiModalOpen = false,
   hideEmbeddedTicker = false,
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<NewsFilterCategory>("ALL");
-  const [selectedSentiment, setSelectedSentiment] = useState<NewsFilterSentiment>("ALL");
-  const [selectedTimeRange, setSelectedTimeRange] = useState<NewsTimeRange>("ALL");
-  const [selectedPublisherGroup, setSelectedPublisherGroup] = useState<NewsPublisherGroup>("ALL");
-  const [onlyWatchlist, setOnlyWatchlist] = useState<boolean>(false);
-  const [onlyBookmarked, setOnlyBookmarked] = useState<boolean>(false);
-  const [onlyVideoView, setOnlyVideoView] = useState<boolean>(false);
-  const [onlyWithImagesInWire, setOnlyWithImagesInWire] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [initialFilters] = useState<PersistedNewsFilters>(() =>
+    readInitialPersistedNewsFilters()
+  );
+  const [selectedCategory, setSelectedCategory] = useState<NewsFilterCategory>(
+    initialFilters.category
+  );
+  const [selectedSentiment, setSelectedSentiment] = useState<NewsFilterSentiment>(
+    initialFilters.sentiment
+  );
+  const [selectedTimeRange, setSelectedTimeRange] = useState<NewsTimeRange>(
+    initialFilters.timeRange
+  );
+  const [selectedPublisherGroup, setSelectedPublisherGroup] = useState<NewsPublisherGroup>(
+    initialFilters.publisherGroup
+  );
+  const [onlyWatchlist, setOnlyWatchlist] = useState<boolean>(initialFilters.onlyWatchlist);
+  const [onlyBookmarked, setOnlyBookmarked] = useState<boolean>(initialFilters.onlyBookmarked);
+  const [onlyVideoView, setOnlyVideoView] = useState<boolean>(initialFilters.onlyVideoView);
+  const [onlyWithImagesInWire, setOnlyWithImagesInWire] = useState<boolean>(
+    initialFilters.onlyWithImagesInWire
+  );
+  const [searchQuery, setSearchQuery] = useState<string>(initialFilters.searchQuery);
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [selectedTickerFilter, setSelectedTickerFilter] = useState<string | null>(null);
+  const [selectedTickerFilter, setSelectedTickerFilter] = useState<string | null>(
+    initialFilters.tickerFilter
+  );
+
+  const persistedFilterState = useMemo<PersistedNewsFilters>(
+    () => ({
+      category: selectedCategory,
+      sentiment: selectedSentiment,
+      timeRange: selectedTimeRange,
+      publisherGroup: selectedPublisherGroup,
+      onlyWatchlist,
+      onlyBookmarked,
+      onlyVideoView,
+      onlyWithImagesInWire,
+      searchQuery,
+      tickerFilter: selectedTickerFilter,
+    }),
+    [
+      selectedCategory,
+      selectedSentiment,
+      selectedTimeRange,
+      selectedPublisherGroup,
+      onlyWatchlist,
+      onlyBookmarked,
+      onlyVideoView,
+      onlyWithImagesInWire,
+      searchQuery,
+      selectedTickerFilter,
+    ]
+  );
+
+  useEffect(() => {
+    persistNewsFiltersToBrowser(persistedFilterState);
+  }, [persistedFilterState]);
   // Default TRUE agar pengguna langsung melihat ringkasan pasar begitu masuk ke halaman Berita
   const [isMarketSummaryExpanded, setIsMarketSummaryExpanded] = useState<boolean>(true);
   const [showAllCompactStories, setShowAllCompactStories] = useState<boolean>(false);
@@ -286,19 +339,20 @@ export const NewsView: React.FC<NewsViewProps> = ({
   }, [onRefreshLiveNews]);
 
   const resetFilters = useCallback(() => {
-    setSelectedCategory("ALL");
-    setSelectedSentiment("ALL");
-    setSelectedTimeRange("ALL");
-    setSelectedPublisherGroup("ALL");
-    setOnlyWatchlist(false);
-    setOnlyBookmarked(false);
-    setOnlyVideoView(false);
-    setOnlyWithImagesInWire(false);
-    setSearchQuery("");
-    setSelectedTickerFilter(null);
+    setSelectedCategory(DEFAULT_NEWS_FILTERS.category);
+    setSelectedSentiment(DEFAULT_NEWS_FILTERS.sentiment);
+    setSelectedTimeRange(DEFAULT_NEWS_FILTERS.timeRange);
+    setSelectedPublisherGroup(DEFAULT_NEWS_FILTERS.publisherGroup);
+    setOnlyWatchlist(DEFAULT_NEWS_FILTERS.onlyWatchlist);
+    setOnlyBookmarked(DEFAULT_NEWS_FILTERS.onlyBookmarked);
+    setOnlyVideoView(DEFAULT_NEWS_FILTERS.onlyVideoView);
+    setOnlyWithImagesInWire(DEFAULT_NEWS_FILTERS.onlyWithImagesInWire);
+    setSearchQuery(DEFAULT_NEWS_FILTERS.searchQuery);
+    setSelectedTickerFilter(DEFAULT_NEWS_FILTERS.tickerFilter);
     setShowAllCompactStories(false);
     setFocusedWireIndex(null);
     setHoveredWireStory(null);
+    persistNewsFiltersToBrowser(DEFAULT_NEWS_FILTERS);
   }, []);
 
   const watchlistSet = useMemo(
@@ -306,17 +360,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
     [watchlistTickers]
   );
 
-  const hasActiveFilters =
-    selectedCategory !== "ALL" ||
-    selectedSentiment !== "ALL" ||
-    selectedTimeRange !== "ALL" ||
-    selectedPublisherGroup !== "ALL" ||
-    onlyWatchlist ||
-    onlyBookmarked ||
-    onlyVideoView ||
-    onlyWithImagesInWire ||
-    selectedTickerFilter !== null ||
-    searchQuery.trim().length > 0;
+  const hasActiveFilters = hasNonDefaultNewsFilters(persistedFilterState);
 
   const activeNewsPool = useMemo(
     () =>

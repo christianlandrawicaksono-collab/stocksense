@@ -6,6 +6,7 @@
 
 import { createHash } from "node:crypto";
 import { LiveMarketNewsItem, LiveNewsCategory, SentimentType } from "@/types/market";
+import { IDX_LQ45_UNIVERSE } from "./idx-universe";
 import { filterNewsByTicker } from "./news-brief";
 import { MAX_NEWS_WATCHLIST_ENRICHMENT, sanitizeWatchlistTickers } from "./watchlist";
 import { fetchRssTextCached } from "./yahoo-cache";
@@ -97,21 +98,30 @@ export function isWithinMaxNewsAge(
   return ageMs <= maxAgeMs && ageMs >= -6 * 60 * 60 * 1000;
 }
 
-const KNOWN_IDX_TICKERS = new Set([
+const EXTRA_KNOWN_IDX_TICKERS = [
   "BBCA", "BBRI", "BMRI", "BBNI", "BBTN", "BRIS", "BNGA", "NISP", "MEGA",
-  "ARTO", "BBYB", "BDMN", "SMBC", "PNBN", "BTPS",
-  "ASII", "AUTO", "UNTR", "ADRO", "AADI", "PTBA", "ITMG", "HRUM", "INDY", "BUMI",
-  "TOBA", "BSSR", "ESSA",
-  "ANTM", "INCO", "MDKA", "NCKL", "MBMA", "TINS", "BRMS", "AMMN", "ARCI", "HRTA",
-  "MEDC", "ELSA", "ENRG", "PGAS", "AKRA", "RAJA", "RATU",
-  "TLKM", "ISAT", "EXCL", "TBIG", "TOWR", "MTEL", "WIFI", "DCII",
+  "ARTO", "BBYB", "BDMN", "SMBC", "PNBN", "BTPS", "BFIN", "BJBR", "BJTM",
+  "ASII", "AUTO", "UNTR", "DRMA", "GJTL", "IMAS", "SMSM", "BIRD", "ASSA",
+  "ADRO", "AADI", "ADMR", "PTBA", "ITMG", "HRUM", "INDY", "BUMI", "BYAN",
+  "TOBA", "BSSR", "ESSA", "ABMM", "DOID", "GEMS", "MBAP", "MYOH", "KKGI", "DEWA",
+  "ANTM", "INCO", "MDKA", "NCKL", "MBMA", "TINS", "BRMS", "AMMN", "ARCI", "HRTA", "PSAB",
+  "MEDC", "ELSA", "ENRG", "PGAS", "AKRA", "RAJA", "RATU", "BULL", "TMAS", "SMDR",
+  "TLKM", "ISAT", "EXCL", "TBIG", "TOWR", "MTEL", "WIFI", "DCII", "EDGE",
   "ICBP", "INDF", "MYOR", "UNVR", "KLBF", "SIDO", "CPIN", "JPFA", "CMRY", "ULTJ",
-  "AVIA", "HEAL", "MIKA", "SILO", "GGRM", "HMSP",
-  "AMRT", "ACES", "MAPI", "MAPA", "ERAA", "MIDI",
-  "SMGR", "INTP", "BSDE", "CTRA", "SMRA", "PWON", "DMAS", "SSIA", "PANI", "CBDK",
-  "GOTO", "BUKA", "BREN", "BRPT", "TPIA", "CUAN", "PGEO", "PTRO", "JSMR", "DSSA",
-  "INKP", "TKIM", "SRTG", "TAPG", "DSNG", "AALI", "LSIP", "SSMS",
-  "ADHI", "PTPP", "WIKA", "SCMA", "EMTK", "MNCN",
+  "ROTI", "STTP", "CEKA", "KAEF", "TSPC", "DVLA", "PRDA", "SAME",
+  "AVIA", "HEAL", "MIKA", "SILO", "GGRM", "HMSP", "WIIM", "ITIC",
+  "AMRT", "ACES", "MAPI", "MAPA", "ERAA", "MIDI", "RALS", "LPPF", "MPPA",
+  "SMGR", "INTP", "TOTO", "ARNA", "BSDE", "CTRA", "SMRA", "PWON", "DMAS", "SSIA",
+  "PANI", "CBDK", "ASRI", "APLN", "LPKR", "JRPT", "MTLA",
+  "GOTO", "BUKA", "BELI", "CYBR", "MTDL", "MLPT",
+  "BREN", "BRPT", "TPIA", "CUAN", "PGEO", "PTRO", "JSMR", "META", "CMNP", "DSSA",
+  "INKP", "TKIM", "FASW", "SRTG", "TAPG", "DSNG", "AALI", "LSIP", "SSMS", "STAA", "BWPT", "SIMP", "SMAR", "TBLA",
+  "ADHI", "PTPP", "WIKA", "WEGE", "NRCA", "TOTL", "SCMA", "EMTK", "MNCN", "BMTR", "FILM", "NSSS",
+];
+
+const KNOWN_IDX_TICKERS = new Set([
+  ...IDX_LQ45_UNIVERSE.map((entry) => entry.ticker),
+  ...EXTRA_KNOWN_IDX_TICKERS,
 ]);
 
 const COMPANY_NAME_TICKERS: [RegExp, string][] = [
@@ -122,36 +132,69 @@ const COMPANY_NAME_TICKERS: [RegExp, string][] = [
   [/bank tabungan negara|\bbtn\b/i, "BBTN"],
   [/bank syariah indonesia|\bbsi\b/i, "BRIS"],
   [/cimb niaga/i, "BNGA"],
+  [/ocbc nisp/i, "NISP"],
+  [/bank danamon/i, "BDMN"],
+  [/bank panin/i, "PNBN"],
+  [/bank mega/i, "MEGA"],
+  [/bank neo commerce|\bneo commerce\b/i, "BBYB"],
+  [/smbc indonesia|bank btpn/i, "SMBC"],
   [/bank jago/i, "ARTO"],
   [/bank aladin/i, "BANK"],
+  [/bfi finance/i, "BFIN"],
   [/astra international/i, "ASII"],
+  [/astra otoparts/i, "AUTO"],
   [/united tractors/i, "UNTR"],
   [/adaro|alamtri/i, "ADRO"],
+  [/bayan resources/i, "BYAN"],
   [/aneka tambang|\bantam\b/i, "ANTM"],
   [/vale indonesia/i, "INCO"],
   [/merdeka copper/i, "MDKA"],
   [/merdeka battery/i, "MBMA"],
   [/amman mineral/i, "AMMN"],
+  [/trimegah bangun persada|harita nickel/i, "NCKL"],
+  [/pt timah|timah tbk/i, "TINS"],
+  [/bumi resources minerals/i, "BRMS"],
+  [/harum energy/i, "HRUM"],
+  [/indika energy/i, "INDY"],
   [/bukit asam/i, "PTBA"],
   [/indo tambangraya/i, "ITMG"],
-  [/bumi resources/i, "BUMI"],
+  [/bumi resources(?!\s+minerals)/i, "BUMI"],
+  [/dian swastatika/i, "DSSA"],
+  [/saratoga investama/i, "SRTG"],
   [/telkom indonesia|\btelkom\b/i, "TLKM"],
   [/indosat/i, "ISAT"],
   [/xl axiata|xlsmart/i, "EXCL"],
+  [/tower bersama/i, "TBIG"],
+  [/sarana menara|protelindo/i, "TOWR"],
+  [/mitratel|dayamitra telekomunikasi/i, "MTEL"],
+  [/dci indonesia/i, "DCII"],
+  [/solusi sinergi digital/i, "WIFI"],
   [/indofood cbp/i, "ICBP"],
   [/indofood sukses/i, "INDF"],
   [/unilever indonesia|\bunilever\b/i, "UNVR"],
   [/kalbe farma|\bkalbe\b/i, "KLBF"],
   [/sido muncul/i, "SIDO"],
+  [/medikaloka hermina|\bhermina\b/i, "HEAL"],
+  [/mitra keluarga/i, "MIKA"],
+  [/siloam international|\bsiloam\b/i, "SILO"],
   [/mayora indah|\bmayora\b/i, "MYOR"],
+  [/cisarua mountain dairy|\bcimory\b/i, "CMRY"],
+  [/ultrajaya/i, "ULTJ"],
+  [/avian brands|avia avian/i, "AVIA"],
   [/charoen pokphand/i, "CPIN"],
   [/japfa comfeed|\bjapfa\b/i, "JPFA"],
+  [/gudang garam/i, "GGRM"],
+  [/hm sampoerna|\bsampoerna\b/i, "HMSP"],
   [/sumber alfaria|alfamart/i, "AMRT"],
   [/mitra adiperkasa/i, "MAPI"],
+  [/map aktif adiperkasa/i, "MAPA"],
+  [/erajaya swasembada|\berajaya\b/i, "ERAA"],
   [/aspirasi hidup|ace hardware/i, "ACES"],
   [/medco energi/i, "MEDC"],
   [/perusahaan gas negara|\bpgn\b/i, "PGAS"],
   [/akr corporindo/i, "AKRA"],
+  [/rukun raharja/i, "RAJA"],
+  [/rahaja energi cepu/i, "RATU"],
   [/petrosea/i, "PTRO"],
   [/petrindo jaya/i, "CUAN"],
   [/pertamina geothermal/i, "PGEO"],
@@ -159,14 +202,29 @@ const COMPANY_NAME_TICKERS: [RegExp, string][] = [
   [/barito pacific/i, "BRPT"],
   [/chandra asri/i, "TPIA"],
   [/pantai indah kapuk|\bpik2\b/i, "PANI"],
+  [/bangun kosambi sukses/i, "CBDK"],
   [/bumi serpong damai/i, "BSDE"],
   [/ciputra development/i, "CTRA"],
   [/pakuwon jati/i, "PWON"],
+  [/summarecon agung|\bsummarecon\b/i, "SMRA"],
+  [/puradelta lestari/i, "DMAS"],
+  [/surya semesta internusa/i, "SSIA"],
   [/semen indonesia/i, "SMGR"],
   [/indocement/i, "INTP"],
   [/jasa marga/i, "JSMR"],
+  [/adhi karya/i, "ADHI"],
+  [/pembangunan perumahan/i, "PTPP"],
+  [/wijaya karya/i, "WIKA"],
   [/indah kiat/i, "INKP"],
   [/pabrik kertas tjiwi/i, "TKIM"],
+  [/triputra agro/i, "TAPG"],
+  [/dharma satya nusantara/i, "DSNG"],
+  [/astra agro lestari/i, "AALI"],
+  [/pp london sumatra|\blonsum\b/i, "LSIP"],
+  [/sawit sumbermas/i, "SSMS"],
+  [/elang mahkota|\bemtek\b/i, "EMTK"],
+  [/surya citra media/i, "SCMA"],
+  [/media nusantara citra/i, "MNCN"],
   [/goto gojek|\bgoto\b/i, "GOTO"],
 ];
 
@@ -189,21 +247,45 @@ const NON_TICKER_CAPS = new Set([
   "PARA", "ATAU", "JIKA", "AGAR", "DEMI", "JUGA", "NAMA", "KOTA", "DESA",
 ]);
 
+function decodeCodePointSafely(codePoint: number): string {
+  if (!Number.isFinite(codePoint) || codePoint <= 0 || codePoint > 0x10ffff) return "";
+  if (codePoint === 0x200b || codePoint === 0x200c || codePoint === 0x200d || codePoint === 0xfeff) {
+    return "";
+  }
+  if (codePoint === 0xa0) return " ";
+  if (codePoint === 0x2018 || codePoint === 0x2019) return "'";
+  if (codePoint === 0x201c || codePoint === 0x201d) return '"';
+  if (codePoint === 0x2013 || codePoint === 0x2014) return "-";
+  if (codePoint === 0x2026) return "...";
+  if (codePoint < 0x20 && codePoint !== 0x09 && codePoint !== 0x0a && codePoint !== 0x0d) {
+    return "";
+  }
+  if (codePoint >= 0xd800 && codePoint <= 0xdfff) return "";
+  try {
+    return String.fromCodePoint(codePoint);
+  } catch {
+    return "";
+  }
+}
+
 export function decodeHtmlEntities(input: string): string {
   const withoutCdata = input.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
   // Hilangkan tag HTML sebelum decoding entitas agar pola angka seperti "&lt;10%" tidak ikut terhapus
   const strippedFirst = withoutCdata.replace(/<\/?[a-zA-Z][^>]*>/g, " ");
   const decoded = strippedFirst
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#8216;|&#8217;/g, "'")
-    .replace(/&#8220;|&#8221;/g, '"')
-    .replace(/&#8211;|&#8212;/g, "-")
-    .replace(/&#8203;|&#x200b;|&#65279;|&#xfeff;|[\u200B-\u200D\uFEFF]/gi, "")
-    .replace(/&nbsp;|&#160;/g, " ");
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;|&rsquo;|&lsquo;/gi, "'")
+    .replace(/&ldquo;|&rdquo;/gi, '"')
+    .replace(/&ndash;|&mdash;/gi, "-")
+    .replace(/&hellip;/gi, "...")
+    .replace(/&bull;|&middot;/gi, "·")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#(\d+);/g, (_m, dec) => decodeCodePointSafely(Number.parseInt(dec, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => decodeCodePointSafely(Number.parseInt(hex, 16)))
+    .replace(/[\u200B-\u200D\uFEFF]/g, "");
   // Bersihkan tag HTML ter-encode ganda (seperti &lt;a href=...&gt;) sambil tetap mempertahankan "<10%"
   return decoded
     .replace(/<\/?[a-zA-Z][^>]*>/g, " ")
@@ -398,9 +480,29 @@ function formatWibDateTime(dateObj: Date): string {
 }
 
 function readXmlTag(block: string, tag: string): string {
-  const regex = new RegExp(`<${tag}(?:\\s+[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "i");
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const regex = new RegExp(`<${escaped}(?:\\s+[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, "i");
   const match = block.match(regex);
   return match ? match[1] : "";
+}
+
+function readAtomEntryLink(rawItem: string): string {
+  const textLink = decodeHtmlEntities(readXmlTag(rawItem, "link"));
+  if (textLink) return textLink;
+
+  const linkTags = rawItem.match(/<link\b[^>]*>/gi) || [];
+  let fallbackHref = "";
+  for (const tag of linkTags) {
+    const relMatch = tag.match(/\brel=["']([^"']+)["']/i);
+    const hrefMatch = tag.match(/\bhref=["']([^"']+)["']/i);
+    if (!hrefMatch) continue;
+    const href = decodeHtmlEntities(hrefMatch[1]);
+    const rel = relMatch?.[1]?.toLowerCase() ?? "alternate";
+    if (rel === "enclosure" || rel === "self") continue;
+    if (rel === "alternate") return href;
+    if (!fallbackHref) fallbackHref = href;
+  }
+  return fallbackHref;
 }
 
 function normalizeImageUrl(rawUrl: string): string | undefined {
@@ -412,7 +514,7 @@ function normalizeImageUrl(rawUrl: string): string | undefined {
 }
 
 export function extractImageUrlFromRssItem(rawItem: string, rawDescTag: string): string | undefined {
-  // 1. Cek <enclosure url="..." type="image/...">
+  // 1. Cek <enclosure url="..." type="image/..."> atau Atom <link rel="enclosure" type="image/..." href="...">
   const enclosureMatch = rawItem.match(/<enclosure\b([^>]*)>/i);
   if (enclosureMatch) {
     const attrs = enclosureMatch[1];
@@ -424,19 +526,29 @@ export function extractImageUrlFromRssItem(rawItem: string, rawDescTag: string):
     }
   }
 
-  // 2. Cek <media:content url="..."> atau <media:thumbnail url="...">
-  const mediaMatch = rawItem.match(
-    /<media:(?:content|thumbnail)\b[^>]*\burl=["']([^"']+)["'][^>]*>/i
+  const atomImgLinks = rawItem.match(/<link\b[^>]*\brel=["']enclosure["'][^>]*>/gi) || [];
+  for (const linkTag of atomImgLinks) {
+    const hrefMatch = linkTag.match(/\bhref=["']([^"']+)["']/i);
+    const typeMatch = linkTag.match(/\btype=["']([^"']+)["']/i);
+    if (hrefMatch && (!typeMatch || /^image\//i.test(typeMatch[1]))) {
+      const normalized = normalizeImageUrl(hrefMatch[1]);
+      if (normalized) return normalized;
+    }
+  }
+
+  // 2. Cek <media:content url="..."> atau <media:thumbnail url="..."> (termasuk di dalam <media:group>)
+  const mediaMatches = rawItem.matchAll(
+    /<media:(?:content|thumbnail)\b[^>]*\burl=["']([^"']+)["'][^>]*>/gi
   );
-  if (mediaMatch) {
+  for (const mediaMatch of mediaMatches) {
     const normalized = normalizeImageUrl(mediaMatch[1]);
     if (normalized) return normalized;
   }
 
-  // 3. Cek tag <img src="..."> pada deskripsi atau content:encoded
-  const contentEncoded = readXmlTag(rawItem, "content:encoded");
+  // 3. Cek tag <img src="..."> atau <img data-src="..."> pada deskripsi, summary, atau content:encoded
+  const contentEncoded = readXmlTag(rawItem, "content:encoded") || readXmlTag(rawItem, "content");
   const imgSource = `${rawDescTag} ${contentEncoded}`;
-  const imgMatch = imgSource.match(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/i);
+  const imgMatch = imgSource.match(/<img\b[^>]*\b(?:src|data-src)=["']([^"']+)["'][^>]*>/i);
   if (imgMatch) {
     const normalized = normalizeImageUrl(imgMatch[1]);
     if (normalized) return normalized;
@@ -468,15 +580,27 @@ function isSafeHttpUrl(rawUrl: string): boolean {
 
 export function parseRssItems(xml: string, defaultPublisher: string): LiveMarketNewsItem[] {
   const items: LiveMarketNewsItem[] = [];
-  const itemMatches = xml.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) || [];
+  const itemMatches = xml.match(/<(?:item|entry)\b[^>]*>[\s\S]*?<\/(?:item|entry)>/gi) || [];
 
   for (let i = 0; i < itemMatches.length; i++) {
     const rawItem = itemMatches[i];
     let title = decodeHtmlEntities(readXmlTag(rawItem, "title"));
-    const link = decodeHtmlEntities(readXmlTag(rawItem, "link"));
-    const pubDateStr = decodeHtmlEntities(readXmlTag(rawItem, "pubDate"));
-    const rawDescTag = readXmlTag(rawItem, "description");
-    const rawSource = decodeHtmlEntities(readXmlTag(rawItem, "source"));
+    const link = readAtomEntryLink(rawItem);
+    const pubDateStr = decodeHtmlEntities(
+      readXmlTag(rawItem, "pubDate") ||
+        readXmlTag(rawItem, "dc:date") ||
+        readXmlTag(rawItem, "published") ||
+        readXmlTag(rawItem, "updated")
+    );
+    const rawDescTag =
+      readXmlTag(rawItem, "description") ||
+      readXmlTag(rawItem, "summary") ||
+      readXmlTag(rawItem, "content");
+    const rawSource = decodeHtmlEntities(
+      readXmlTag(rawItem, "source") ||
+        readXmlTag(readXmlTag(rawItem, "author"), "name") ||
+        readXmlTag(rawItem, "author")
+    );
 
     if (!title || !link || !isSafeHttpUrl(link)) continue;
 
@@ -492,7 +616,9 @@ export function parseRssItems(xml: string, defaultPublisher: string): LiveMarket
     }
 
     const parsedDate = pubDateStr ? new Date(pubDateStr) : new Date();
-    const validDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+    const hasCorruptDate = Boolean(pubDateStr) && isNaN(parsedDate.getTime());
+    const publishedAt = hasCorruptDate ? "" : parsedDate.toISOString();
+    const publishedWib = hasCorruptDate ? "" : formatWibDateTime(parsedDate);
 
     const summary = cleanRssSummary(rawDescTag, title, publisher);
     const analysisText = summary ? `${title} ${summary}` : title;
@@ -511,8 +637,8 @@ export function parseRssItems(xml: string, defaultPublisher: string): LiveMarket
       publisher,
       sourceDomain,
       imageUrl,
-      publishedAt: validDate.toISOString(),
-      publishedWib: formatWibDateTime(validDate),
+      publishedAt,
+      publishedWib,
       summary,
       category,
       sentiment,

@@ -7,10 +7,13 @@ import {
   buildFallbackGlobalMarkets,
 } from "@/lib/global-markets";
 import type { MarketProvider } from "@/lib/market-data";
+import { isDocumentHidden, subscribeDocumentVisible } from "@/lib/polling-visibility";
 
 const INITIAL_FALLBACK_HUBS: GlobalMarketHubSnapshot[] = buildFallbackGlobalMarkets(
   new Date("2026-01-01T00:00:00Z")
 );
+const GLOBAL_MARKETS_POLL_INTERVAL_MS = 180_000;
+const GLOBAL_MARKETS_RESUME_STALE_MS = 60_000;
 
 export function useGlobalMarkets(provider: MarketProvider, enabled: boolean) {
   const [state, setState] = useState<{
@@ -18,17 +21,21 @@ export function useGlobalMarkets(provider: MarketProvider, enabled: boolean) {
     isFallback: boolean;
     isLoading: boolean;
     updatedAt: string | null;
+    error: string | null;
   }>({
     hubs: INITIAL_FALLBACK_HUBS,
     isFallback: true,
     isLoading: enabled,
     updatedAt: null,
+    error: null,
   });
 
   const etagRef = useRef<string | null>(null);
+  const lastAttemptAtRef = useRef<number>(0);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const refresh = useCallback(() => {
+    lastAttemptAtRef.current = 0;
     setRefreshTick((t) => t + 1);
   }, []);
 
@@ -36,9 +43,17 @@ export function useGlobalMarkets(provider: MarketProvider, enabled: boolean) {
     if (!enabled) return;
 
     let cancelled = false;
-    const controller = new AbortController();
+    let activeController: AbortController | null = null;
+    let inFlight = false;
 
     async function loadGlobalMarkets() {
+      if (inFlight || isDocumentHidden()) return;
+      inFlight = true;
+      lastAttemptAtRef.current = Date.now();
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+
       try {
         const headers: Record<string, string> = {};
         if (etagRef.current) {
@@ -55,6 +70,7 @@ export function useGlobalMarkets(provider: MarketProvider, enabled: boolean) {
           setState((prev) => ({
             ...prev,
             isLoading: false,
+            error: null,
           }));
           return;
         }
@@ -71,36 +87,53 @@ export function useGlobalMarkets(provider: MarketProvider, enabled: boolean) {
             isFallback: Boolean(json.isFallback),
             isLoading: false,
             updatedAt: json.timestamp || null,
+            error: null,
           });
           return;
         }
+        throw new Error("Data pasar global kosong.");
       } catch (err) {
         if (cancelled || (err instanceof DOMException && err.name === "AbortError")) {
           return;
         }
-      }
-
-      if (!cancelled) {
-        setState({
-          hubs: buildFallbackGlobalMarkets(new Date()),
+        const msg = err instanceof Error ? err.message : "Gagal memuat indeks pasar global.";
+        setState((prev) => ({
+          hubs: prev.hubs.length > 0 ? prev.hubs : buildFallbackGlobalMarkets(new Date()),
           isFallback: true,
           isLoading: false,
-          updatedAt: new Date().toISOString(),
-        });
+          updatedAt: prev.updatedAt ?? new Date().toISOString(),
+          error: msg,
+        }));
+      } finally {
+        inFlight = false;
       }
     }
 
-    void loadGlobalMarkets();
-
-    // Auto-refresh setiap 3 menit saat panel aktif
-    const timer = window.setInterval(() => {
+    if (!isDocumentHidden()) {
       void loadGlobalMarkets();
-    }, 180_000);
+    }
+
+    // Auto-refresh setiap 3 menit hanya saat tab browser aktif/terlihat
+    const timer = window.setInterval(() => {
+      if (!isDocumentHidden()) {
+        void loadGlobalMarkets();
+      }
+    }, GLOBAL_MARKETS_POLL_INTERVAL_MS);
+
+    const unsubscribeVisibility = subscribeDocumentVisible(() => {
+      if (
+        lastAttemptAtRef.current === 0 ||
+        Date.now() - lastAttemptAtRef.current >= GLOBAL_MARKETS_RESUME_STALE_MS
+      ) {
+        void loadGlobalMarkets();
+      }
+    });
 
     return () => {
       cancelled = true;
-      controller.abort();
+      activeController?.abort();
       window.clearInterval(timer);
+      unsubscribeVisibility();
     };
   }, [provider, enabled, refreshTick]);
 
@@ -109,6 +142,7 @@ export function useGlobalMarkets(provider: MarketProvider, enabled: boolean) {
     isFallback: state.isFallback,
     isLoading: state.isLoading,
     updatedAt: state.updatedAt,
+    error: state.error,
     refresh,
   };
 }

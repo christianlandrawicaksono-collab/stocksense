@@ -18,6 +18,7 @@ import {
   createStarterInvestigationBoard,
   createThesisBoardFromStock,
   createThesisBoardFromStory,
+  cullCanvasViewport,
   findNextPlacement,
   getCanvasThemeServerSnapshot,
   getNodePinAnchor,
@@ -502,5 +503,102 @@ describe("research-canvas board mutations & untrusted JSON sanitization", () => 
     expect(inferNodeEvidenceStatus(rtBoard.nodes.find((n) => n.id === "off_nw_stock")!)).toBe("claim");
     expect(inferEdgeEvidenceStatus(rtBoard.edges[0])).toBe("claim");
     expect(rtBoard.edges[0].epistemic?.sourceLabel).toBe("Kontan");
+  });
+
+  it("culls off-screen nodes & edges outside overscanned viewport while keeping pinned/crossing items", () => {
+    const nodes = [
+      {
+        id: "in_view",
+        type: "note" as const,
+        x: 120,
+        y: 120,
+        width: 260,
+        zIndex: 1,
+        title: "Terlihat",
+        body: "Di dalam viewport",
+        tone: "ivory" as const,
+      },
+      {
+        id: "far_left",
+        type: "note" as const,
+        x: -2000,
+        y: 100,
+        width: 260,
+        zIndex: 2,
+        title: "Jauh Kiri",
+        body: "Di luar viewport",
+        tone: "ivory" as const,
+      },
+      {
+        id: "far_right",
+        type: "note" as const,
+        x: 3000,
+        y: 100,
+        width: 260,
+        zIndex: 3,
+        title: "Jauh Kanan",
+        body: "Di luar viewport",
+        tone: "ivory" as const,
+      },
+      {
+        id: "far_bottom_pinned",
+        type: "note" as const,
+        x: 2600,
+        y: 3200,
+        width: 260,
+        zIndex: 4,
+        title: "Terpilih",
+        body: "Sedang dipilih / di-drag",
+        tone: "ivory" as const,
+      },
+    ];
+
+    const edges = [
+      {
+        id: "crossing_edge",
+        fromNodeId: "far_left",
+        toNodeId: "far_right",
+        label: "Melintasi viewport",
+        tone: "red" as const,
+      },
+      {
+        id: "hidden_edge",
+        fromNodeId: "far_right",
+        toNodeId: "far_bottom_pinned",
+        label: "Di luar layar",
+        tone: "teal" as const,
+      },
+    ];
+
+    const culled = cullCanvasViewport({
+      nodes,
+      edges,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      stageWidth: 1280,
+      stageHeight: 720,
+      overscanScreenPx: 200,
+      pinnedNodeIds: new Set(["far_bottom_pinned"]),
+    });
+
+    const visibleIds = culled.visibleNodes.map((n) => n.id);
+    expect(visibleIds).toContain("in_view");
+    expect(visibleIds).toContain("far_bottom_pinned");
+    expect(visibleIds).not.toContain("far_left");
+    expect(visibleIds).not.toContain("far_right");
+    expect(culled.culledNodeCount).toBe(2);
+
+    expect(culled.visibleEdges.map((e) => e.id)).toEqual(
+      expect.arrayContaining(["crossing_edge", "hidden_edge"])
+    );
+
+    const culledNoPins = cullCanvasViewport({
+      nodes,
+      edges,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      stageWidth: 1280,
+      stageHeight: 720,
+      overscanScreenPx: 200,
+    });
+    expect(culledNoPins.visibleEdges.map((e) => e.id)).toEqual(["crossing_edge"]);
   });
 });

@@ -6,6 +6,8 @@
  * - Live Global Market Clock statuses (Jakarta IDX, Tokyo, London, New York)
  */
 
+import { NEWS_URL_PARAM_KEYS } from "./news-filters";
+
 export const AUTH_WELCOME_PARAM = "auth_welcome";
 export const AUTH_WELCOME_SESSION_KEY = "stocksense:auth-welcome-pending";
 
@@ -101,6 +103,11 @@ export function buildWorkspacePath(options: {
     params.set("mode", options.mode);
     if (options.mode !== "canvas" && options.board === undefined) {
       params.delete("board");
+    }
+    if (options.mode !== "berita") {
+      for (const key of NEWS_URL_PARAM_KEYS) {
+        params.delete(key);
+      }
     }
   }
 

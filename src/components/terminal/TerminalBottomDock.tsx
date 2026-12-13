@@ -57,7 +57,7 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
     <div
       role="region"
       aria-label="Dock Utilitas Terminal"
-      className={`fixed bottom-0 left-0 right-0 z-30 h-9 bg-[#0C1017] border-t border-[#1B2230] px-3 sm:px-5 flex items-center justify-between gap-2 text-[11px] font-sans text-slate-300 transition-[right] duration-200 ${
+      className={`fixed bottom-0 left-0 right-0 z-30 h-11 sm:h-9 bg-[#0C1017] border-t border-[#1B2230] px-2.5 sm:px-5 flex items-center justify-between gap-2 text-[11px] font-sans text-slate-300 transition-[right] duration-200 ${
         isAiModalOpen ? "xl:right-[440px]" : ""
       }`}
     >
@@ -69,7 +69,7 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
           aria-pressed={isGlobalDeckOpen}
           onClick={onToggleGlobalDeck}
           title="Tampilkan / sembunyikan Radar Globe 3D & Ikhtisar (pintasan G)"
-          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
+          className={`min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-2.5 py-1 sm:py-0.5 rounded-[3px] border transition whitespace-nowrap ${
             isGlobalDeckOpen
               ? "bg-[#161E2B] border-[#2A3446] text-slate-100"
               : "bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-[#131924]"
@@ -92,7 +92,7 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
           aria-pressed={isWatchlistVisible}
           onClick={onToggleWatchlistPane}
           title="Tampilkan / sembunyikan Watchlist (pintasan [)"
-          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
+          className={`min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-2.5 py-1 sm:py-0.5 rounded-[3px] border transition whitespace-nowrap ${
             isWatchlistVisible
               ? "bg-[#161E2B] border-[#2A3446] text-slate-100"
               : "bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-[#131924]"
@@ -115,7 +115,7 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
           aria-pressed={isQuickRailVisible}
           onClick={onToggleQuickRail}
           title="Tampilkan / sembunyikan Desk Trading, Kalkulator Lot & Target (pintasan ])"
-          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
+          className={`min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-2.5 py-1 sm:py-0.5 rounded-[3px] border transition whitespace-nowrap ${
             isQuickRailVisible
               ? "bg-[#161E2B] border-[#2A3446] text-slate-100"
               : "bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-[#131924]"
@@ -144,7 +144,7 @@ export const TerminalBottomDock: React.FC<TerminalBottomDockProps> = ({
           aria-pressed={isAiModalOpen}
           onClick={onToggleAiModal}
           title="Buka / tutup Panel Konsultasi AI"
-          className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-[3px] border transition whitespace-nowrap ${
+          className={`min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-2.5 py-1 sm:py-0.5 rounded-[3px] border transition whitespace-nowrap ${
             isAiModalOpen
               ? "bg-[#161E2B] border-[#2DD4BF]/45 text-[#2DD4BF] font-semibold"
               : "bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-[#131924]"

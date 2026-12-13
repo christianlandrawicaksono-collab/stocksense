@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Local agent skills and rules:
     ".agents/**",
+    // Playwright outputs:
+    "playwright-report/**",
+    "test-results/**",
   ]),
 ]);
 

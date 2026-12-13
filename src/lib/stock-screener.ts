@@ -48,6 +48,8 @@ export interface ScreenerStockRow {
   bvps?: number;
   roe?: number;
   der?: number;
+  hasLiveRoe?: boolean;
+  hasLiveDer?: boolean;
   dividendYield?: number;
   grahamPrice?: number;
   grahamMosPct?: number;
@@ -248,6 +250,8 @@ export function buildScreenerRow(params: {
   bvps?: number;
   roe?: number;
   der?: number;
+  hasLiveRoe?: boolean;
+  hasLiveDer?: boolean;
   dividendYield?: number;
   historicalPeMean?: number;
   isLive: boolean;
@@ -301,6 +305,8 @@ export function buildScreenerRow(params: {
     bvps: params.bvps,
     roe: cleanRoe,
     der: cleanDer,
+    hasLiveRoe: cleanRoe !== undefined ? params.hasLiveRoe : false,
+    hasLiveDer: cleanDer !== undefined ? params.hasLiveDer : false,
     dividendYield: cleanDiv,
     grahamPrice: scorecard.graham?.grahamPrice,
     grahamMosPct: scorecard.graham?.marginOfSafetyPct,

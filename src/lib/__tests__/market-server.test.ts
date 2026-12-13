@@ -8,7 +8,13 @@ vi.mock("@/lib/yahoo-cache", () => ({
 }));
 
 import { localizeYahooSector } from "@/lib/market-data";
-import { getBatchQuotesServer, normalizeYahooDividendYield } from "@/lib/market-server";
+import {
+  getBatchQuotesServer,
+  getScreenerUniverseServer,
+  normalizeYahooDividendYield,
+  resetMarketServerCachesForTest,
+} from "@/lib/market-server";
+import { getIdxUniverseTickers } from "@/lib/idx-universe";
 import { fetchYahooProfileCached, fetchYahooQuotesCached } from "@/lib/yahoo-cache";
 
 describe("market-server sector localization & custom quote enrichment", () => {
@@ -112,5 +118,48 @@ describe("market-server sector localization & custom quote enrichment", () => {
     expect(
       normalizeYahooDividendYield({ trailingAnnualDividendRate: 250 }, 5000)
     ).toBe(5);
+  });
+
+  it("enriches more than 12 (up to all 45) LQ45 screener tickers with live Yahoo ROE/DER", async () => {
+    resetMarketServerCachesForTest();
+    const lq45Tickers = getIdxUniverseTickers("lq45");
+    expect(lq45Tickers).toHaveLength(45);
+
+    vi.mocked(fetchYahooQuotesCached).mockImplementation(async (symbolsKey: string) => {
+      return symbolsKey
+        .split(",")
+        .filter((s) => s.endsWith(".JK"))
+        .map((sym, idx) => ({
+          symbol: sym,
+          shortName: sym.replace(".JK", ""),
+          regularMarketPrice: 2000 + idx * 10,
+          regularMarketChange: 25,
+          regularMarketChangePercent: 1.25,
+          regularMarketPreviousClose: 1975 + idx * 10,
+          trailingPE: 12.5,
+          priceToBook: 1.8,
+          marketCap: 40_000_000_000_000,
+        }));
+    });
+
+    vi.mocked(fetchYahooProfileCached).mockImplementation(async (symbol: string) => {
+      const code = symbol.replace(".JK", "");
+      const idx = lq45Tickers.indexOf(code);
+      return {
+        sector: "Industrials",
+        roe: 15.5 + (idx >= 0 ? idx * 0.1 : 0),
+        der: 0.45 + (idx >= 0 ? idx * 0.01 : 0),
+      };
+    });
+
+    const { rows, isFallback } = await getScreenerUniverseServer("lq45", "yahoo");
+    expect(isFallback).toBe(false);
+    expect(rows).toHaveLength(45);
+
+    const liveRoeRows = rows.filter((r) => r.hasLiveRoe);
+    const liveDerRows = rows.filter((r) => r.hasLiveDer);
+    expect(liveRoeRows.length).toBeGreaterThan(12);
+    expect(liveRoeRows.length).toBe(45);
+    expect(liveDerRows.length).toBe(45);
   });
 });

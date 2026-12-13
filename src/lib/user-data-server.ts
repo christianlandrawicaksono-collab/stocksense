@@ -573,9 +573,116 @@ export async function replaceUserPaperPendingOrders(
 // Research Canvas Workspace DAL
 // ============================================================================
 
-export async function getUserResearchCanvas(
+export interface CanvasWorkspaceRecord {
+  workspace: CanvasWorkspaceState;
+  updatedAt: string;
+}
+
+export class CanvasConflictError extends Error {
+  readonly code = "CANVAS_CONFLICT";
+  readonly serverWorkspace: CanvasWorkspaceState;
+  readonly serverUpdatedAt: string;
+
+  constructor(serverWorkspace: CanvasWorkspaceState, serverUpdatedAt: string) {
+    super("Papan Research Canvas telah diperbarui dari tab atau sesi lain.");
+    this.name = "CanvasConflictError";
+    this.serverWorkspace = serverWorkspace;
+    this.serverUpdatedAt = serverUpdatedAt;
+  }
+}
+
+export interface ResearchCanvasPersistenceDeps {
+  loadExisting: (
+    userId: string
+  ) => Promise<{ workspace: CanvasWorkspaceState; updatedAt: Date } | null>;
+  insertWorkspace: (
+    userId: string,
+    workspace: CanvasWorkspaceState,
+    now: Date
+  ) => Promise<void>;
+  conditionalUpdate: (
+    userId: string,
+    workspace: CanvasWorkspaceState,
+    now: Date,
+    expectedUpdatedAt: Date
+  ) => Promise<boolean>;
+  forceUpsert: (
+    userId: string,
+    workspace: CanvasWorkspaceState,
+    now: Date
+  ) => Promise<void>;
+}
+
+function buildDefaultCanvasPersistenceDeps(): ResearchCanvasPersistenceDeps {
+  return {
+    loadExisting: async (userId) => {
+      const db = getDb();
+      const rows = await db
+        .select()
+        .from(researchCanvasWorkspaces)
+        .where(eq(researchCanvasWorkspaces.userId, userId))
+        .limit(1);
+      const row = rows[0];
+      if (!row) return null;
+      const sanitized = sanitizeCanvasWorkspace(row.workspaceJson);
+      if (!sanitized) return null;
+      return {
+        workspace: sanitized,
+        updatedAt: row.updatedAt instanceof Date ? row.updatedAt : new Date(row.updatedAt),
+      };
+    },
+    insertWorkspace: async (userId, sanitized, now) => {
+      const db = getDb();
+      await db.insert(researchCanvasWorkspaces).values({
+        userId,
+        activeBoardId: sanitized.activeBoardId,
+        workspaceJson: sanitized,
+        updatedAt: now,
+      });
+    },
+    conditionalUpdate: async (userId, sanitized, now, expectedUpdatedAt) => {
+      const db = getDb();
+      const updated = await db
+        .update(researchCanvasWorkspaces)
+        .set({
+          activeBoardId: sanitized.activeBoardId,
+          workspaceJson: sanitized,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(researchCanvasWorkspaces.userId, userId),
+            eq(researchCanvasWorkspaces.updatedAt, expectedUpdatedAt)
+          )
+        )
+        .returning({ userId: researchCanvasWorkspaces.userId });
+      return updated.length > 0;
+    },
+    forceUpsert: async (userId, sanitized, now) => {
+      const db = getDb();
+      await db
+        .insert(researchCanvasWorkspaces)
+        .values({
+          userId,
+          activeBoardId: sanitized.activeBoardId,
+          workspaceJson: sanitized,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: researchCanvasWorkspaces.userId,
+          set: {
+            activeBoardId: sanitized.activeBoardId,
+            workspaceJson: sanitized,
+            updatedAt: now,
+          },
+        });
+    },
+  };
+}
+
+export async function getUserResearchCanvasWithMeta(
   userId: string
-): Promise<CanvasWorkspaceState | null> {
+): Promise<CanvasWorkspaceRecord | null> {
   const db = getDb();
   const rows = await db
     .select()
@@ -585,38 +692,82 @@ export async function getUserResearchCanvas(
 
   const row = rows[0];
   if (!row) return null;
-  return sanitizeCanvasWorkspace(row.workspaceJson);
+  const sanitized = sanitizeCanvasWorkspace(row.workspaceJson);
+  if (!sanitized) return null;
+  const updatedDate = row.updatedAt instanceof Date ? row.updatedAt : new Date(row.updatedAt);
+  return {
+    workspace: sanitized,
+    updatedAt: updatedDate.toISOString(),
+  };
+}
+
+export async function getUserResearchCanvas(
+  userId: string
+): Promise<CanvasWorkspaceState | null> {
+  const record = await getUserResearchCanvasWithMeta(userId);
+  return record ? record.workspace : null;
+}
+
+export async function upsertUserResearchCanvasWithMeta(
+  userId: string,
+  workspace: CanvasWorkspaceState,
+  options?: {
+    expectedUpdatedAt?: string;
+    forceOverwrite?: boolean;
+  },
+  deps?: ResearchCanvasPersistenceDeps
+): Promise<CanvasWorkspaceRecord> {
+  const sanitized = sanitizeCanvasWorkspace(workspace);
+  if (!sanitized) {
+    throw new Error("Struktur papan Research Canvas tidak valid.");
+  }
+
+  const resolvedDeps = deps ?? buildDefaultCanvasPersistenceDeps();
+  const now = new Date();
+  const forceOverwrite = Boolean(options?.forceOverwrite);
+  const expectedRaw = options?.expectedUpdatedAt?.trim();
+
+  if (!forceOverwrite && expectedRaw) {
+    const expectedDate = new Date(expectedRaw);
+    if (Number.isNaN(expectedDate.getTime())) {
+      throw new Error("Format expectedUpdatedAt tidak valid.");
+    }
+
+    const updated = await resolvedDeps.conditionalUpdate(userId, sanitized, now, expectedDate);
+    if (updated) {
+      return { workspace: sanitized, updatedAt: now.toISOString() };
+    }
+
+    const existing = await resolvedDeps.loadExisting(userId);
+    if (existing) {
+      throw new CanvasConflictError(existing.workspace, existing.updatedAt.toISOString());
+    }
+
+    // Jika baris cloud belum ada atau baru dihapus, coba insert; bila race condition kalah -> cek ulang konflik
+    try {
+      await resolvedDeps.insertWorkspace(userId, sanitized, now);
+      return { workspace: sanitized, updatedAt: now.toISOString() };
+    } catch {
+      const raced = await resolvedDeps.loadExisting(userId);
+      if (raced) {
+        throw new CanvasConflictError(raced.workspace, raced.updatedAt.toISOString());
+      }
+      throw new Error("Gagal menyimpan papan Research Canvas ke database cloud.");
+    }
+  }
+
+  await resolvedDeps.forceUpsert(userId, sanitized, now);
+  return { workspace: sanitized, updatedAt: now.toISOString() };
 }
 
 export async function upsertUserResearchCanvas(
   userId: string,
   workspace: CanvasWorkspaceState
 ): Promise<CanvasWorkspaceState> {
-  const sanitized = sanitizeCanvasWorkspace(workspace);
-  if (!sanitized) {
-    throw new Error("Struktur papan Research Canvas tidak valid.");
-  }
-
-  const db = getDb();
-  const now = new Date();
-  await db
-    .insert(researchCanvasWorkspaces)
-    .values({
-      userId,
-      activeBoardId: sanitized.activeBoardId,
-      workspaceJson: sanitized,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: researchCanvasWorkspaces.userId,
-      set: {
-        activeBoardId: sanitized.activeBoardId,
-        workspaceJson: sanitized,
-        updatedAt: now,
-      },
-    });
-
-  return sanitized;
+  const record = await upsertUserResearchCanvasWithMeta(userId, workspace, {
+    forceOverwrite: true,
+  });
+  return record.workspace;
 }
 
 // ============================================================================
