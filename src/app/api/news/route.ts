@@ -10,9 +10,18 @@ import {
   getTickerNewsServer,
 } from "@/lib/news-server";
 import { MAX_NEWS_WATCHLIST_ENRICHMENT, sanitizeWatchlistTickers } from "@/lib/watchlist";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 
 export async function GET(request: NextRequest) {
   await connection();
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "market-news",
+    limit: 90,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
+
   const providerEnv = process.env.MARKET_DATA_PROVIDER || "illustrative";
   const rawTicker = request.nextUrl.searchParams.get("ticker")?.trim().toUpperCase() || "";
   const rawWatchlist = request.nextUrl.searchParams.get("watchlist") || "";

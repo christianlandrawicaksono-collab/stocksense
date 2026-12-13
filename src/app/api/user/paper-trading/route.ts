@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
 import { resolveAuthoritativePaperPrice } from "@/lib/paper-trading-server";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 import {
   executeUserPaperTrade,
   getUserPaperPortfolio,
@@ -41,6 +42,16 @@ export async function POST(request: NextRequest) {
       { status: 401, headers: NO_STORE_HEADERS }
     );
   }
+
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "paper-trading",
+    identifier: `user:${auth.user.id}`,
+    limit: 25,
+    windowSeconds: 60,
+    errorMessage: "Terlalu banyak order Paper Trading dalam 1 menit. Tunggu sebentar sebelum mengeksekusi lagi.",
+  });
+  if (rateLimited) return rateLimited;
 
   let body: unknown;
   try {
@@ -97,7 +108,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
   await connection();
   const auth = await getServerSession();
   if (!auth) {
@@ -106,6 +117,16 @@ export async function DELETE() {
       { status: 401, headers: NO_STORE_HEADERS }
     );
   }
+
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "paper-trading",
+    identifier: `user:${auth.user.id}`,
+    limit: 25,
+    windowSeconds: 60,
+    errorMessage: "Terlalu banyak permintaan reset portofolio. Tunggu sebentar.",
+  });
+  if (rateLimited) return rateLimited;
 
   try {
     const state = await resetUserPaperPortfolio(auth.user.id);

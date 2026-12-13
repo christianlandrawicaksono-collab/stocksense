@@ -1,4 +1,4 @@
-import { fetchRssTextCached } from "./yahoo-cache";
+import { cacheLife } from "next/cache";
 import {
   extractChannelLiveStatusFromHtml,
   extractVideoMetadataFromWatchHtml,
@@ -11,102 +11,128 @@ import {
   type NewsVideoItem,
 } from "./news-video";
 
-const VIDEO_DESK_CACHE_TTL_MS = 180_000; // 3 menit cache server-side
-const WATCH_META_TTL_MS = 900_000; // 15 menit cache durasi per videoId
+const USER_AGENT = "Mozilla/5.0 (compatible; StocksSense/1.0)";
+const MAX_VIDEOS_PER_CHANNEL = 8;
+const MAX_WATCH_META_ENRICHMENT = 6;
 
-interface CachedDeskEntry {
-  data: NewsVideoDeskResponse;
-  expiresAt: number;
+async function fetchYouTubeText(url: string, accept: string, timeoutMs: number): Promise<string> {
+  const res = await fetch(url, {
+    headers: {
+      "User-Agent": USER_AGENT,
+      Accept: accept,
+      "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    throw new Error(`YouTube HTTP ${res.status} for ${url}`);
+  }
+  const text = await res.text();
+  if (!text) {
+    throw new Error(`Empty response body for ${url}`);
+  }
+  return text;
 }
 
-interface CachedWatchMeta {
-  durationSeconds: number | null;
-  isLive: boolean;
-  expiresAt: number;
+/**
+ * Mengambil XML Atom feed channel YouTube dengan Next.js 16 `"use cache"`
+ * agar hasil terbagi lintas-instance di Vercel Serverless (error tidak ter-cache).
+ */
+export async function fetchYouTubeFeedXmlCached(feedUrl: string): Promise<string> {
+  "use cache";
+  cacheLife({ stale: 120, revalidate: 180, expire: 900 });
+  return fetchYouTubeText(
+    feedUrl,
+    "application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+    5500
+  );
 }
 
-let cachedDesk: CachedDeskEntry | null = null;
-let deskInFlight: Promise<NewsVideoDeskResponse> | null = null;
-const watchMetaCache = new Map<string, CachedWatchMeta>();
+/**
+ * Memeriksa status livestream channel (`/live`) dengan Next.js 16 `"use cache"`.
+ */
+export async function fetchYouTubeChannelLiveStatusCached(
+  livePageUrl: string
+): Promise<{ isLiveNow: boolean; liveVideoId: string | null; liveTitle: string | null }> {
+  "use cache";
+  cacheLife({ stale: 90, revalidate: 180, expire: 900 });
+  const html = await fetchYouTubeText(
+    livePageUrl,
+    "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    4500
+  );
+  return extractChannelLiveStatusFromHtml(html.slice(0, 2_500_000));
+}
 
-async function fetchHtmlSnippet(url: string, timeoutMs: number = 5500): Promise<string | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+/**
+ * Mengambil durasi & status live satu video YouTube (`/watch?v=...`) dengan cache 15 menit.
+ */
+export async function fetchYouTubeWatchMetaCached(
+  videoId: string
+): Promise<{ durationSeconds: number | null; isLive: boolean }> {
+  "use cache";
+  cacheLife({ stale: 600, revalidate: 900, expire: 3600 });
+  const html = await fetchYouTubeText(
+    `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+    "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    4000
+  );
+  // ytInitialPlayerResponse (lengthSeconds, approxDurationMs, isLive) sering muncul di ~900KB+
+  return extractVideoMetadataFromWatchHtml(html.slice(0, 2_500_000));
+}
+
+async function getSafeWatchMetadata(
+  videoId: string
+): Promise<{ durationSeconds: number | null; isLive: boolean }> {
   try {
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; StocksSense/1.0)",
-        Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
-      },
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const text = await res.text();
-    // ytInitialPlayerResponse (lengthSeconds, approxDurationMs, isLive) sering muncul di ~900KB+
-    return text.slice(0, 2_500_000);
+    return await fetchYouTubeWatchMetaCached(videoId);
   } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function getWatchMetadata(videoId: string): Promise<{ durationSeconds: number | null; isLive: boolean }> {
-  const cached = watchMetaCache.get(videoId);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { durationSeconds: cached.durationSeconds, isLive: cached.isLive };
-  }
-
-  const html = await fetchHtmlSnippet(`https://www.youtube.com/watch?v=${videoId}`, 3800);
-  if (!html) {
     return { durationSeconds: null, isLive: false };
   }
-  const meta = extractVideoMetadataFromWatchHtml(html);
-  watchMetaCache.set(videoId, {
-    durationSeconds: meta.durationSeconds,
-    isLive: meta.isLive,
-    expiresAt: Date.now() + WATCH_META_TTL_MS,
-  });
-  return meta;
 }
 
 async function fetchSingleChannelFeed(
   channel: NewsVideoChannelConfig
 ): Promise<NewsVideoChannelFeed> {
-  const [xmlResult, liveHtml] = await Promise.all([
-    fetchRssTextCached(channel.feedUrl).catch(() => ""),
-    fetchHtmlSnippet(channel.livePageUrl, 4000),
+  const [xmlResult, liveResult] = await Promise.allSettled([
+    fetchYouTubeFeedXmlCached(channel.feedUrl),
+    fetchYouTubeChannelLiveStatusCached(channel.livePageUrl),
   ]);
 
-  const rawVideos = parseYouTubeAtomFeed(xmlResult, channel).slice(0, 8);
-  const liveStatus = liveHtml
-    ? extractChannelLiveStatusFromHtml(liveHtml)
-    : { isLiveNow: false, liveVideoId: null, liveTitle: null };
+  const xmlText = xmlResult.status === "fulfilled" ? xmlResult.value : "";
+  const rawVideos = parseYouTubeAtomFeed(xmlText, channel).slice(0, MAX_VIDEOS_PER_CHANNEL);
+  const liveStatus =
+    liveResult.status === "fulfilled"
+      ? liveResult.value
+      : { isLiveNow: false, liveVideoId: null, liveTitle: null };
 
-  // Ambil durasi (lengthSeconds / approxDurationMs) untuk maksimal 8 klip teratas secara paralel
-  const enrichedVideos: NewsVideoItem[] = await Promise.all(
-    rawVideos.map(async (item, idx) => {
-      if (idx >= 8) return item;
-      const meta = await getWatchMetadata(item.id);
-      const isLive = meta.isLive || (liveStatus.isLiveNow && liveStatus.liveVideoId === item.id);
-      const durationSeconds = isLive ? null : meta.durationSeconds;
-      return {
-        ...item,
-        isLive,
-        durationSeconds,
-        durationLabel: isLive ? null : formatVideoDuration(durationSeconds),
-      };
-    })
+  // Ambil durasi untuk maks 6 klip teratas secara paralel agar cold start tetap ringan
+  const metaResults = await Promise.allSettled(
+    rawVideos.slice(0, MAX_WATCH_META_ENRICHMENT).map((item) => getSafeWatchMetadata(item.id))
   );
+
+  const enrichedVideos: NewsVideoItem[] = rawVideos.map((item, idx) => {
+    const metaRes = metaResults[idx];
+    const meta =
+      metaRes && metaRes.status === "fulfilled"
+        ? metaRes.value
+        : { durationSeconds: null, isLive: false };
+    const isLive = meta.isLive || (liveStatus.isLiveNow && liveStatus.liveVideoId === item.id);
+    const durationSeconds = isLive ? null : meta.durationSeconds;
+    return {
+      ...item,
+      isLive,
+      durationSeconds,
+      durationLabel: isLive ? null : formatVideoDuration(durationSeconds),
+    };
+  });
 
   // Bila /live tidak mengembalikan liveVideoId, tetapi salah satu video di Atom RSS berstatus LIVE
   const liveFromFeed = enrichedVideos.find((v) => v.isLive);
   let resolvedLiveVideoId = liveStatus.liveVideoId ?? liveFromFeed?.id ?? null;
   let resolvedIsLiveNow = liveStatus.isLiveNow || Boolean(liveFromFeed);
   if (!resolvedIsLiveNow && resolvedLiveVideoId) {
-    const liveWatchMeta = await getWatchMetadata(resolvedLiveVideoId);
+    const liveWatchMeta = await getSafeWatchMetadata(resolvedLiveVideoId);
     if (liveWatchMeta.isLive) {
       resolvedIsLiveNow = true;
     }
@@ -139,12 +165,9 @@ async function fetchSingleChannelFeed(
   };
 }
 
-export async function getNewsVideoDeskServer(): Promise<NewsVideoDeskResponse> {
-  const now = Date.now();
-  if (cachedDesk && cachedDesk.expiresAt > now) {
-    return cachedDesk.data;
-  }
+let deskInFlight: Promise<NewsVideoDeskResponse> | null = null;
 
+export async function getNewsVideoDeskServer(): Promise<NewsVideoDeskResponse> {
   if (deskInFlight) {
     return deskInFlight;
   }
@@ -160,19 +183,13 @@ export async function getNewsVideoDeskServer(): Promise<NewsVideoDeskResponse> {
         .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
         .slice(0, 12);
 
-      const result: NewsVideoDeskResponse = {
+      return {
         provider: "yahoo",
         channels,
         videos: mergedVideos,
         isFallback: mergedVideos.length === 0 && channels.every((c) => !c.liveVideoId),
         timestamp: new Date().toISOString(),
       };
-
-      cachedDesk = {
-        data: result,
-        expiresAt: Date.now() + VIDEO_DESK_CACHE_TTL_MS,
-      };
-      return result;
     } finally {
       deskInFlight = null;
     }

@@ -8,14 +8,28 @@ import {
   isValidIdxTickerFormat,
 } from "@/lib/market-server";
 import { createEpistemicMeta } from "@/lib/epistemic";
+import {
+  DEFAULT_ETAG_CACHE_CONTROL,
+  FALLBACK_ETAG_CACHE_CONTROL,
+  respondWithWeakEtag,
+} from "@/lib/http-etag";
 import { normalizeHistoryRange } from "@/lib/market-data";
 import { getIdxMarketStatus } from "@/lib/market-hours";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ ticker: string }> }
 ) {
   await connection();
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "market-history",
+    limit: 120,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
+
   try {
     const { ticker: rawTicker } = await params;
     const ticker = (rawTicker || "").toUpperCase();
@@ -75,8 +89,25 @@ export async function GET(
             methodNote: "Deret harga kuartalan mode ilustrasi",
           });
 
-    return NextResponse.json(
-      {
+    return respondWithWeakEtag(request, {
+      domain: "history",
+      fingerprint: {
+        provider: activeProvider,
+        ticker,
+        range,
+        isFallback,
+        marketOpen: marketStatus.isOpen,
+        points: points.map((p) => [
+          p.time,
+          p.open,
+          p.high,
+          p.low,
+          p.close,
+          p.volume,
+          p.dividend ?? 0,
+        ]),
+      },
+      payload: {
         provider: activeProvider,
         ticker,
         range,
@@ -86,12 +117,11 @@ export async function GET(
         timestamp: ts,
         epistemic,
       },
-      {
-        headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate",
-        },
-      }
-    );
+      cacheControl:
+        activeProvider === "yahoo" && (isFallback || points.length === 0)
+          ? FALLBACK_ETAG_CACHE_CONTROL
+          : DEFAULT_ETAG_CACHE_CONTROL,
+    });
   } catch (error: unknown) {
     const errorMsg = error instanceof Error ? error.message : "Failed to load history";
     console.error("[API /api/history] Error:", errorMsg);

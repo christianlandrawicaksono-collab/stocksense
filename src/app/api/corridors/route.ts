@@ -1,9 +1,18 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { buildFallbackPhysicalSnapshot } from "@/lib/corridor-trackers";
+import { matchesIfNoneMatch } from "@/lib/http-etag";
 import { buildCorridorsEtag, getPhysicalCorridorsServer } from "@/lib/physical-feeds-server";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 
 export async function GET(request: NextRequest) {
   await connection();
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "physical-corridors",
+    limit: 90,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
 
   try {
     const { snapshot, etag } = await getPhysicalCorridorsServer();
@@ -13,7 +22,7 @@ export async function GET(request: NextRequest) {
     };
 
     const ifNoneMatch = request.headers.get("if-none-match");
-    if (ifNoneMatch && ifNoneMatch.trim() === etag) {
+    if (matchesIfNoneMatch(ifNoneMatch, etag)) {
       return new NextResponse(null, { status: 304, headers });
     }
 

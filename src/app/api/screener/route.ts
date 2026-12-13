@@ -6,9 +6,18 @@ import {
 } from "@/lib/http-etag";
 import { getScreenerUniverseServer } from "@/lib/market-server";
 import type { IdxUniverseId } from "@/lib/idx-universe";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 
 export async function GET(request: NextRequest) {
   await connection();
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "market-screener",
+    limit: 90,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
+
   try {
     const { searchParams } = new URL(request.url);
     const rawUniverse = (searchParams.get("universe") || "idx30").trim().toLowerCase();

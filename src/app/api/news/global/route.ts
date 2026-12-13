@@ -6,9 +6,18 @@ import {
   FALLBACK_ETAG_CACHE_CONTROL,
   respondWithWeakEtag,
 } from "@/lib/http-etag";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 
 export async function GET(request: NextRequest) {
   await connection();
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "global-news",
+    limit: 90,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
+
   const providerEnv = process.env.MARKET_DATA_PROVIDER || "illustrative";
 
   try {
