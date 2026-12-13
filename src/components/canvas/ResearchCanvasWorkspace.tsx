@@ -13,8 +13,8 @@ import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { NewsReaderDrawer } from "@/components/news/NewsReaderDrawer";
 import { downloadCanvasPng, downloadCanvasSvg } from "@/lib/canvas-export";
 import { createEpistemicMeta, toDefaultEvidenceTier } from "@/lib/epistemic";
-import type { MarketProvider, MarketQuote } from "@/lib/market-data";
-import type { NewsVideoDeskResponse, NewsVideoItem } from "@/lib/news-video";
+import { getNewsVideoDesk, type MarketProvider, type MarketQuote } from "@/lib/market-data";
+import type { NewsVideoItem } from "@/lib/news-video";
 import type { CanvasSharedSnapshotSummary } from "@/lib/user-data-server";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import {
@@ -265,19 +265,14 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const [readerNewsStory, setReaderNewsStory] = useState<LiveMarketNewsItem | null>(null);
   const [videoDeskItems, setVideoDeskItems] = useState<NewsVideoItem[]>([]);
 
-  // Lazy load video desk list sekali untuk Insert Drawer tab Video
+  // Lazy load video desk list sekali untuk Insert Drawer tab Video (via Weak ETag layer)
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/news/videos", { signal: controller.signal, cache: "no-store" })
-      .then((res) => (res.ok ? (res.json() as Promise<NewsVideoDeskResponse>) : null))
-      .then((data) => {
-        if (!controller.signal.aborted && data && Array.isArray(data.videos)) {
-          setVideoDeskItems(data.videos);
-        }
-      })
-      .catch(() => {
-        // Non-blocking fallback: tab Video tetap aman kosong
-      });
+    void getNewsVideoDesk(controller.signal).then((data) => {
+      if (!controller.signal.aborted && data && Array.isArray(data.videos)) {
+        setVideoDeskItems(data.videos);
+      }
+    });
     return () => controller.abort();
   }, []);
   const [undoStack, setUndoStack] = useState<CanvasWorkspaceState[]>([]);

@@ -22,6 +22,7 @@ import type { IdxUniverseId } from "./idx-universe";
 import type { LiveMarketBrief } from "./news-brief";
 import type { ScreenerApiResponse } from "./stock-screener";
 import type { IdxCatalystEvent } from "./catalyst-ledger";
+import type { NewsVideoDeskResponse } from "./news-video";
 
 export type { EpistemicMeta, EvidenceTier };
 
@@ -300,30 +301,30 @@ export function getIllustrativeHistoryPoints(
 }
 
 /**
- * Mengambil harga terakhir (batch quotes) untuk daftar ticker
+ * Mengambil harga terakhir (batch quotes) untuk daftar ticker (dengan Weak ETag 304 revalidation)
  */
-export async function getQuotes(tickers?: string[]): Promise<QuotesResponse> {
-  const query = tickers && tickers.length > 0 ? `?tickers=${tickers.join(",")}` : "";
+export async function getQuotes(
+  tickers?: string[],
+  signal?: AbortSignal
+): Promise<QuotesResponse> {
+  const normalizedTickers =
+    tickers && tickers.length > 0
+      ? Array.from(new Set(tickers.map((t) => t.trim().toUpperCase()).filter(Boolean))).sort()
+      : undefined;
+  const query =
+    normalizedTickers && normalizedTickers.length > 0
+      ? `?tickers=${encodeURIComponent(normalizedTickers.join(","))}`
+      : "";
 
   try {
-    const res = await fetch(`/api/quotes${query}`, {
-      method: "GET",
-      cache: "no-store",
-    });
-
-    if (!res.ok) {
-      throw new Error(`HTTP error ${res.status}`);
-    }
-
-    const data: QuotesResponse = await res.json();
-    return data;
+    return await fetchJsonWithWeakEtag<QuotesResponse>(`/api/quotes${query}`, signal);
   } catch (error) {
     console.warn("[market-data] getQuotes fetch failed, falling back to illustrative:", error);
     const ts = new Date().toISOString();
     return {
       provider: "illustrative",
       marketStatus: getIdxMarketStatus(),
-      quotes: getIllustrativeQuotesMap(tickers),
+      quotes: getIllustrativeQuotesMap(normalizedTickers),
       timestamp: ts,
       epistemic: createEpistemicMeta({
         tier: "model_estimate",
@@ -341,7 +342,7 @@ interface EtagCacheEntry<T> {
 }
 
 const etagResponseCache = new Map<string, EtagCacheEntry<unknown>>();
-const MAX_CLIENT_ETAG_ENTRIES = 24;
+const MAX_CLIENT_ETAG_ENTRIES = 64;
 
 async function fetchJsonWithWeakEtag<T>(
   url: string,
@@ -361,6 +362,8 @@ async function fetchJsonWithWeakEtag<T>(
   });
 
   if (res.status === 304 && cached) {
+    etagResponseCache.delete(url);
+    etagResponseCache.set(url, cached);
     return cached.data;
   }
 
@@ -371,7 +374,9 @@ async function fetchJsonWithWeakEtag<T>(
   const data = (await res.json()) as T;
   const nextEtag = res.headers?.get?.("etag")?.trim();
   if (nextEtag) {
-    if (etagResponseCache.size >= MAX_CLIENT_ETAG_ENTRIES && !etagResponseCache.has(url)) {
+    if (etagResponseCache.has(url)) {
+      etagResponseCache.delete(url);
+    } else if (etagResponseCache.size >= MAX_CLIENT_ETAG_ENTRIES) {
       const oldestKey = etagResponseCache.keys().next().value;
       if (oldestKey !== undefined) {
         etagResponseCache.delete(oldestKey);
@@ -430,20 +435,15 @@ export async function getMacroTickers(): Promise<MacroResponse> {
  */
 export async function getHistory(
   ticker: string,
-  range: HistoryRange = "Semua"
+  range: HistoryRange = "Semua",
+  signal?: AbortSignal
 ): Promise<HistoryResponse> {
+  const cleanTicker = ticker.trim().toUpperCase();
   try {
-    const res = await fetch(`/api/history/${ticker}?range=${range}`, {
-      method: "GET",
-      cache: "no-store",
-    });
-
-    if (!res.ok) {
-      throw new Error(`HTTP error ${res.status}`);
-    }
-
-    const data: HistoryResponse = await res.json();
-    return data;
+    return await fetchJsonWithWeakEtag<HistoryResponse>(
+      `/api/history/${encodeURIComponent(cleanTicker)}?range=${encodeURIComponent(range)}`,
+      signal
+    );
   } catch (error) {
     console.warn(`[market-data] getHistory(${ticker}) failed:`, error);
     const isYahooMode = process.env.NEXT_PUBLIC_MARKET_DATA_PROVIDER === "yahoo";
@@ -488,16 +488,17 @@ export async function getHistory(
 /**
  * Mencari saham IDX (.JK) berdasarkan kode atau nama emiten
  */
-export async function searchStocks(query: string): Promise<StockSearchItem[]> {
+export async function searchStocks(
+  query: string,
+  signal?: AbortSignal
+): Promise<StockSearchItem[]> {
   const q = query.trim();
   if (!q) return [];
   try {
-    const res = await fetch(`/api/stocks/search?q=${encodeURIComponent(q)}`, {
-      method: "GET",
-      cache: "no-store",
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { results?: StockSearchItem[] };
+    const data = await fetchJsonWithWeakEtag<{ results?: StockSearchItem[] }>(
+      `/api/stocks/search?q=${encodeURIComponent(q)}`,
+      signal
+    );
     return Array.isArray(data.results) ? data.results : [];
   } catch {
     return [];
@@ -507,14 +508,15 @@ export async function searchStocks(query: string): Promise<StockSearchItem[]> {
 /**
  * Mengambil profil & metrik valuasi lengkap untuk emiten kurasi maupun kustom IDX
  */
-export async function getStockProfile(ticker: string): Promise<StockProfileData | null> {
+export async function getStockProfile(
+  ticker: string,
+  signal?: AbortSignal
+): Promise<StockProfileData | null> {
   try {
-    const res = await fetch(`/api/stocks/${encodeURIComponent(ticker.toUpperCase())}`, {
-      method: "GET",
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { profile?: StockProfileData };
+    const data = await fetchJsonWithWeakEtag<{ profile?: StockProfileData }>(
+      `/api/stocks/${encodeURIComponent(ticker.trim().toUpperCase())}`,
+      signal
+    );
     return data.profile || null;
   } catch {
     return null;
@@ -613,12 +615,10 @@ export async function getCatalystsLedger(
       params.set("ticker", focusTicker.trim().toUpperCase());
     }
     const qs = params.toString();
-    const res = await fetch(qs ? `/api/catalysts?${qs}` : "/api/catalysts", {
-      method: "GET",
-      signal,
-    });
-    if (!res.ok) return fallback;
-    const data = (await res.json()) as Partial<CatalystsResponse>;
+    const data = await fetchJsonWithWeakEtag<Partial<CatalystsResponse>>(
+      qs ? `/api/catalysts?${qs}` : "/api/catalysts",
+      signal
+    );
     return {
       provider: data.provider || fallback.provider,
       events: Array.isArray(data.events) ? data.events : [],
@@ -627,6 +627,16 @@ export async function getCatalystsLedger(
     };
   } catch {
     return fallback;
+  }
+}
+
+export async function getNewsVideoDesk(
+  signal?: AbortSignal
+): Promise<NewsVideoDeskResponse | null> {
+  try {
+    return await fetchJsonWithWeakEtag<NewsVideoDeskResponse>("/api/news/videos", signal);
+  } catch {
+    return null;
   }
 }
 

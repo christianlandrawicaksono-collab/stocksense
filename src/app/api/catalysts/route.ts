@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { getCatalystsLedgerServer } from "@/lib/catalyst-server";
+import { matchesIfNoneMatch } from "@/lib/http-etag";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 import { MAX_NEWS_WATCHLIST_ENRICHMENT, sanitizeWatchlistTickers } from "@/lib/watchlist";
 
 export async function GET(request: NextRequest) {
   await connection();
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "market-catalysts",
+    limit: 90,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
+
   const providerEnv = process.env.MARKET_DATA_PROVIDER || "illustrative";
   const rawTicker = request.nextUrl.searchParams.get("ticker")?.trim().toUpperCase() || "";
   const rawWatchlist = request.nextUrl.searchParams.get("watchlist") || "";
@@ -32,7 +42,7 @@ export async function GET(request: NextRequest) {
     };
 
     const ifNoneMatch = request.headers.get("if-none-match");
-    if (ifNoneMatch && ifNoneMatch.trim() === payload.etag) {
+    if (matchesIfNoneMatch(ifNoneMatch, payload.etag)) {
       return new NextResponse(null, { status: 304, headers });
     }
 

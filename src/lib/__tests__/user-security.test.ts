@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { createDefaultPaperPortfolio, type PaperPortfolioState } from "../paper-trading";
 import { resolveAuthoritativePaperPrice } from "../paper-trading-server";
 import {
   buildRateLimitKey,
@@ -6,6 +7,11 @@ import {
   extractClientIp,
   resetMemoryRateLimitsForTest,
 } from "../rate-limit";
+import {
+  executeUserPaperTrade,
+  resetUserPaperPortfolio,
+  type PaperTradeExecutionDeps,
+} from "../user-data-server";
 import {
   aiAnalyzeRequestSchema,
   bookmarkToggleSchema,
@@ -427,5 +433,66 @@ describe("Custom Price & Volume Alert rules schema validation", () => {
         ],
       }).success
     ).toBe(false);
+  });
+});
+
+describe("Atomic Paper Trading transaction lock (anti-double-spend)", () => {
+  it("serializes concurrent BUY orders via transactional lock and prevents double spending", async () => {
+    let dbState: PaperPortfolioState = createDefaultPaperPortfolio();
+    let tailLock: Promise<void> = Promise.resolve();
+
+    const deps: PaperTradeExecutionDeps = {
+      runTransaction: async (fn) => {
+        const prev = tailLock;
+        let release!: () => void;
+        tailLock = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await prev;
+        try {
+          return await fn({
+            loadLockedPortfolioState: async () => {
+              await new Promise((r) => setTimeout(r, 15));
+              return structuredClone(dbState);
+            },
+            persistTradeOutcome: async ({ next }) => {
+              dbState = structuredClone(next);
+            },
+            resetLockedPortfolioState: async () => {
+              dbState = createDefaultPaperPortfolio();
+            },
+          });
+        } finally {
+          release();
+        }
+      },
+    };
+
+    // 70 lot @ Rp 9.000 = Rp 63.000.000 + fee -> hanya 1 order yang muat di kas Rp 100.000.000
+    const [res1, res2] = await Promise.all([
+      executeUserPaperTrade(
+        "user-concurrent",
+        { side: "BUY", ticker: "BBCA", lots: 70, price: 9000 },
+        deps
+      ),
+      executeUserPaperTrade(
+        "user-concurrent",
+        { side: "BUY", ticker: "BBCA", lots: 70, price: 9000 },
+        deps
+      ),
+    ]);
+
+    const outcomes = [res1, res2];
+    expect(outcomes.filter((r) => r.ok)).toHaveLength(1);
+    expect(outcomes.filter((r) => !r.ok)).toHaveLength(1);
+    expect(dbState.cashRp).toBeGreaterThan(0);
+    expect(dbState.positions.BBCA?.lots).toBe(70);
+    expect(dbState.history).toHaveLength(1);
+
+    // Transactional reset clears positions & history cleanly
+    const resetState = await resetUserPaperPortfolio("user-concurrent", deps);
+    expect(resetState.cashRp).toBe(100_000_000);
+    expect(Object.keys(dbState.positions)).toHaveLength(0);
+    expect(dbState.history).toHaveLength(0);
   });
 });

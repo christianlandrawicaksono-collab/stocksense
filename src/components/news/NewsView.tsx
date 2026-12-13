@@ -10,7 +10,7 @@ import React, {
 } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
-import { getCatalystsLedger, MarketProvider, type MarketQuote } from "@/lib/market-data";
+import { getCatalystsLedger, getQuotes, MarketProvider, type MarketQuote } from "@/lib/market-data";
 import { getJakartaDateKey } from "@/lib/format";
 import {
   getIllustrativeCatalystFixtures,
@@ -208,13 +208,10 @@ export const NewsView: React.FC<NewsViewProps> = ({
     if (tickersToFetch.length === 0) return;
 
     const controller = new AbortController();
-    void fetch(`/api/quotes?tickers=${encodeURIComponent(tickersToFetch.join(","))}`, {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then((res) => (res.ok ? (res.json() as Promise<{ quotes?: Record<string, MarketQuote> }>) : null))
+    void getQuotes(tickersToFetch, controller.signal)
       .then((data) => {
         if (controller.signal.aborted || !data?.quotes) return;
+        if (data.provider !== "yahoo") return;
         for (const t of tickersToFetch) {
           fetchedNewsTickersRef.current.add(t);
         }

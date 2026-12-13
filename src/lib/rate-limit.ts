@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { getDb, isDatabaseConfigured } from "@/db";
 import { apiRateLimits } from "@/db/schema";
@@ -137,4 +138,50 @@ export async function checkRateLimit(options: RateLimitCheckOptions): Promise<Ra
     // Fail-safe ke memory limiter agar gangguan jaringan DB tidak menjatuhkan API publik
     return checkMemoryRateLimit(key, limit, windowSeconds);
   }
+}
+
+export interface ApiRateLimitGuardOptions {
+  headers: Headers;
+  namespace: string;
+  identifier?: string;
+  limit: number;
+  windowSeconds: number;
+  errorMessage?: string;
+}
+
+/**
+ * Guard helper untuk Route Handler Next.js: mengembalikan `NextResponse` HTTP 429
+ * lengkap dengan header `Retry-After` & `X-RateLimit-*` jika kuota terlampaui, atau `null`.
+ */
+export async function enforceApiRateLimit(
+  options: ApiRateLimitGuardOptions
+): Promise<NextResponse | null> {
+  const identifier = options.identifier ?? `ip:${extractClientIp(options.headers)}`;
+  const rate = await checkRateLimit({
+    namespace: options.namespace,
+    identifier,
+    limit: options.limit,
+    windowSeconds: options.windowSeconds,
+  });
+
+  if (rate.allowed) {
+    return null;
+  }
+
+  return NextResponse.json(
+    {
+      error:
+        options.errorMessage ??
+        `Terlalu banyak permintaan ke layanan ini (${rate.limit}/${options.windowSeconds} dtk). Coba lagi dalam ${rate.retryAfterSeconds} detik.`,
+    },
+    {
+      status: 429,
+      headers: {
+        "Cache-Control": "no-store",
+        "Retry-After": String(rate.retryAfterSeconds),
+        "X-RateLimit-Limit": String(rate.limit),
+        "X-RateLimit-Remaining": "0",
+      },
+    }
+  );
 }

@@ -8,9 +8,18 @@ import {
   respondWithWeakEtag,
 } from "@/lib/http-etag";
 import { getIdxMarketStatus } from "@/lib/market-hours";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 
 export async function GET(request: NextRequest) {
   await connection();
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "market-macro",
+    limit: 90,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
+
   const providerEnv = process.env.MARKET_DATA_PROVIDER || "illustrative";
   const marketStatus = getIdxMarketStatus();
 

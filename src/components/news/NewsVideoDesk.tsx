@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import type { LiveMarketNewsItem } from "@/types/market";
-import type { MarketProvider } from "@/lib/market-data";
+import { getNewsVideoDesk, type MarketProvider } from "@/lib/market-data";
 import type { NewsPublisherGroup } from "@/lib/news-brief";
 import {
   buildSafeYouTubeEmbedUrl,
@@ -123,22 +123,17 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
   useEffect(() => {
     if (provider !== "yahoo") return;
     let cancelled = false;
+    const controller = new AbortController();
 
-    fetch("/api/news/videos")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: NewsVideoDeskResponse | null) => {
-        if (!cancelled) {
-          setFetchState({ loaded: true, desk: data });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setFetchState({ loaded: true, desk: null });
-        }
-      });
+    void getNewsVideoDesk(controller.signal).then((data) => {
+      if (!cancelled) {
+        setFetchState({ loaded: true, desk: data });
+      }
+    });
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [provider]);
 

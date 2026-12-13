@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "crypto";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { getDb, isDatabaseConfigured } from "@/db";
+import { getDb, isDatabaseConfigured, runDbTransaction } from "@/db";
 import {
   canvasSharedSnapshots,
   chartDrawings,
@@ -150,20 +150,11 @@ export async function replaceUserWatchlist(
 // Paper Trading DAL (kalkulasi BEI 0,15%/0,25% dilakukan ulang di server!)
 // ============================================================================
 
-export async function getUserPaperPortfolio(userId: string): Promise<PaperPortfolioState> {
-  const db = getDb();
-  const [portfolioRows, positionRows, tradeRows] = await Promise.all([
-    db.select().from(paperPortfolios).where(eq(paperPortfolios.userId, userId)).limit(1),
-    db.select().from(paperPositions).where(eq(paperPositions.userId, userId)),
-    db
-      .select()
-      .from(paperTrades)
-      .where(eq(paperTrades.userId, userId))
-      .orderBy(desc(paperTrades.executedAt))
-      .limit(MAX_PAPER_HISTORY),
-  ]);
-
-  const portfolio = portfolioRows[0];
+function mapPaperPortfolioRows(
+  portfolio: typeof paperPortfolios.$inferSelect | undefined,
+  positionRows: Array<typeof paperPositions.$inferSelect>,
+  tradeRows: Array<typeof paperTrades.$inferSelect>
+): PaperPortfolioState {
   if (!portfolio) {
     return createDefaultPaperPortfolio();
   }
@@ -201,124 +192,216 @@ export async function getUserPaperPortfolio(userId: string): Promise<PaperPortfo
   };
 }
 
-export async function executeUserPaperTrade(
-  userId: string,
-  input: PaperTradeActionInput
-): Promise<PaperTradeOutcome> {
-  const current = await getUserPaperPortfolio(userId);
-  const nowIso = new Date().toISOString();
-
-  const outcome =
-    input.side === "BUY"
-      ? executePaperBuy(current, {
-          ticker: input.ticker,
-          lots: input.lots,
-          price: input.price,
-          timestamp: nowIso,
-        })
-      : executePaperSell(current, {
-          ticker: input.ticker,
-          lots: input.lots,
-          price: input.price,
-          timestamp: nowIso,
-        });
-
-  if (!outcome.ok) {
-    return outcome;
-  }
-
+export async function getUserPaperPortfolio(userId: string): Promise<PaperPortfolioState> {
   const db = getDb();
-  const next = outcome.state;
-  const newestTrade = next.history[0];
-  const now = new Date(nowIso);
-  const nextPos = next.positions[input.ticker];
+  const [portfolioRows, positionRows, tradeRows] = await Promise.all([
+    db.select().from(paperPortfolios).where(eq(paperPortfolios.userId, userId)).limit(1),
+    db.select().from(paperPositions).where(eq(paperPositions.userId, userId)),
+    db
+      .select()
+      .from(paperTrades)
+      .where(eq(paperTrades.userId, userId))
+      .orderBy(desc(paperTrades.executedAt))
+      .limit(MAX_PAPER_HISTORY),
+  ]);
 
-  const portfolioUpsert = db
-    .insert(paperPortfolios)
-    .values({
-      userId,
-      initialCashRp: next.initialCashRp,
-      cashRp: next.cashRp,
-      realizedPnlRp: next.realizedPnlRp,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: paperPortfolios.userId,
-      set: {
-        cashRp: next.cashRp,
-        realizedPnlRp: next.realizedPnlRp,
-        updatedAt: now,
-      },
-    });
-
-  const positionMutation = nextPos
-    ? db
-        .insert(paperPositions)
-        .values({
-          id: randomUUID(),
-          userId,
-          ticker: nextPos.ticker,
-          lots: nextPos.lots,
-          avgPrice: nextPos.avgPrice,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [paperPositions.userId, paperPositions.ticker],
-          set: {
-            lots: nextPos.lots,
-            avgPrice: nextPos.avgPrice,
-            updatedAt: now,
-          },
-        })
-    : db
-        .delete(paperPositions)
-        .where(and(eq(paperPositions.userId, userId), eq(paperPositions.ticker, input.ticker)));
-
-  const tradeInsert = db.insert(paperTrades).values({
-    id: newestTrade?.id || randomUUID(),
-    userId,
-    side: input.side,
-    ticker: input.ticker,
-    lots: input.lots,
-    price: input.price,
-    grossRp: newestTrade?.grossRp ?? 0,
-    feeRp: newestTrade?.feeRp ?? 0,
-    realizedPnlRp: newestTrade?.realizedPnlRp ?? null,
-    executedAt: now,
-  });
-
-  await db.batch([portfolioUpsert, positionMutation, tradeInsert]);
-
-  return outcome;
+  return mapPaperPortfolioRows(portfolioRows[0], positionRows, tradeRows);
 }
 
-export async function resetUserPaperPortfolio(userId: string): Promise<PaperPortfolioState> {
-  const db = getDb();
+export interface PaperTradeLockContext {
+  loadLockedPortfolioState: (userId: string) => Promise<PaperPortfolioState>;
+  persistTradeOutcome: (params: {
+    userId: string;
+    input: PaperTradeActionInput;
+    next: PaperPortfolioState;
+    now: Date;
+  }) => Promise<void>;
+  resetLockedPortfolioState: (userId: string, now: Date) => Promise<void>;
+}
+
+export interface PaperTradeExecutionDeps {
+  runTransaction?: <T>(fn: (ctx: PaperTradeLockContext) => Promise<T>) => Promise<T>;
+}
+
+async function runDefaultPaperTransaction<T>(
+  fn: (ctx: PaperTradeLockContext) => Promise<T>
+): Promise<T> {
+  return runDbTransaction(async (tx) => {
+    const ctx: PaperTradeLockContext = {
+      loadLockedPortfolioState: async (userId) => {
+        const now = new Date();
+        await tx
+          .insert(paperPortfolios)
+          .values({
+            userId,
+            initialCashRp: DEFAULT_PAPER_CASH_RP,
+            cashRp: DEFAULT_PAPER_CASH_RP,
+            realizedPnlRp: 0,
+            updatedAt: now,
+          })
+          .onConflictDoNothing();
+
+        const portfolioRows = await tx
+          .select()
+          .from(paperPortfolios)
+          .where(eq(paperPortfolios.userId, userId))
+          .for("update")
+          .limit(1);
+
+        const positionRows = await tx
+          .select()
+          .from(paperPositions)
+          .where(eq(paperPositions.userId, userId))
+          .for("update");
+
+        const tradeRows = await tx
+          .select()
+          .from(paperTrades)
+          .where(eq(paperTrades.userId, userId))
+          .orderBy(desc(paperTrades.executedAt))
+          .limit(MAX_PAPER_HISTORY);
+
+        return mapPaperPortfolioRows(portfolioRows[0], positionRows, tradeRows);
+      },
+      persistTradeOutcome: async ({ userId, input, next, now }) => {
+        const newestTrade = next.history[0];
+        const nextPos = next.positions[input.ticker];
+
+        await tx
+          .update(paperPortfolios)
+          .set({
+            cashRp: next.cashRp,
+            realizedPnlRp: next.realizedPnlRp,
+            updatedAt: now,
+          })
+          .where(eq(paperPortfolios.userId, userId));
+
+        if (nextPos) {
+          await tx
+            .insert(paperPositions)
+            .values({
+              id: randomUUID(),
+              userId,
+              ticker: nextPos.ticker,
+              lots: nextPos.lots,
+              avgPrice: nextPos.avgPrice,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: [paperPositions.userId, paperPositions.ticker],
+              set: {
+                lots: nextPos.lots,
+                avgPrice: nextPos.avgPrice,
+                updatedAt: now,
+              },
+            });
+        } else {
+          await tx
+            .delete(paperPositions)
+            .where(and(eq(paperPositions.userId, userId), eq(paperPositions.ticker, input.ticker)));
+        }
+
+        await tx.insert(paperTrades).values({
+          id: newestTrade?.id || randomUUID(),
+          userId,
+          side: input.side,
+          ticker: input.ticker,
+          lots: input.lots,
+          price: input.price,
+          grossRp: newestTrade?.grossRp ?? 0,
+          feeRp: newestTrade?.feeRp ?? 0,
+          realizedPnlRp: newestTrade?.realizedPnlRp ?? null,
+          executedAt: now,
+        });
+      },
+      resetLockedPortfolioState: async (userId, now) => {
+        await tx
+          .insert(paperPortfolios)
+          .values({
+            userId,
+            initialCashRp: DEFAULT_PAPER_CASH_RP,
+            cashRp: DEFAULT_PAPER_CASH_RP,
+            realizedPnlRp: 0,
+            updatedAt: now,
+          })
+          .onConflictDoNothing();
+
+        await tx
+          .select({ userId: paperPortfolios.userId })
+          .from(paperPortfolios)
+          .where(eq(paperPortfolios.userId, userId))
+          .for("update");
+
+        await tx
+          .update(paperPortfolios)
+          .set({
+            initialCashRp: DEFAULT_PAPER_CASH_RP,
+            cashRp: DEFAULT_PAPER_CASH_RP,
+            realizedPnlRp: 0,
+            updatedAt: now,
+          })
+          .where(eq(paperPortfolios.userId, userId));
+
+        await tx.delete(paperPositions).where(eq(paperPositions.userId, userId));
+        await tx.delete(paperTrades).where(eq(paperTrades.userId, userId));
+        await tx.delete(tradeJournalEntries).where(eq(tradeJournalEntries.userId, userId));
+      },
+    };
+    return fn(ctx);
+  });
+}
+
+export async function executeUserPaperTrade(
+  userId: string,
+  input: PaperTradeActionInput,
+  deps?: PaperTradeExecutionDeps
+): Promise<PaperTradeOutcome> {
+  const runTx = deps?.runTransaction ?? runDefaultPaperTransaction;
+
+  return runTx(async (ctx) => {
+    const current = await ctx.loadLockedPortfolioState(userId);
+    const nowIso = new Date().toISOString();
+
+    const outcome =
+      input.side === "BUY"
+        ? executePaperBuy(current, {
+            ticker: input.ticker,
+            lots: input.lots,
+            price: input.price,
+            timestamp: nowIso,
+          })
+        : executePaperSell(current, {
+            ticker: input.ticker,
+            lots: input.lots,
+            price: input.price,
+            timestamp: nowIso,
+          });
+
+    if (!outcome.ok) {
+      return outcome;
+    }
+
+    await ctx.persistTradeOutcome({
+      userId,
+      input,
+      next: outcome.state,
+      now: new Date(nowIso),
+    });
+
+    return outcome;
+  });
+}
+
+export async function resetUserPaperPortfolio(
+  userId: string,
+  deps?: PaperTradeExecutionDeps
+): Promise<PaperPortfolioState> {
+  const runTx = deps?.runTransaction ?? runDefaultPaperTransaction;
   const now = new Date();
 
-  await db.batch([
-    db
-      .insert(paperPortfolios)
-      .values({
-        userId,
-        initialCashRp: DEFAULT_PAPER_CASH_RP,
-        cashRp: DEFAULT_PAPER_CASH_RP,
-        realizedPnlRp: 0,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: paperPortfolios.userId,
-        set: {
-          initialCashRp: DEFAULT_PAPER_CASH_RP,
-          cashRp: DEFAULT_PAPER_CASH_RP,
-          realizedPnlRp: 0,
-          updatedAt: now,
-        },
-      }),
-    db.delete(paperPositions).where(eq(paperPositions.userId, userId)),
-    db.delete(paperTrades).where(eq(paperTrades.userId, userId)),
-    db.delete(tradeJournalEntries).where(eq(tradeJournalEntries.userId, userId)),
-  ]);
+  await runTx(async (ctx) => {
+    await ctx.resetLockedPortfolioState(userId, now);
+  });
 
   return createDefaultPaperPortfolio();
 }
