@@ -134,6 +134,8 @@ export interface QuotesResponse {
   quotes: Record<string, MarketQuote>;
   timestamp: string;
   epistemic?: EpistemicMeta;
+  isDegraded?: boolean;
+  error?: string;
 }
 
 export interface MacroResponse {
@@ -143,6 +145,8 @@ export interface MacroResponse {
   marketStatus: MarketStatus;
   timestamp: string;
   epistemic?: EpistemicMeta;
+  isDegraded?: boolean;
+  error?: string;
 }
 
 export interface StockSearchItem {
@@ -319,6 +323,10 @@ export async function getQuotes(
   try {
     return await fetchJsonWithWeakEtag<QuotesResponse>(`/api/quotes${query}`, signal);
   } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    const errMsg = error instanceof Error ? error.message : "Gagal menghubungi /api/quotes.";
     console.warn("[market-data] getQuotes fetch failed, falling back to illustrative:", error);
     const ts = new Date().toISOString();
     return {
@@ -326,6 +334,8 @@ export async function getQuotes(
       marketStatus: getIdxMarketStatus(),
       quotes: getIllustrativeQuotesMap(normalizedTickers),
       timestamp: ts,
+      isDegraded: true,
+      error: errMsg,
       epistemic: createEpistemicMeta({
         tier: "model_estimate",
         asOf: ts,
@@ -390,10 +400,14 @@ async function fetchJsonWithWeakEtag<T>(
 /**
  * Mengambil indikator makro & indeks pasar global dari server
  */
-export async function getMacroTickers(): Promise<MacroResponse> {
+export async function getMacroTickers(signal?: AbortSignal): Promise<MacroResponse> {
   try {
-    return await fetchJsonWithWeakEtag<MacroResponse>("/api/macro");
+    return await fetchJsonWithWeakEtag<MacroResponse>("/api/macro", signal);
   } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    const errMsg = error instanceof Error ? error.message : "Gagal menghubungi /api/macro.";
     console.warn("[market-data] getMacroTickers fetch failed:", error);
     const isYahooMode = process.env.NEXT_PUBLIC_MARKET_DATA_PROVIDER === "yahoo";
     const ts = new Date().toISOString();
@@ -403,6 +417,8 @@ export async function getMacroTickers(): Promise<MacroResponse> {
         provider: "yahoo",
         tickers: [],
         isFallback: true,
+        isDegraded: true,
+        error: errMsg,
         marketStatus: getIdxMarketStatus(),
         timestamp: ts,
         epistemic: createEpistemicMeta({
@@ -418,6 +434,8 @@ export async function getMacroTickers(): Promise<MacroResponse> {
       provider: "illustrative",
       tickers: LIVE_MARKET_TICKERS,
       isFallback: true,
+      isDegraded: true,
+      error: errMsg,
       marketStatus: getIdxMarketStatus(),
       timestamp: ts,
       epistemic: createEpistemicMeta({

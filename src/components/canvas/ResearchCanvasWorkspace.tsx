@@ -1,21 +1,13 @@
 "use client";
 
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Activity, Newspaper, Search, StickyNote, TrendingUp, Video, X } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useReducedMotion } from "framer-motion";
+import { AlertTriangle } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { NewsReaderDrawer } from "@/components/news/NewsReaderDrawer";
-import { downloadCanvasPng, downloadCanvasSvg } from "@/lib/canvas-export";
 import { createEpistemicMeta, toDefaultEvidenceTier } from "@/lib/epistemic";
 import { getNewsVideoDesk, type MarketProvider, type MarketQuote } from "@/lib/market-data";
 import type { NewsVideoItem } from "@/lib/news-video";
-import type { CanvasSharedSnapshotSummary } from "@/lib/user-data-server";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import {
   addMacroNodeToBoard,
@@ -25,36 +17,26 @@ import {
   bringNodeToFrontNormalized,
   buildCanvasLedger,
   clampCanvasZoom,
-  computeAlignmentSnap,
   computeCatenaryPath,
   computeFitViewport,
   computeFocusNodeViewport,
   computeOffScreenDirectionalClusters,
-  createBoardFromTemplate,
-  createEmptyBoard,
-  createStarterInvestigationBoard,
+  cullCanvasViewport,
   findNextPlacement,
   generateCanvasId,
   getEstimatedNodeHeight,
   getNodePinAnchor,
   getNodesInsideZone,
   inferNodeEvidenceStatus,
-  MAX_CANVAS_BOARDS,
   MAX_CANVAS_EDGES_PER_BOARD,
   MAX_CANVAS_NODES_PER_BOARD,
-  parseCanvasWorkspaceJson,
   screenToCanvas,
   searchBoardNodes,
   zoomViewportAroundPoint,
-  type CanvasAlignmentGuide,
-  type CanvasBoard,
-  type CanvasBoardTemplateId,
   type CanvasEdge,
   type CanvasEvidenceStatus,
   type CanvasNewsNode,
   type CanvasNode,
-  type CanvasViewport,
-  type CanvasWorkspaceState,
   type OffScreenDirectionalCluster,
 } from "@/lib/research-canvas";
 import { CanvasNodeCard } from "./CanvasNodeCard";
@@ -64,8 +46,10 @@ import { CanvasEdgeLayer } from "./CanvasEdgeLayer";
 import { CanvasEdgeInspector } from "./CanvasEdgeInspector";
 import { CanvasLedgerOverlay } from "./CanvasLedgerOverlay";
 import { CanvasOverlaysAndMinimap } from "./CanvasOverlaysAndMinimap";
+import { CanvasSearchModal } from "./CanvasSearchModal";
+import { useCanvasHistoryAndPersistence } from "./useCanvasHistoryAndPersistence";
+import { useCanvasPointerInteractions } from "./useCanvasPointerInteractions";
 import {
-  clampTilt,
   EVIDENCE_UI_META,
   FLYOUT_SPRING,
   RAIL_SPRING,
@@ -82,51 +66,6 @@ interface ResearchCanvasWorkspaceProps {
   onActiveBoardChange?: (boardId: string) => void;
   onOpenTickerInTerminal?: (ticker: string) => void;
 }
-
-type DragInteraction =
-  | {
-      kind: "pan";
-      startClientX: number;
-      startClientY: number;
-      startViewport: CanvasViewport;
-    }
-  | {
-      kind: "node";
-      nodeId: string;
-      startClientX: number;
-      startClientY: number;
-      lastClientX: number;
-      lastClientY: number;
-      startX: number;
-      startY: number;
-      attachedChildren: Array<{ id: string; startX: number; startY: number }>;
-      moved: boolean;
-      beforeSnapshot: CanvasWorkspaceState;
-    }
-  | {
-      kind: "resize-zone";
-      nodeId: string;
-      startClientX: number;
-      startClientY: number;
-      startWidth: number;
-      startHeight: number;
-      moved: boolean;
-      beforeSnapshot: CanvasWorkspaceState;
-    }
-  | {
-      kind: "connect-drag";
-      fromNodeId: string;
-      startClientX: number;
-      startClientY: number;
-      moved: boolean;
-    }
-  | {
-      kind: "pinch";
-      startDistance: number;
-      startViewport: CanvasViewport;
-      startMidX: number;
-      startMidY: number;
-    };
 
 export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = ({
   provider,
@@ -145,7 +84,10 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     bookmarkedItems,
     toggleBookmark,
     canvasWorkspace: storedWorkspace,
+    canvasConflict,
     saveCanvasWorkspace,
+    resolveCanvasConflictWithCloud,
+    forceSaveCanvasConflictLocal,
   } = useUserCloudData();
 
   const bookmarkedIds = useMemo(
@@ -153,90 +95,15 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     [bookmarkedItems]
   );
 
-  // Starter fallback saat belum ada data di localStorage/cloud (murni derived, tanpa setState di useEffect)
-  const fallbackStarterWorkspace = useMemo<CanvasWorkspaceState>(() => {
-    const starterBoard = createStarterInvestigationBoard(liveNewsItems, quotes);
-    return {
-      version: 1,
-      activeBoardId: starterBoard.id,
-      boards: [starterBoard],
-    };
-  }, [liveNewsItems, quotes]);
-
-  // Buffer lokal sementara saat drag/pan/zoom/ketik agar tidak memanggil JSON.stringify + localStorage.setItem di tiap frame
-  const [draftWorkspace, setDraftWorkspace] = useState<CanvasWorkspaceState | null>(null);
-  const dirtyWorkspaceRef = useRef<CanvasWorkspaceState | null>(null);
-  const persistDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const persistedWorkspace =
-    storedWorkspace && storedWorkspace.boards.length > 0
-      ? storedWorkspace
-      : fallbackStarterWorkspace;
-
-  const workspace = draftWorkspace ?? persistedWorkspace;
-
-  const [prevRequestedBoardId, setPrevRequestedBoardId] = useState<string | null>(
-    requestedBoardId
-  );
-  const [boardNavOverrideId, setBoardNavOverrideId] = useState<string | null>(
-    requestedBoardId
-  );
-  if (requestedBoardId !== prevRequestedBoardId) {
-    setPrevRequestedBoardId(requestedBoardId);
-    setBoardNavOverrideId(requestedBoardId);
-  }
-
-  const activeBoard = useMemo<CanvasBoard>(() => {
-    const preferredId = boardNavOverrideId ?? workspace.activeBoardId;
-    return (
-      workspace.boards.find((b) => b.id === preferredId) ??
-      workspace.boards.find((b) => b.id === workspace.activeBoardId) ??
-      workspace.boards[0]
-    );
-  }, [boardNavOverrideId, workspace]);
-
-  useEffect(() => {
-    if (isSessionPending || syncStatus === "loading") return;
-    if (requestedBoardId !== activeBoard.id) {
-      onActiveBoardChange?.(activeBoard.id);
-    }
-  }, [
-    isSessionPending,
-    syncStatus,
-    requestedBoardId,
-    activeBoard.id,
-    onActiveBoardChange,
-  ]);
-
-  const isWarm = activeBoard.theme === "warm";
-
-  // Local transient UI states
   const stageRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const interactionRef = useRef<DragInteraction | null>(null);
-  const activeTouchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const workspaceRef = useRef<CanvasWorkspaceState>(workspace);
-  const activeBoardRef = useRef<CanvasBoard>(activeBoard);
-
-  useEffect(() => {
-    workspaceRef.current = workspace;
-    activeBoardRef.current = activeBoard;
-  }, [workspace, activeBoard]);
+  const shouldReduceMotion = useReducedMotion() ?? false;
 
   const [toolMode, setToolMode] = useState<"select" | "connect">("select");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [connectSourceNodeId, setConnectSourceNodeId] = useState<string | null>(null);
-  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
-  const [draggingZoneChildCount, setDraggingZoneChildCount] = useState<number>(0);
-  const [dragTilt, setDragTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
-  const [liveWire, setLiveWire] = useState<{
-    fromNodeId: string;
-    toX: number;
-    toY: number;
-  } | null>(null);
 
-  const shouldReduceMotion = useReducedMotion() ?? false;
   const [isRailHovered, setIsRailHovered] = useState(false);
   const [isRailFocused, setIsRailFocused] = useState(false);
   const [isRailPinned, setIsRailPinned] = useState(false);
@@ -245,11 +112,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
   const [isBoardMenuOpen, setIsBoardMenuOpen] = useState(false);
   const [isShareFlyoutOpen, setIsShareFlyoutOpen] = useState(false);
-  const [sharedSnapshots, setSharedSnapshots] = useState<CanvasSharedSnapshotSummary[]>([]);
-  const [isLoadingSnapshots, setIsLoadingSnapshots] = useState(false);
-  const [isPublishingSnapshot, setIsPublishingSnapshot] = useState(false);
-  const [revokingSnapshotId, setRevokingSnapshotId] = useState<string | null>(null);
-  const [copiedSnapshotId, setCopiedSnapshotId] = useState<string | null>(null);
   const [isRenamingBoard, setIsRenamingBoard] = useState(false);
   const [boardTitleDraft, setBoardTitleDraft] = useState("");
   const [insertDrawer, setInsertDrawer] = useState<{
@@ -261,11 +123,14 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const [evidenceFilter, setEvidenceFilter] = useState<CanvasEvidenceStatus | "all">("all");
   const [isLedgerOpen, setIsLedgerOpen] = useState(false);
   const [ledgerTickerFilter, setLedgerTickerFilter] = useState<string | null>(null);
-  const [alignmentGuides, setAlignmentGuides] = useState<CanvasAlignmentGuide[]>([]);
   const [readerNewsStory, setReaderNewsStory] = useState<LiveMarketNewsItem | null>(null);
   const [videoDeskItems, setVideoDeskItems] = useState<NewsVideoItem[]>([]);
+  const [statusToast, setStatusToast] = useState<CanvasToastState | null>(null);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
+    width: 1200,
+    height: 700,
+  });
 
-  // Lazy load video desk list sekali untuk Insert Drawer tab Video (via Weak ETag layer)
   useEffect(() => {
     const controller = new AbortController();
     void getNewsVideoDesk(controller.signal).then((data) => {
@@ -275,69 +140,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     });
     return () => controller.abort();
   }, []);
-  const [undoStack, setUndoStack] = useState<CanvasWorkspaceState[]>([]);
-  const undoStackRef = useRef<CanvasWorkspaceState[]>([]);
-  useEffect(() => {
-    undoStackRef.current = undoStack;
-  }, [undoStack]);
-  const [redoStack, setRedoStack] = useState<CanvasWorkspaceState[]>([]);
-  const redoStackRef = useRef<CanvasWorkspaceState[]>([]);
-  useEffect(() => {
-    redoStackRef.current = redoStack;
-  }, [redoStack]);
-  const [statusToast, setStatusToast] = useState<CanvasToastState | null>(null);
-  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
-    width: 1200,
-    height: 700,
-  });
-
-  const isCompactViewport = stageSize.width < 640;
-
-  const isRailExpanded = isCompactViewport
-    ? (isRailPinned || isRenamingBoard) && !isBoardMenuOpen && !isShareFlyoutOpen
-    : isRailPinned ||
-      isRailHovered ||
-      isRailFocused ||
-      isBoardMenuOpen ||
-      isShareFlyoutOpen ||
-      isRenamingBoard;
-
-  const railTransition = shouldReduceMotion ? REDUCED_TRANSITION : RAIL_SPRING;
-  const flyoutTransition = shouldReduceMotion ? REDUCED_TRANSITION : FLYOUT_SPRING;
-
-  const handleRailMouseEnter = useCallback(() => {
-    if (hoverCloseTimerRef.current) {
-      clearTimeout(hoverCloseTimerRef.current);
-      hoverCloseTimerRef.current = null;
-    }
-    if (interactionRef.current || draggingNodeId) return;
-    if (hoverOpenTimerRef.current) clearTimeout(hoverOpenTimerRef.current);
-    hoverOpenTimerRef.current = setTimeout(() => {
-      setIsRailHovered(true);
-    }, 85);
-  }, [draggingNodeId]);
-
-  const handleRailMouseLeave = useCallback(() => {
-    if (hoverOpenTimerRef.current) {
-      clearTimeout(hoverOpenTimerRef.current);
-      hoverOpenTimerRef.current = null;
-    }
-    if (hoverCloseTimerRef.current) clearTimeout(hoverCloseTimerRef.current);
-    hoverCloseTimerRef.current = setTimeout(() => {
-      setIsRailHovered(false);
-    }, 170);
-  }, []);
-
-  const handleRailFocusCapture = useCallback(() => {
-    setIsRailFocused(true);
-  }, []);
-
-  const handleRailBlurCapture = useCallback((e: React.FocusEvent<HTMLElement>) => {
-    const nextFocused = e.relatedTarget as Node | null;
-    if (!nextFocused || !e.currentTarget.contains(nextFocused)) {
-      setIsRailFocused(false);
-    }
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -346,7 +148,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     };
   }, []);
 
-  // Track ukuran panggung untuk minimap & Fit All
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -377,157 +178,122 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     return () => clearTimeout(t);
   }, [statusToast]);
 
-  const flushDirtyWorkspace = useCallback(() => {
-    if (persistDebounceRef.current) {
-      clearTimeout(persistDebounceRef.current);
-      persistDebounceRef.current = null;
+  const clearSelection = useCallback(() => {
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setConnectSourceNodeId(null);
+  }, []);
+
+  const closeMenus = useCallback(() => {
+    setIsBoardMenuOpen(false);
+    setIsShareFlyoutOpen(false);
+  }, []);
+
+  const {
+    workspace,
+    activeBoard,
+    workspaceRef,
+    activeBoardRef,
+    undoStack,
+    redoStack,
+    sharedSnapshots,
+    isLoadingSnapshots,
+    isPublishingSnapshot,
+    revokingSnapshotId,
+    copiedSnapshotId,
+    flushDirtyWorkspace,
+    mutateActiveBoard,
+    pushUndoSnapshot,
+    handleUndo,
+    handleRedo,
+    handleResolveConflictCloud,
+    handleForceOverwriteConflictLocal,
+    handleExportSvg,
+    handleExportPng,
+    handleSelectBoard,
+    handleCreateNewBoard,
+    handleCreateBoardFromTemplate,
+    loadSharedSnapshots,
+    handleCopySnapshotLink,
+    handlePublishSnapshot,
+    handleRevokeSnapshot,
+    handleLoadStarterTemplate,
+    handleDeleteCurrentBoard,
+    handleCommitRenameBoard,
+    handleExportJson,
+    handleImportJsonFile,
+  } = useCanvasHistoryAndPersistence({
+    storedWorkspace,
+    saveCanvasWorkspace,
+    resolveCanvasConflictWithCloud,
+    forceSaveCanvasConflictLocal,
+    requestedBoardId,
+    isAuthenticated,
+    isSessionPending,
+    syncStatus,
+    onActiveBoardChange,
+    liveNewsItems,
+    quotes,
+    macroTickers,
+    flashToast,
+    setStatusToast,
+    clearSelection,
+    closeMenus,
+    boardTitleDraft,
+    setIsRenamingBoard,
+  });
+
+  const isWarm = activeBoard.theme === "warm";
+  const isCompactViewport = stageSize.width < 640;
+
+  const isRailExpanded = isCompactViewport
+    ? (isRailPinned || isRenamingBoard) && !isBoardMenuOpen && !isShareFlyoutOpen
+    : isRailPinned ||
+      isRailHovered ||
+      isRailFocused ||
+      isBoardMenuOpen ||
+      isShareFlyoutOpen ||
+      isRenamingBoard;
+
+  const railTransition = shouldReduceMotion ? REDUCED_TRANSITION : RAIL_SPRING;
+  const flyoutTransition = shouldReduceMotion ? REDUCED_TRANSITION : FLYOUT_SPRING;
+
+  const handleRailMouseEnter = useCallback(() => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
     }
-    const dirty = dirtyWorkspaceRef.current;
-    if (!dirty) return;
-    dirtyWorkspaceRef.current = null;
-    saveCanvasWorkspace(dirty);
-    setDraftWorkspace(null);
-  }, [saveCanvasWorkspace]);
+    if (hoverOpenTimerRef.current) clearTimeout(hoverOpenTimerRef.current);
+    hoverOpenTimerRef.current = setTimeout(() => {
+      setIsRailHovered(true);
+    }, 65);
+  }, []);
 
-  // Auto-flush perubahan draft saat berpindah halaman atau menutup tab
-  useEffect(() => {
-    const handleBeforeUnload = () => {
-      if (dirtyWorkspaceRef.current) {
-        saveCanvasWorkspace(dirtyWorkspaceRef.current, { immediate: true });
-        dirtyWorkspaceRef.current = null;
-      }
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-      if (persistDebounceRef.current) {
-        clearTimeout(persistDebounceRef.current);
-        persistDebounceRef.current = null;
-      }
-      if (dirtyWorkspaceRef.current) {
-        saveCanvasWorkspace(dirtyWorkspaceRef.current, { immediate: true });
-        dirtyWorkspaceRef.current = null;
-      }
-    };
-  }, [saveCanvasWorkspace]);
+  const handleRailMouseLeave = useCallback(() => {
+    if (hoverOpenTimerRef.current) {
+      clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current) clearTimeout(hoverCloseTimerRef.current);
+    hoverCloseTimerRef.current = setTimeout(() => {
+      setIsRailHovered(false);
+    }, 175);
+  }, []);
 
-  const commitWorkspace = useCallback(
-    (
-      next: CanvasWorkspaceState,
-      options?: { recordUndo?: boolean; persist?: "immediate" | "debounced" | "memory" }
-    ) => {
-      const mode = options?.persist ?? "immediate";
-      if (options?.recordUndo) {
-        const prev = workspaceRef.current;
-        const nextStack = [...undoStackRef.current.slice(-24), prev];
-        undoStackRef.current = nextStack;
-        setUndoStack(nextStack);
-        redoStackRef.current = [];
-        setRedoStack([]);
-      }
+  const handleRailFocusCapture = useCallback(() => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+    setIsRailFocused(true);
+  }, []);
 
-      workspaceRef.current = next;
-      const nextActive =
-        next.boards.find((b) => b.id === next.activeBoardId) ?? next.boards[0];
-      if (nextActive) {
-        if (nextActive.id !== activeBoardRef.current.id) {
-          setBoardNavOverrideId(nextActive.id);
-        }
-        activeBoardRef.current = nextActive;
-      }
+  const handleRailBlurCapture = useCallback((e: React.FocusEvent<HTMLElement>) => {
+    const nextFocused = e.relatedTarget as Node | null;
+    if (nextFocused && e.currentTarget.contains(nextFocused)) return;
+    setIsRailFocused(false);
+  }, []);
 
-      if (mode === "memory") {
-        if (persistDebounceRef.current) {
-          clearTimeout(persistDebounceRef.current);
-          persistDebounceRef.current = null;
-        }
-        dirtyWorkspaceRef.current = next;
-        setDraftWorkspace(next);
-        return;
-      }
-
-      if (mode === "debounced") {
-        dirtyWorkspaceRef.current = next;
-        setDraftWorkspace(next);
-        if (persistDebounceRef.current) {
-          clearTimeout(persistDebounceRef.current);
-        }
-        persistDebounceRef.current = setTimeout(() => {
-          persistDebounceRef.current = null;
-          const pending = dirtyWorkspaceRef.current;
-          if (pending) {
-            dirtyWorkspaceRef.current = null;
-            saveCanvasWorkspace(pending);
-            setDraftWorkspace(null);
-          }
-        }, 250);
-        return;
-      }
-
-      if (persistDebounceRef.current) {
-        clearTimeout(persistDebounceRef.current);
-        persistDebounceRef.current = null;
-      }
-      dirtyWorkspaceRef.current = null;
-      saveCanvasWorkspace(next);
-      setDraftWorkspace(null);
-    },
-    [saveCanvasWorkspace]
-  );
-
-  const mutateActiveBoard = useCallback(
-    (
-      updater: (board: CanvasBoard) => CanvasBoard,
-      options?: { recordUndo?: boolean; persist?: "immediate" | "debounced" | "memory" }
-    ) => {
-      const current = workspaceRef.current;
-      const targetId = activeBoardRef.current.id;
-      const nextBoards = current.boards.map((b) =>
-        b.id === targetId ? updater(b) : b
-      );
-      commitWorkspace(
-        {
-          ...current,
-          activeBoardId: targetId,
-          boards: nextBoards,
-        },
-        options
-      );
-    },
-    [commitWorkspace]
-  );
-
-  const handleUndo = useCallback(() => {
-    const stack = undoStackRef.current;
-    if (stack.length === 0) return;
-    const current = workspaceRef.current;
-    const previous = stack[stack.length - 1];
-    const nextUndo = stack.slice(0, -1);
-    const nextRedo = [...redoStackRef.current.slice(-24), current];
-    undoStackRef.current = nextUndo;
-    redoStackRef.current = nextRedo;
-    setUndoStack(nextUndo);
-    setRedoStack(nextRedo);
-    commitWorkspace(previous, { persist: "immediate" });
-    setStatusToast({ message: "Perubahan terakhir dibatalkan" });
-  }, [commitWorkspace]);
-
-  const handleRedo = useCallback(() => {
-    const stack = redoStackRef.current;
-    if (stack.length === 0) return;
-    const current = workspaceRef.current;
-    const restored = stack[stack.length - 1];
-    const nextRedo = stack.slice(0, -1);
-    const nextUndo = [...undoStackRef.current.slice(-24), current];
-    redoStackRef.current = nextRedo;
-    undoStackRef.current = nextUndo;
-    setRedoStack(nextRedo);
-    setUndoStack(nextUndo);
-    commitWorkspace(restored, { persist: "immediate" });
-    setStatusToast({ message: "Perubahan dikembalikan (Redo)" });
-  }, [commitWorkspace]);
-
-  // Buat edge baru antara dua kartu (cegah self-loop & duplikat)
   const createEdgeBetween = useCallback(
     (fromNodeId: string, toNodeId: string) => {
       if (!fromNodeId || !toNodeId || fromNodeId === toNodeId) return;
@@ -575,311 +341,38 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       setSelectedNodeId(null);
       flashToast("Tali merah terhubung — klik label untuk ubah tesis");
     },
-    [flashToast, mutateActiveBoard]
+    [activeBoardRef, flashToast, mutateActiveBoard]
   );
 
-  // Wheel Zoom (non-passive agar halaman tidak ikut scroll saat zoom di Canvas)
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
+  const {
+    draggingNodeId,
+    draggingZoneChildCount,
+    dragTilt,
+    liveWire,
+    setLiveWire,
+    alignmentGuides,
+    handleStagePointerDown,
+    handleCardPointerDown,
+    handlePinPointerDown,
+    handlePinClick,
+    handleResizeZonePointerDown,
+  } = useCanvasPointerInteractions({
+    stageRef,
+    workspaceRef,
+    activeBoardRef,
+    toolMode,
+    connectSourceNodeId,
+    setConnectSourceNodeId,
+    setSelectedNodeId,
+    setSelectedEdgeId,
+    setIsBoardMenuOpen,
+    mutateActiveBoard,
+    flushDirtyWorkspace,
+    pushUndoSnapshot,
+    createEdgeBetween,
+    flashToast,
+  });
 
-    const handleWheel = (e: WheelEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "TEXTAREA" ||
-          target.closest("[data-canvas-scrollable='true']"))
-      ) {
-        return;
-      }
-      e.preventDefault();
-
-      const rect = el.getBoundingClientRect();
-      const pointerX = e.clientX - rect.left;
-      const pointerY = e.clientY - rect.top;
-
-      // Trackpad pinch atau Ctrl+Wheel = zoom halus; debounce 250ms ke localStorage agar 60 FPS
-      const zoomFactor = e.deltaY < 0 ? 1.09 : 0.917;
-      mutateActiveBoard(
-        (board) => {
-          const nextZoom = clampCanvasZoom(board.viewport.zoom * zoomFactor);
-          return {
-            ...board,
-            viewport: zoomViewportAroundPoint(
-              board.viewport,
-              nextZoom,
-              pointerX,
-              pointerY
-            ),
-          };
-        },
-        { persist: "debounced" }
-      );
-    };
-
-    el.addEventListener("wheel", handleWheel, { passive: false });
-    return () => el.removeEventListener("wheel", handleWheel);
-  }, [mutateActiveBoard]);
-
-  // Pointer Move & Up global untuk pan, drag node 2.5D, resize zone, dan tarik tali dari pin
-  useEffect(() => {
-    const handlePointerMove = (e: PointerEvent) => {
-      if (e.pointerType === "touch" && activeTouchPointersRef.current.has(e.pointerId)) {
-        activeTouchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      }
-      const interaction = interactionRef.current;
-      if (!interaction) return;
-
-      if (interaction.kind === "pinch") {
-        const pts = Array.from(activeTouchPointersRef.current.values());
-        const rect = stageRef.current?.getBoundingClientRect();
-        if (pts.length < 2 || !rect) return;
-        const currDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
-        const currMidX = (pts[0].x + pts[1].x) / 2 - rect.left;
-        const currMidY = (pts[0].y + pts[1].y) / 2 - rect.top;
-        const nextZoom = clampCanvasZoom(
-          interaction.startViewport.zoom * (currDist / Math.max(10, interaction.startDistance))
-        );
-        const zoomed = zoomViewportAroundPoint(
-          interaction.startViewport,
-          nextZoom,
-          interaction.startMidX,
-          interaction.startMidY
-        );
-        mutateActiveBoard(
-          (board) => ({
-            ...board,
-            viewport: {
-              zoom: zoomed.zoom,
-              x: Math.round(zoomed.x + (currMidX - interaction.startMidX)),
-              y: Math.round(zoomed.y + (currMidY - interaction.startMidY)),
-            },
-          }),
-          { persist: "memory" }
-        );
-        return;
-      }
-
-      if (interaction.kind === "pan") {
-        const dx = e.clientX - interaction.startClientX;
-        const dy = e.clientY - interaction.startClientY;
-        mutateActiveBoard(
-          (board) => ({
-            ...board,
-            viewport: {
-              ...board.viewport,
-              x: Math.round(interaction.startViewport.x + dx),
-              y: Math.round(interaction.startViewport.y + dy),
-            },
-          }),
-          { persist: "memory" }
-        );
-        return;
-      }
-
-      if (interaction.kind === "node") {
-        const zoom = activeBoardRef.current.viewport.zoom || 1;
-        const totalDx = (e.clientX - interaction.startClientX) / zoom;
-        const totalDy = (e.clientY - interaction.startClientY) / zoom;
-        const stepDx = e.clientX - interaction.lastClientX;
-        const stepDy = e.clientY - interaction.lastClientY;
-        interaction.lastClientX = e.clientX;
-        interaction.lastClientY = e.clientY;
-
-        if (!interaction.moved && (Math.abs(totalDx) > 2 || Math.abs(totalDy) > 2)) {
-          interaction.moved = true;
-          setDraggingNodeId(interaction.nodeId);
-          setDraggingZoneChildCount(interaction.attachedChildren.length);
-        }
-
-        if (interaction.moved) {
-          setDragTilt({
-            rx: clampTilt(-stepDy * 0.45),
-            ry: clampTilt(stepDx * 0.45),
-          });
-          let nextX = Math.round(interaction.startX + totalDx);
-          let nextY = Math.round(interaction.startY + totalDy);
-          const draggedNode = activeBoardRef.current.nodes.find((n) => n.id === interaction.nodeId);
-
-          // Magnetic Alignment Guides (non-zone cards, tahan Alt untuk drag bebas tanpa snap)
-          if (draggedNode && draggedNode.type !== "zone" && !e.altKey) {
-            const snap = computeAlignmentSnap(
-              draggedNode,
-              nextX,
-              nextY,
-              activeBoardRef.current.nodes,
-              8
-            );
-            nextX = snap.x;
-            nextY = snap.y;
-            setAlignmentGuides(snap.guides);
-          } else {
-            setAlignmentGuides([]);
-          }
-
-          const appliedDx = nextX - interaction.startX;
-          const appliedDy = nextY - interaction.startY;
-          const childOffsets =
-            interaction.attachedChildren.length > 0
-              ? new Map(
-                  interaction.attachedChildren.map((child) => [
-                    child.id,
-                    {
-                      x: Math.round(child.startX + appliedDx),
-                      y: Math.round(child.startY + appliedDy),
-                    },
-                  ])
-                )
-              : null;
-          mutateActiveBoard(
-            (board) => ({
-              ...board,
-              nodes: board.nodes.map((n) => {
-                if (n.id === interaction.nodeId) {
-                  return { ...n, x: nextX, y: nextY };
-                }
-                const movedChild = childOffsets?.get(n.id);
-                if (movedChild) {
-                  return { ...n, x: movedChild.x, y: movedChild.y };
-                }
-                return n;
-              }),
-            }),
-            { persist: "memory" }
-          );
-        }
-        return;
-      }
-
-      if (interaction.kind === "resize-zone") {
-        const zoom = activeBoardRef.current.viewport.zoom || 1;
-        const dx = (e.clientX - interaction.startClientX) / zoom;
-        const dy = (e.clientY - interaction.startClientY) / zoom;
-        if (!interaction.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
-          interaction.moved = true;
-        }
-        const nextW = Math.max(280, Math.min(1800, Math.round(interaction.startWidth + dx)));
-        const nextH = Math.max(200, Math.min(1400, Math.round(interaction.startHeight + dy)));
-        mutateActiveBoard(
-          (board) => ({
-            ...board,
-            nodes: board.nodes.map((n) =>
-              n.id === interaction.nodeId && n.type === "zone"
-                ? { ...n, width: nextW, height: nextH }
-                : n
-            ),
-          }),
-          { persist: "memory" }
-        );
-        return;
-      }
-
-      if (interaction.kind === "connect-drag") {
-        const rect = stageRef.current?.getBoundingClientRect();
-        if (!rect) return;
-        const dist = Math.hypot(
-          e.clientX - interaction.startClientX,
-          e.clientY - interaction.startClientY
-        );
-        if (dist > 6) {
-          interaction.moved = true;
-        }
-        if (interaction.moved) {
-          const worldPt = screenToCanvas(
-            e.clientX - rect.left,
-            e.clientY - rect.top,
-            activeBoardRef.current.viewport
-          );
-          setLiveWire({
-            fromNodeId: interaction.fromNodeId,
-            toX: worldPt.x,
-            toY: worldPt.y,
-          });
-        }
-      }
-    };
-
-    const handlePointerUp = (e: PointerEvent) => {
-      if (e.pointerType === "touch") {
-        activeTouchPointersRef.current.delete(e.pointerId);
-      }
-      const interaction = interactionRef.current;
-      if (!interaction) return;
-      if (interaction.kind === "pinch" && activeTouchPointersRef.current.size >= 2) {
-        return;
-      }
-      interactionRef.current = null;
-
-      if (interaction.kind === "pan" || interaction.kind === "pinch") {
-        flushDirtyWorkspace();
-        return;
-      }
-
-      if (interaction.kind === "node") {
-        setDraggingNodeId(null);
-        setDraggingZoneChildCount(0);
-        setDragTilt({ rx: 0, ry: 0 });
-        setAlignmentGuides([]);
-        if (interaction.moved) {
-          const nextStack = [...undoStackRef.current.slice(-24), interaction.beforeSnapshot];
-          undoStackRef.current = nextStack;
-          setUndoStack(nextStack);
-          redoStackRef.current = [];
-          setRedoStack([]);
-          mutateActiveBoard((board) => ({ ...board, updatedAt: new Date().toISOString() }), {
-            persist: "immediate",
-          });
-        } else {
-          flushDirtyWorkspace();
-        }
-        return;
-      }
-
-      if (interaction.kind === "resize-zone") {
-        if (interaction.moved) {
-          const nextStack = [...undoStackRef.current.slice(-24), interaction.beforeSnapshot];
-          undoStackRef.current = nextStack;
-          setUndoStack(nextStack);
-          redoStackRef.current = [];
-          setRedoStack([]);
-          mutateActiveBoard((board) => ({ ...board, updatedAt: new Date().toISOString() }), {
-            persist: "immediate",
-          });
-        } else {
-          flushDirtyWorkspace();
-        }
-        return;
-      }
-
-      if (interaction.kind === "connect-drag") {
-        if (interaction.moved) {
-          const hitEl = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-          const pinEl = hitEl?.closest("[data-pin-node-id]") as HTMLElement | null;
-          const cardEl = hitEl?.closest("[data-node-id]") as HTMLElement | null;
-          const targetId =
-            pinEl?.getAttribute("data-pin-node-id") ||
-            cardEl?.getAttribute("data-node-id");
-
-          if (targetId && targetId !== interaction.fromNodeId) {
-            createEdgeBetween(interaction.fromNodeId, targetId);
-          }
-          setConnectSourceNodeId(null);
-        }
-        setLiveWire(null);
-      }
-    };
-
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
-    window.addEventListener("pointercancel", handlePointerUp);
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("pointercancel", handlePointerUp);
-    };
-  }, [createEdgeBetween, flushDirtyWorkspace, mutateActiveBoard]);
-
-  // Keyboard shortcuts (Ctrl+Z Undo, Escape, Delete selected node/edge)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
@@ -888,7 +381,10 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         activeTag === "TEXTAREA" ||
         (document.activeElement as HTMLElement | null)?.isContentEditable;
 
-      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") || (e.key === "/" && !isTyping)) {
+      if (
+        ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") ||
+        (e.key === "/" && !isTyping)
+      ) {
         e.preventDefault();
         setIsSearchOpen(true);
         setIsBoardMenuOpen(false);
@@ -913,11 +409,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !isTyping) {
         e.preventDefault();
-        if (e.shiftKey) {
-          handleRedo();
-        } else {
-          handleUndo();
-        }
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
         return;
       }
 
@@ -928,7 +421,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       }
 
       if (e.key === "Escape") {
-        // ESC mundur tepat 1 level hierarki antarmuka
         if (readerNewsStory) {
           setReaderNewsStory(null);
           return;
@@ -947,11 +439,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           return;
         }
         if (isLedgerOpen) {
-          if (ledgerTickerFilter !== null) {
-            setLedgerTickerFilter(null);
-          } else {
-            setIsLedgerOpen(false);
-          }
+          if (ledgerTickerFilter !== null) setLedgerTickerFilter(null);
+          else setIsLedgerOpen(false);
           return;
         }
         if (connectSourceNodeId || liveWire) {
@@ -990,9 +479,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
               updatedAt: new Date().toISOString(),
               nodes: b.nodes.filter((n) => n.id !== selectedNodeId),
               edges: b.edges.filter(
-                (edge) =>
-                  edge.fromNodeId !== selectedNodeId &&
-                  edge.toNodeId !== selectedNodeId
+                (edge) => edge.fromNodeId !== selectedNodeId && edge.toNodeId !== selectedNodeId
               ),
             }),
             { recordUndo: true }
@@ -1020,173 +507,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     readerNewsStory,
     selectedEdgeId,
     selectedNodeId,
+    setLiveWire,
   ]);
-
-  // Stage background pan & 2-finger pinch-to-zoom
-  const handleStagePointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.pointerType === "touch") {
-        activeTouchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (activeTouchPointersRef.current.size === 2) {
-          const pts = Array.from(activeTouchPointersRef.current.values());
-          const rect = stageRef.current?.getBoundingClientRect();
-          if (rect) {
-            setDraggingNodeId(null);
-            setDragTilt({ rx: 0, ry: 0 });
-            interactionRef.current = {
-              kind: "pinch",
-              startDistance: Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
-              startViewport: { ...activeBoardRef.current.viewport },
-              startMidX: (pts[0].x + pts[1].x) / 2 - rect.left,
-              startMidY: (pts[0].y + pts[1].y) / 2 - rect.top,
-            };
-          }
-          return;
-        }
-      }
-
-      if (e.button !== 0 && e.button !== 1) return;
-      const target = e.target as HTMLElement;
-      if (target.closest("[data-node-id]") || target.closest("[data-edge-ui='true']")) {
-        return;
-      }
-      setSelectedNodeId(null);
-      setSelectedEdgeId(null);
-      setIsBoardMenuOpen(false);
-
-      if (connectSourceNodeId && toolMode === "select") {
-        setConnectSourceNodeId(null);
-      }
-
-      interactionRef.current = {
-        kind: "pan",
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        startViewport: { ...activeBoardRef.current.viewport },
-      };
-    },
-    [connectSourceNodeId, toolMode]
-  );
-
-  // Node drag start
-  const handleCardPointerDown = useCallback(
-    (nodeId: string, e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
-
-      // Jika sedang dalam mode Tali Merah atau ada source pin aktif, klik kartu target langsung menghubungkan tali
-      if (connectSourceNodeId && connectSourceNodeId !== nodeId) {
-        e.stopPropagation();
-        createEdgeBetween(connectSourceNodeId, nodeId);
-        setConnectSourceNodeId(null);
-        return;
-      }
-
-      if (toolMode === "connect") {
-        e.stopPropagation();
-        setConnectSourceNodeId(nodeId);
-        flashToast("Pilih kartu tujuan untuk menyambung tali merah");
-        return;
-      }
-
-      const node = activeBoardRef.current.nodes.find((n) => n.id === nodeId);
-      if (!node) return;
-      setSelectedNodeId(nodeId);
-      setSelectedEdgeId(null);
-
-      // Normalisasi zIndex 1..N saat memilih kartu non-zona agar zIndex tidak pernah membengkak
-      if (node.type !== "zone") {
-        const maxZ = activeBoardRef.current.nodes.reduce(
-          (acc, n) => (n.type === "zone" ? acc : Math.max(acc, n.zIndex)),
-          0
-        );
-        if (node.zIndex < maxZ || maxZ > activeBoardRef.current.nodes.length) {
-          mutateActiveBoard(
-            (b) => ({
-              ...b,
-              nodes: bringNodeToFrontNormalized(b.nodes, nodeId),
-            }),
-            { persist: "memory" }
-          );
-        }
-      }
-
-      const attachedChildren =
-        node.type === "zone" && !e.altKey
-          ? getNodesInsideZone(node, activeBoardRef.current.nodes)
-              .map((childId) => activeBoardRef.current.nodes.find((n) => n.id === childId))
-              .filter((n): n is CanvasNode => Boolean(n))
-              .map((child) => ({ id: child.id, startX: child.x, startY: child.y }))
-          : [];
-
-      interactionRef.current = {
-        kind: "node",
-        nodeId,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        lastClientX: e.clientX,
-        lastClientY: e.clientY,
-        startX: node.x,
-        startY: node.y,
-        attachedChildren,
-        moved: false,
-        beforeSnapshot: workspaceRef.current,
-      };
-    },
-    [connectSourceNodeId, createEdgeBetween, flashToast, mutateActiveBoard, toolMode]
-  );
-
-  // Push-pin drag-to-connect
-  const handlePinPointerDown = useCallback(
-    (nodeId: string, e: React.PointerEvent<HTMLButtonElement>) => {
-      if (e.button !== 0) return;
-      interactionRef.current = {
-        kind: "connect-drag",
-        fromNodeId: nodeId,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        moved: false,
-      };
-    },
-    []
-  );
-
-  // Push-pin click-to-connect
-  const handlePinClick = useCallback(
-    (nodeId: string, e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
-      if (!connectSourceNodeId) {
-        setConnectSourceNodeId(nodeId);
-        flashToast("Pin aktif — klik pin atau kartu lain untuk tarik tali merah");
-        return;
-      }
-      if (connectSourceNodeId === nodeId) {
-        setConnectSourceNodeId(null);
-        return;
-      }
-      createEdgeBetween(connectSourceNodeId, nodeId);
-      setConnectSourceNodeId(null);
-    },
-    [connectSourceNodeId, createEdgeBetween, flashToast]
-  );
-
-  const handleResizeZonePointerDown = useCallback(
-    (nodeId: string, e: React.PointerEvent<HTMLButtonElement>) => {
-      if (e.button !== 0) return;
-      const node = activeBoardRef.current.nodes.find((n) => n.id === nodeId);
-      if (!node || node.type !== "zone") return;
-      interactionRef.current = {
-        kind: "resize-zone",
-        nodeId,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        startWidth: node.width,
-        startHeight: node.height,
-        moved: false,
-        beforeSnapshot: workspaceRef.current,
-      };
-    },
-    []
-  );
 
   const handleSelectNode = useCallback((id: string) => {
     setSelectedNodeId(id);
@@ -1199,9 +521,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         (board) => ({
           ...board,
           updatedAt: new Date().toISOString(),
-          nodes: board.nodes.map((n) =>
-            n.id === nodeId ? ({ ...n, ...patch } as CanvasNode) : n
-          ),
+          nodes: board.nodes.map((n) => (n.id === nodeId ? ({ ...n, ...patch } as CanvasNode) : n)),
         }),
         { persist: "debounced" }
       );
@@ -1216,9 +536,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           ...board,
           updatedAt: new Date().toISOString(),
           nodes: board.nodes.filter((n) => n.id !== nodeId),
-          edges: board.edges.filter(
-            (e) => e.fromNodeId !== nodeId && e.toNodeId !== nodeId
-          ),
+          edges: board.edges.filter((e) => e.fromNodeId !== nodeId && e.toNodeId !== nodeId),
         }),
         { recordUndo: true }
       );
@@ -1229,7 +547,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     [connectSourceNodeId, flashToast, mutateActiveBoard, selectedNodeId]
   );
 
-  // Tambah kartu-kartu ke papan aktif
   const handleAddNoteNode = useCallback(() => {
     const board = activeBoardRef.current;
     if (board.nodes.length >= MAX_CANVAS_NODES_PER_BOARD) {
@@ -1267,7 +584,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     );
     setSelectedNodeId(noteNode.id);
     setSelectedEdgeId(null);
-  }, [flashToast, mutateActiveBoard, stageSize.height, stageSize.width]);
+  }, [activeBoardRef, flashToast, mutateActiveBoard, stageSize.height, stageSize.width]);
 
   const handleAddZoneNode = useCallback(() => {
     const board = activeBoardRef.current;
@@ -1300,7 +617,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       { recordUndo: true }
     );
     setSelectedNodeId(zoneNode.id);
-  }, [flashToast, mutateActiveBoard, stageSize.height, stageSize.width]);
+  }, [activeBoardRef, flashToast, mutateActiveBoard, stageSize.height, stageSize.width]);
 
   const handleAddStockFromDrawer = useCallback(
     (stock: { ticker: string; name: string; sector: string }) => {
@@ -1318,9 +635,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         { recordUndo: true }
       );
       flashToast(
-        added
-          ? `Chart ${stock.ticker} ditambahkan ke Canvas`
-          : `${stock.ticker} sudah ada di papan ini`
+        added ? `Chart ${stock.ticker} ditambahkan ke Canvas` : `${stock.ticker} sudah ada di papan ini`
       );
     },
     [flashToast, mutateActiveBoard]
@@ -1341,9 +656,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         },
         { recordUndo: true }
       );
-      flashToast(
-        added ? "Kliping berita disematkan ke Canvas" : "Berita ini sudah ada di papan"
-      );
+      flashToast(added ? "Kliping berita disematkan ke Canvas" : "Berita ini sudah ada di papan");
     },
     [flashToast, mutateActiveBoard]
   );
@@ -1387,9 +700,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         },
         { recordUndo: true }
       );
-      flashToast(
-        added ? "Kliping video disematkan ke Canvas" : "Video ini sudah ada di papan"
-      );
+      flashToast(added ? "Kliping video disematkan ke Canvas" : "Video ini sudah ada di papan");
     },
     [flashToast, mutateActiveBoard]
   );
@@ -1438,30 +749,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     [liveNewsItems]
   );
 
-  const handleExportSvg = useCallback(() => {
-    try {
-      downloadCanvasSvg(activeBoardRef.current, quotes, macroTickers);
-      flashToast("File vektor .svg papan berhasil diekspor");
-    } catch {
-      flashToast("Gagal mengekspor SVG papan");
-    }
-  }, [flashToast, macroTickers, quotes]);
-
-  const handleExportPng = useCallback(() => {
-    void downloadCanvasPng(activeBoardRef.current, quotes, macroTickers, 2)
-      .then((ok) => {
-        flashToast(
-          ok
-            ? "Gambar papan resolusi tinggi (.png) berhasil diekspor"
-            : "Gagal mengekspor PNG papan"
-        );
-      })
-      .catch(() => {
-        flashToast("Gagal mengekspor PNG papan");
-      });
-  }, [flashToast, macroTickers, quotes]);
-
-  // Viewport actions
   const handleStepZoom = useCallback(
     (deltaMultiplier: number) => {
       mutateActiveBoard((board) => {
@@ -1495,91 +782,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     }));
   }, [mutateActiveBoard]);
 
-  // Multi-board actions
-  const handleSelectBoard = useCallback(
-    (boardId: string) => {
-      commitWorkspace({
-        ...workspaceRef.current,
-        activeBoardId: boardId,
-      });
-      setSelectedNodeId(null);
-      setSelectedEdgeId(null);
-      setConnectSourceNodeId(null);
-      setIsBoardMenuOpen(false);
-    },
-    [commitWorkspace]
-  );
-
-  const handleCreateNewBoard = useCallback(() => {
-    const current = workspaceRef.current;
-    if (current.boards.length >= MAX_CANVAS_BOARDS) {
-      flashToast(`Maksimal ${MAX_CANVAS_BOARDS} papan lokal tersimpan`);
-      return;
-    }
-    const nextBoard = createEmptyBoard(
-      `Investigasi #${current.boards.length + 1}`,
-      activeBoardRef.current.theme
-    );
-    commitWorkspace(
-      {
-        ...current,
-        activeBoardId: nextBoard.id,
-        boards: [...current.boards, nextBoard],
-      },
-      { recordUndo: true }
-    );
-    setSelectedNodeId(null);
-    setSelectedEdgeId(null);
-    setIsBoardMenuOpen(false);
-    flashToast(`Papan "${nextBoard.title}" dibuat`);
-  }, [commitWorkspace, flashToast]);
-
-  const handleCreateBoardFromTemplate = useCallback(
-    (templateId: CanvasBoardTemplateId) => {
-      const current = workspaceRef.current;
-      if (current.boards.length >= MAX_CANVAS_BOARDS) {
-        flashToast(`Maksimal ${MAX_CANVAS_BOARDS} papan tersimpan`);
-        return;
-      }
-      const nextBoard = createBoardFromTemplate(templateId, {
-        theme: activeBoardRef.current.theme,
-        liveNewsItems,
-        quotes,
-        macroTickers,
-      });
-      commitWorkspace(
-        {
-          ...current,
-          activeBoardId: nextBoard.id,
-          boards: [...current.boards, nextBoard],
-        },
-        { recordUndo: true }
-      );
-      setSelectedNodeId(null);
-      setSelectedEdgeId(null);
-      setIsBoardMenuOpen(false);
-      flashToast(`Template "${nextBoard.title}" dibuat`, { canUndo: true });
-    },
-    [commitWorkspace, flashToast, liveNewsItems, macroTickers, quotes]
-  );
-
-  const loadSharedSnapshots = useCallback(async () => {
-    if (!isAuthenticated) return;
-    setIsLoadingSnapshots(true);
-    try {
-      const res = await fetch("/api/user/canvas/share", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as { snapshots?: CanvasSharedSnapshotSummary[] };
-      if (Array.isArray(data.snapshots)) {
-        setSharedSnapshots(data.snapshots);
-      }
-    } catch {
-      // Abaikan gangguan sementara saat memuat daftar tautan
-    } finally {
-      setIsLoadingSnapshots(false);
-    }
-  }, [isAuthenticated]);
-
   const handleToggleShareFlyout = useCallback(() => {
     setIsShareFlyoutOpen((prev) => {
       const next = !prev;
@@ -1587,223 +789,15 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         setIsBoardMenuOpen(false);
         setInsertDrawer((d) => ({ ...d, open: false }));
         setIsSearchOpen(false);
-        if (isAuthenticated) {
-          void loadSharedSnapshots();
-        }
+        if (isAuthenticated) void loadSharedSnapshots();
       }
       return next;
     });
   }, [isAuthenticated, loadSharedSnapshots]);
 
-  const handleCopySnapshotLink = useCallback(
-    (snapshotId: string) => {
-      const url = `${window.location.origin}/canvas/share/${snapshotId}`;
-      void navigator.clipboard?.writeText(url).catch(() => {});
-      setCopiedSnapshotId(snapshotId);
-      flashToast("Tautan snapshot read-only disalin");
-      window.setTimeout(() => {
-        setCopiedSnapshotId((cur) => (cur === snapshotId ? null : cur));
-      }, 2200);
-    },
-    [flashToast]
-  );
-
-  const handlePublishSnapshot = useCallback(async () => {
-    if (!isAuthenticated) return;
-    const board = activeBoardRef.current;
-    if (board.nodes.length === 0) {
-      flashToast("Tambahkan minimal 1 kartu sebelum membagikan snapshot");
-      return;
-    }
-    setIsPublishingSnapshot(true);
-    try {
-      const res = await fetch("/api/user/canvas/share", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ board }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        snapshot?: CanvasSharedSnapshotSummary;
-        error?: string;
-      };
-      if (!res.ok || !data.ok || !data.snapshot) {
-        throw new Error(data.error || "Gagal menerbitkan snapshot Canvas.");
-      }
-      setSharedSnapshots((prev) => [data.snapshot!, ...prev]);
-      handleCopySnapshotLink(data.snapshot.id);
-    } catch (err: unknown) {
-      flashToast(err instanceof Error ? err.message : "Gagal membagikan snapshot");
-    } finally {
-      setIsPublishingSnapshot(false);
-    }
-  }, [flashToast, handleCopySnapshotLink, isAuthenticated]);
-
-  const handleRevokeSnapshot = useCallback(
-    async (snapshotId: string) => {
-      if (!isAuthenticated) return;
-      setRevokingSnapshotId(snapshotId);
-      try {
-        const res = await fetch(
-          `/api/user/canvas/share?id=${encodeURIComponent(snapshotId)}`,
-          { method: "DELETE" }
-        );
-        if (!res.ok) {
-          const data = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(data.error || "Gagal mencabut tautan snapshot.");
-        }
-        setSharedSnapshots((prev) => prev.filter((s) => s.id !== snapshotId));
-        flashToast("Tautan snapshot dicabut");
-      } catch (err: unknown) {
-        flashToast(err instanceof Error ? err.message : "Gagal mencabut tautan snapshot");
-      } finally {
-        setRevokingSnapshotId(null);
-      }
-    },
-    [flashToast, isAuthenticated]
-  );
-
-  const handleLoadStarterTemplate = useCallback(() => {
-    const starter = createStarterInvestigationBoard(liveNewsItems, quotes);
-    mutateActiveBoard(
-      (b) => ({
-        ...starter,
-        id: b.id,
-        theme: b.theme,
-      }),
-      { recordUndo: true }
-    );
-    setSelectedNodeId(null);
-    setSelectedEdgeId(null);
-    setIsBoardMenuOpen(false);
-    flashToast("Template investigasi awal dimuat", { canUndo: true });
-  }, [flashToast, liveNewsItems, mutateActiveBoard, quotes]);
-
-  const handleDeleteCurrentBoard = useCallback(() => {
-    const current = workspaceRef.current;
-    if (current.boards.length <= 1) {
-      const fresh = createEmptyBoard("Papan Riset Baru", activeBoardRef.current.theme);
-      commitWorkspace(
-        {
-          version: 1,
-          activeBoardId: fresh.id,
-          boards: [fresh],
-        },
-        { recordUndo: true }
-      );
-      setIsBoardMenuOpen(false);
-      flashToast("Papan dikosongkan", { canUndo: true });
-      return;
-    }
-    const remaining = current.boards.filter((b) => b.id !== activeBoardRef.current.id);
-    commitWorkspace(
-      {
-        ...current,
-        activeBoardId: remaining[0].id,
-        boards: remaining,
-      },
-      { recordUndo: true }
-    );
-    setSelectedNodeId(null);
-    setSelectedEdgeId(null);
-    setIsBoardMenuOpen(false);
-    flashToast("Papan dihapus", { canUndo: true });
-  }, [commitWorkspace, flashToast]);
-
-  const handleCommitRenameBoard = useCallback(() => {
-    const trimmed = boardTitleDraft.trim();
-    setIsRenamingBoard(false);
-    if (!trimmed) return;
-    mutateActiveBoard((b) => ({
-      ...b,
-      title: trimmed.slice(0, 60),
-      updatedAt: new Date().toISOString(),
-    }));
-  }, [boardTitleDraft, mutateActiveBoard]);
-
-  // Export & Import JSON
-  const handleExportJson = useCallback(() => {
-    try {
-      const payload = JSON.stringify(activeBoardRef.current, null, 2);
-      const blob = new Blob([payload], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      const safeName = activeBoardRef.current.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      a.href = url;
-      a.download = `stocksense-canvas-${safeName || "board"}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      flashToast("File .json papan berhasil diekspor");
-    } catch {
-      flashToast("Gagal mengekspor JSON papan");
-    }
-  }, [flashToast]);
-
-  const handleImportJsonFile = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = "";
-      if (!file) return;
-      if (file.size > 1_500_000) {
-        flashToast("Ukuran file terlalu besar (maks. 1.5 MB)");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = typeof reader.result === "string" ? reader.result : "";
-        const parsed = parseCanvasWorkspaceJson(text);
-        if (!parsed || parsed.boards.length === 0) {
-          flashToast("Format JSON Canvas tidak valid");
-          return;
-        }
-        const importedBoard = parsed.boards[0];
-        const current = workspaceRef.current;
-        if (parsed.boards.length > 1) {
-          commitWorkspace(parsed, { recordUndo: true });
-          flashToast(`${parsed.boards.length} papan berhasil diimpor`);
-        } else if (current.boards.length < MAX_CANVAS_BOARDS) {
-          const freshBoard: CanvasBoard = {
-            ...importedBoard,
-            id: generateCanvasId("board"),
-            updatedAt: new Date().toISOString(),
-          };
-          commitWorkspace(
-            {
-              ...current,
-              activeBoardId: freshBoard.id,
-              boards: [...current.boards, freshBoard],
-            },
-            { recordUndo: true }
-          );
-          flashToast(`Papan "${freshBoard.title}" ditambahkan`);
-        } else {
-          mutateActiveBoard(
-            (b) => ({
-              ...importedBoard,
-              id: b.id,
-              updatedAt: new Date().toISOString(),
-            }),
-            { recordUndo: true }
-          );
-          flashToast(`Papan aktif diganti dengan "${importedBoard.title}"`);
-        }
-      };
-      reader.readAsText(file);
-    },
-    [commitWorkspace, flashToast, mutateActiveBoard]
-  );
-
-  // Fast lookups untuk rendering edges & drawer badges
   const nodeMap = useMemo(() => {
     const map = new Map<string, CanvasNode>();
-    for (const node of activeBoard.nodes) {
-      map.set(node.id, node);
-    }
+    for (const node of activeBoard.nodes) map.set(node.id, node);
     return map;
   }, [activeBoard.nodes]);
 
@@ -1817,33 +811,25 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
   const pinnedTickers = useMemo(() => {
     const set = new Set<string>();
-    for (const n of activeBoard.nodes) {
-      if (n.type === "stock") set.add(n.ticker);
-    }
+    for (const n of activeBoard.nodes) if (n.type === "stock") set.add(n.ticker);
     return set;
   }, [activeBoard.nodes]);
 
   const pinnedArticleIds = useMemo(() => {
     const set = new Set<string>();
-    for (const n of activeBoard.nodes) {
-      if (n.type === "news") set.add(n.articleId);
-    }
+    for (const n of activeBoard.nodes) if (n.type === "news") set.add(n.articleId);
     return set;
   }, [activeBoard.nodes]);
 
   const pinnedMacroSymbols = useMemo(() => {
     const set = new Set<string>();
-    for (const n of activeBoard.nodes) {
-      if (n.type === "macro") set.add(n.symbol.toUpperCase());
-    }
+    for (const n of activeBoard.nodes) if (n.type === "macro") set.add(n.symbol.toUpperCase());
     return set;
   }, [activeBoard.nodes]);
 
   const pinnedVideoIds = useMemo(() => {
     const set = new Set<string>();
-    for (const n of activeBoard.nodes) {
-      if (n.type === "video") set.add(n.videoId);
-    }
+    for (const n of activeBoard.nodes) if (n.type === "video") set.add(n.videoId);
     return set;
   }, [activeBoard.nodes]);
 
@@ -1852,10 +838,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     [isSearchOpen, activeBoard.nodes, boardSearchQuery]
   );
 
-  const ledgerSummary = useMemo(
-    () => buildCanvasLedger(activeBoard),
-    [activeBoard]
-  );
+  const ledgerSummary = useMemo(() => buildCanvasLedger(activeBoard), [activeBoard]);
 
   const offScreenClusters = useMemo(
     () =>
@@ -1866,21 +849,13 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         stageSize.height,
         evidenceFilter
       ),
-    [
-      activeBoard.nodes,
-      activeBoard.viewport,
-      stageSize.width,
-      stageSize.height,
-      evidenceFilter,
-    ]
+    [activeBoard.nodes, activeBoard.viewport, stageSize.width, stageSize.height, evidenceFilter]
   );
 
   const handleFocusOffScreenCluster = useCallback(
     (cluster: OffScreenDirectionalCluster) => {
       const target = nodeMap.get(cluster.nearestNodeId);
-      if (target) {
-        handleFocusNodeFromSearch(target);
-      }
+      if (target) handleFocusNodeFromSearch(target);
     },
     [handleFocusNodeFromSearch, nodeMap]
   );
@@ -1919,8 +894,63 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     return activeBoard.edges.find((e) => e.id === selectedEdgeId) ?? null;
   }, [activeBoard.edges, selectedEdgeId]);
 
+  const pinnedEdgeIds = useMemo(() => {
+    const set = new Set<string>();
+    if (selectedEdgeId) set.add(selectedEdgeId);
+    return set;
+  }, [selectedEdgeId]);
+
+  const liveWireFromNodeId = liveWire?.fromNodeId ?? null;
+
+  const pinnedNodeIdsForCull = useMemo(() => {
+    const set = new Set<string>();
+    if (selectedNodeId) set.add(selectedNodeId);
+    if (connectSourceNodeId) set.add(connectSourceNodeId);
+    if (liveWireFromNodeId) set.add(liveWireFromNodeId);
+    if (draggingNodeId) {
+      set.add(draggingNodeId);
+      const dragged = nodeMap.get(draggingNodeId);
+      if (dragged?.type === "zone") {
+        for (const childId of getNodesInsideZone(dragged, activeBoard.nodes)) {
+          set.add(childId);
+        }
+      }
+    }
+    return set;
+  }, [
+    selectedNodeId,
+    connectSourceNodeId,
+    liveWireFromNodeId,
+    draggingNodeId,
+    nodeMap,
+    activeBoard.nodes,
+  ]);
+
+  const culledViewport = useMemo(
+    () =>
+      cullCanvasViewport({
+        nodes: sortedNodes,
+        edges: activeBoard.edges,
+        viewport: activeBoard.viewport,
+        stageWidth: stageSize.width,
+        stageHeight: stageSize.height,
+        overscanScreenPx: 280,
+        pinnedNodeIds: pinnedNodeIdsForCull,
+        pinnedEdgeIds,
+      }),
+    [
+      sortedNodes,
+      activeBoard.edges,
+      activeBoard.viewport,
+      stageSize.width,
+      stageSize.height,
+      pinnedNodeIdsForCull,
+      pinnedEdgeIds,
+    ]
+  );
+
   const renderedEdges = useMemo(() => {
-    return activeBoard.edges
+    return culledViewport.visibleEdges
       .map((edge) => {
         const fromNode = nodeMap.get(edge.fromNodeId);
         const toNode = nodeMap.get(edge.toNodeId);
@@ -1935,7 +965,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-  }, [activeBoard.edges, nodeMap]);
+  }, [culledViewport.visibleEdges, nodeMap]);
 
   const liveWireGeometry = useMemo(() => {
     if (!liveWire) return null;
@@ -1945,7 +975,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     return computeCatenaryPath(fromPt, { x: liveWire.toX, y: liveWire.toY });
   }, [liveWire, nodeMap]);
 
-  // Minimap coordinate projection
   const minimapData = useMemo(() => {
     const mapW = 164;
     const mapH = 104;
@@ -2023,7 +1052,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     ]
   );
 
-  // Dot grid background bergerak sinkron dengan pan/zoom
   const gridStep = Math.max(12, Math.round(28 * activeBoard.viewport.zoom));
   const dotColor = isWarm ? "rgba(92,84,70,0.22)" : "rgba(148,163,184,0.16)";
 
@@ -2034,7 +1062,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         isWarm ? "bg-[#F2EFE7] text-[#1D1B18]" : "bg-[#090C12] text-slate-100"
       }`}
     >
-      {/* Hidden JSON import input */}
       <input
         id="canvas-import-json-input"
         name="canvas-import-json"
@@ -2045,7 +1072,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         onChange={handleImportJsonFile}
       />
 
-      {/* SPATIAL INFINITE CANVAS STAGE (Full-Height di bawah Navbar) */}
       <div
         ref={stageRef}
         onPointerDown={handleStagePointerDown}
@@ -2060,7 +1086,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           }px`,
         }}
       >
-        {/* FLOATING AUTO-EXPANDING LEFT RAIL + SIBLING UNCLIPPED BOARD FLYOUT */}
         <CanvasLeftRail
           isWarm={isWarm}
           isAuthenticated={isAuthenticated}
@@ -2169,7 +1194,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           onLoadStarterTemplate={handleLoadStarterTemplate}
           onDeleteCurrentBoard={handleDeleteCurrentBoard}
         />
-        {/* Subtle studio vignette */}
+
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
@@ -2188,9 +1213,9 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
             willChange: "transform",
           }}
         >
-          {/* 1. Stacking Layer Kartu & Zona (terisolasi di z-10 agar tidak pernah menelan layer tali) */}
+          {/* 1. Stacking Layer Kartu & Zona (terisolasi di z-10 + viewport culling) */}
           <div className="relative z-10">
-            {sortedNodes.map((node) => (
+            {culledViewport.visibleNodes.map((node) => (
               <CanvasNodeCard
                 key={node.id}
                 node={node}
@@ -2221,7 +1246,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
             ))}
           </div>
 
-          {/* 1B. Magnetic Alignment Guides saat drag kartu */}
           {alignmentGuides.length > 0 && (
             <svg
               aria-hidden="true"
@@ -2257,7 +1281,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
             </svg>
           )}
 
-          {/* 2. Stacking Layer Tali Catenary & Pill Label (selalu di z-20 di atas seluruh kartu) */}
+          {/* 2. Stacking Layer Tali Catenary & Pill Label */}
           <CanvasEdgeLayer
             isWarm={isWarm}
             renderedEdges={renderedEdges}
@@ -2271,7 +1295,48 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           />
         </div>
 
-        {/* Empty State, Connect/Zone Banners, Off-Screen Directional Badges, Toast & Minimap/Zoom */}
+        {/* Conflict Resolution Banner (Optimistic Lock HTTP 409) */}
+        {canvasConflict && (
+          <div
+            role="alert"
+            className={`absolute top-3 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,540px)] rounded-lg border px-3.5 py-2.5 shadow-xl backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+              isWarm
+                ? "bg-[#FFFBEB]/95 border-amber-600/45 text-[#451A03]"
+                : "bg-[#1B140C]/95 border-amber-500/45 text-amber-100"
+            }`}
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-semibold leading-snug">Konflik Sinkronisasi Cloud</p>
+                <p className="text-[11px] opacity-85 leading-snug">
+                  Papan ini diubah di tab atau perangkat lain. Pilih versi yang ingin dipertahankan.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0 justify-end">
+              <button
+                type="button"
+                onClick={handleResolveConflictCloud}
+                className={`px-2.5 py-1.5 rounded border font-semibold transition ${
+                  isWarm
+                    ? "bg-white hover:bg-amber-50 border-amber-700/35 text-[#451A03]"
+                    : "bg-[#111622] hover:bg-[#192133] border-amber-500/35 text-amber-100"
+                }`}
+              >
+                Muat Versi Cloud
+              </button>
+              <button
+                type="button"
+                onClick={handleForceOverwriteConflictLocal}
+                className="px-2.5 py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold transition"
+              >
+                Timpa dengan Lokal
+              </button>
+            </div>
+          </div>
+        )}
+
         <CanvasOverlaysAndMinimap
           isWarm={isWarm}
           nodes={activeBoard.nodes}
@@ -2281,13 +1346,13 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           statusToast={statusToast}
           canUndo={undoStack.length > 0}
           flyoutTransition={flyoutTransition}
-          minimapData={minimapData}
           offScreenClusters={offScreenClusters}
+          onFocusOffScreenCluster={handleFocusOffScreenCluster}
+          minimapData={minimapData}
           isRailExpanded={isRailExpanded}
           evidenceFilter={evidenceFilter}
           hasSelectedEdge={Boolean(selectedEdge)}
           onResetEvidenceFilter={() => setEvidenceFilter("all")}
-          onFocusOffScreenCluster={handleFocusOffScreenCluster}
           onLoadStarterTemplate={handleLoadStarterTemplate}
           onCreateBoardFromTemplate={handleCreateBoardFromTemplate}
           onOpenStockInsert={() => setInsertDrawer({ open: true, tab: "stock" })}
@@ -2304,7 +1369,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           onFitAll={handleFitAll}
         />
 
-        {/* Floating Edge Inspector saat sebuah tali diklik */}
         {selectedEdge && (
           <CanvasEdgeInspector
             isWarm={isWarm}
@@ -2414,123 +1478,17 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           />
         )}
 
-        {/* Floating In-Board Search & Jump Palette (Ctrl+F / /) */}
-        <AnimatePresence>
-          {isSearchOpen && (
-            <motion.div
-              key="canvas-inboard-search"
-              data-canvas-scrollable="true"
-              onPointerDown={(e) => e.stopPropagation()}
-              initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-              transition={{ duration: 0.16 }}
-              role="dialog"
-              aria-label="Cari kartu di papan Canvas"
-              className={`absolute top-3 left-1/2 -translate-x-1/2 z-50 w-[min(420px,calc(100vw-88px))] rounded-[8px] border shadow-2xl overflow-hidden ${
-                isWarm
-                  ? "bg-[#FCFBF7] border-[#D8D1C2] text-[#1D1B18]"
-                  : "bg-[#111622] border-[#253349] text-slate-100"
-              }`}
-            >
-              <div
-                className={`px-3 py-2 border-b flex items-center gap-2 ${
-                  isWarm ? "border-[#E6E0D2]" : "border-[#1E2A3C]"
-                }`}
-              >
-                <Search className="w-3.5 h-3.5 opacity-60 shrink-0" aria-hidden="true" />
-                <input
-                  id="canvas-inboard-search-input"
-                  name="canvasInboardSearch"
-                  type="text"
-                  autoFocus
-                  value={boardSearchQuery}
-                  onChange={(e) => setBoardSearchQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && boardSearchResults.length > 0) {
-                      e.preventDefault();
-                      handleFocusNodeFromSearch(boardSearchResults[0]);
-                    }
-                    if (e.key === "Escape") {
-                      e.preventDefault();
-                      setIsSearchOpen(false);
-                    }
-                  }}
-                  placeholder="Cari kode saham, berita, makro, atau catatan di papan ini..."
-                  className="flex-1 bg-transparent text-xs focus:outline-none placeholder:opacity-50"
-                />
-                <button
-                  type="button"
-                  onClick={() => setIsSearchOpen(false)}
-                  aria-label="Tutup pencarian papan"
-                  className="p-1 rounded hover:bg-current/10"
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="max-h-[260px] overflow-y-auto terminal-scroll divide-y divide-current/10">
-                {boardSearchResults.length === 0 ? (
-                  <div className="px-3 py-5 text-center text-xs opacity-60">
-                    Tidak ada kartu yang cocok di papan ini.
-                  </div>
-                ) : (
-                  boardSearchResults.map((node) => {
-                    const icon =
-                      node.type === "stock" ? (
-                        <TrendingUp className="w-3.5 h-3.5 text-[#1E7B85] shrink-0" />
-                      ) : node.type === "news" ? (
-                        <Newspaper className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      ) : node.type === "macro" ? (
-                        <Activity className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
-                      ) : node.type === "video" ? (
-                        <Video className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                      ) : (
-                        <StickyNote className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      );
-                    const primary =
-                      node.type === "stock"
-                        ? `${node.ticker} · ${node.name}`
-                        : node.type === "macro"
-                        ? `${node.symbol} · ${node.name}`
-                        : node.type === "news" || node.type === "video" || node.type === "note"
-                        ? node.title
-                        : "";
-                    const secondary =
-                      node.type === "stock"
-                        ? node.sector
-                        : node.type === "news"
-                        ? `${node.publisher} · ${node.publishedWib}`
-                        : node.type === "macro"
-                        ? "Makro Pulse"
-                        : node.type === "video"
-                        ? node.channelName
-                        : "Catatan Tesis";
+        <CanvasSearchModal
+          isOpen={isSearchOpen}
+          isWarm={isWarm}
+          shouldReduceMotion={shouldReduceMotion}
+          query={boardSearchQuery}
+          results={boardSearchResults}
+          onChangeQuery={setBoardSearchQuery}
+          onFocusNode={handleFocusNodeFromSearch}
+          onClose={() => setIsSearchOpen(false)}
+        />
 
-                    return (
-                      <button
-                        key={node.id}
-                        type="button"
-                        onClick={() => handleFocusNodeFromSearch(node)}
-                        className={`w-full px-3 py-2 flex items-center gap-2.5 text-left text-xs transition ${
-                          isWarm ? "hover:bg-[#F3EFE4]" : "hover:bg-[#172133]"
-                        }`}
-                      >
-                        {icon}
-                        <div className="min-w-0 flex-1">
-                          <div className="font-medium truncate">{primary}</div>
-                          <div className="text-[10px] opacity-60 truncate">{secondary}</div>
-                        </div>
-                        <span className="font-mono text-[9.5px] opacity-50 shrink-0">Fokus ↵</span>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Slide-Over Insert Drawer (+ Saham / + Berita / + Makro / + Video) */}
         <CanvasInsertDrawer
           key={`${insertDrawer.open ? "open" : "closed"}-${insertDrawer.tab}`}
           isOpen={insertDrawer.open}
@@ -2551,7 +1509,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           onClose={() => setInsertDrawer((prev) => ({ ...prev, open: false }))}
         />
 
-        {/* Full-Board The Ledger Timeline & Cross-Ticker Overlay (ESC returns 1 level up) */}
         <CanvasLedgerOverlay
           isOpen={isLedgerOpen}
           isWarm={isWarm}
@@ -2572,7 +1529,6 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           onClose={() => setIsLedgerOpen(false)}
         />
 
-        {/* In-App Editorial News Reader Drawer saat klik "Baca" pada kliping berita (Pure Manual, tanpa tombol AI) */}
         <NewsReaderDrawer
           story={readerNewsStory}
           storyIndex={0}

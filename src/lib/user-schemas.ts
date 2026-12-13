@@ -179,6 +179,13 @@ export const canvasWorkspaceSchema = z.unknown().transform((raw, ctx): CanvasWor
 
 export const canvasWorkspacePutSchema = z.object({
   workspace: canvasWorkspaceSchema,
+  expectedUpdatedAt: z
+    .string()
+    .trim()
+    .max(64)
+    .refine((val) => !Number.isNaN(Date.parse(val)), "Format expectedUpdatedAt tidak valid.")
+    .optional(),
+  forceOverwrite: z.boolean().optional().default(false),
 });
 
 export const chartHorizontalLineSchema = z.object({

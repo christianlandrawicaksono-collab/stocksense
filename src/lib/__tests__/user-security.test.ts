@@ -8,10 +8,14 @@ import {
   resetMemoryRateLimitsForTest,
 } from "../rate-limit";
 import {
+  CanvasConflictError,
   executeUserPaperTrade,
   resetUserPaperPortfolio,
+  upsertUserResearchCanvasWithMeta,
   type PaperTradeExecutionDeps,
+  type ResearchCanvasPersistenceDeps,
 } from "../user-data-server";
+import { createStarterInvestigationBoard } from "../research-canvas";
 import {
   aiAnalyzeRequestSchema,
   bookmarkToggleSchema,
@@ -494,5 +498,70 @@ describe("Atomic Paper Trading transaction lock (anti-double-spend)", () => {
     expect(resetState.cashRp).toBe(100_000_000);
     expect(Object.keys(dbState.positions)).toHaveLength(0);
     expect(dbState.history).toHaveLength(0);
+  });
+
+  it("enforces optimistic updatedAt conflict guard on upsertUserResearchCanvasWithMeta", async () => {
+    const starter = createStarterInvestigationBoard();
+    const initialWs = { version: 1 as const, activeBoardId: starter.id, boards: [starter] };
+    let storedUpdatedAt = new Date("2026-12-01T10:00:00.000Z");
+    let storedWs = structuredClone(initialWs);
+
+    const deps: ResearchCanvasPersistenceDeps = {
+      loadExisting: async () => ({
+        workspace: structuredClone(storedWs),
+        updatedAt: storedUpdatedAt,
+      }),
+      insertWorkspace: async (_userId, ws, now) => {
+        storedWs = structuredClone(ws);
+        storedUpdatedAt = now;
+      },
+      conditionalUpdate: async (_userId, ws, now, expected) => {
+        if (expected.getTime() !== storedUpdatedAt.getTime()) return false;
+        storedWs = structuredClone(ws);
+        storedUpdatedAt = now;
+        return true;
+      },
+      forceUpsert: async (_userId, ws, now) => {
+        storedWs = structuredClone(ws);
+        storedUpdatedAt = now;
+      },
+    };
+
+    // Tab B saves with current timestamp -> succeeds
+    const tabBRes = await upsertUserResearchCanvasWithMeta(
+      "user-1",
+      {
+        ...initialWs,
+        boards: [{ ...starter, title: "Versi Tab B" }],
+      },
+      { expectedUpdatedAt: "2026-12-01T10:00:00.000Z" },
+      deps
+    );
+    expect(tabBRes.workspace.boards[0].title).toBe("Versi Tab B");
+
+    // Stale Tab A tries saving with old expectedUpdatedAt -> throws CanvasConflictError (409)
+    await expect(
+      upsertUserResearchCanvasWithMeta(
+        "user-1",
+        {
+          ...initialWs,
+          boards: [{ ...starter, title: "Versi Tab A Stale" }],
+        },
+        { expectedUpdatedAt: "2026-12-01T10:00:00.000Z" },
+        deps
+      )
+    ).rejects.toBeInstanceOf(CanvasConflictError);
+
+    // Explicit forceOverwrite succeeds cleanly
+    const forced = await upsertUserResearchCanvasWithMeta(
+      "user-1",
+      {
+        ...initialWs,
+        boards: [{ ...starter, title: "Versi Paksa Lokal" }],
+      },
+      { forceOverwrite: true },
+      deps
+    );
+    expect(forced.workspace.boards[0].title).toBe("Versi Paksa Lokal");
   });
 });

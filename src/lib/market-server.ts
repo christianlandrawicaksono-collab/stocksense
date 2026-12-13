@@ -66,6 +66,8 @@ export interface ServerQuoteItem {
   sector?: string;
   roe?: number;
   der?: number;
+  hasLiveRoe?: boolean;
+  hasLiveDer?: boolean;
   open?: number;
   dayHigh?: number;
   dayLow?: number;
@@ -165,6 +167,8 @@ const HISTORY_CACHE_TTL_MS = 60 * 1000;
 const MACRO_CACHE_TTL_MS = 60 * 1000;
 const PROFILE_SUMMARY_TTL_MS = 15 * 60 * 1000;
 
+const PROFILE_ENRICH_CONCURRENCY = 6;
+
 interface ProfileSummaryMeta {
   sector?: string;
   roe?: number;
@@ -176,6 +180,77 @@ const profileSummaryCache = new Map<string, CacheEntry<ProfileSummaryMeta>>();
 const historyCache = new Map<string, CacheEntry<ServerHistoryPoint[]>>();
 let macroCache: CacheEntry<MarketTickerItem[]> | null = null;
 let usdIdrCache: CacheEntry<number> | null = null;
+
+export function resetMarketServerCachesForTest(): void {
+  quotesCache.clear();
+  profileSummaryCache.clear();
+  historyCache.clear();
+  screenerCache.clear();
+  macroCache = null;
+  usdIdrCache = null;
+}
+
+function applyProfileMetaToQuote(
+  item: ServerQuoteItem,
+  meta: ProfileSummaryMeta
+): ServerQuoteItem {
+  const curatedMeta = STOCKS_DATA.find((s) => s.ticker === item.ticker);
+  const liveRoe = meta.roe;
+  const liveDer = meta.der;
+  return {
+    ...item,
+    sector: curatedMeta?.sector || meta.sector || item.sector,
+    roe: liveRoe ?? item.roe,
+    der: liveDer ?? item.der,
+    hasLiveRoe: liveRoe !== undefined ? true : item.hasLiveRoe,
+    hasLiveDer: liveDer !== undefined ? true : item.hasLiveDer,
+  };
+}
+
+async function enrichLiveProfileMetaForQuotes(
+  result: Record<string, ServerQuoteItem>,
+  targetTickers: readonly string[],
+  options: { maxProfileEnrich: number; now: number }
+): Promise<void> {
+  const uncached: ServerQuoteItem[] = [];
+
+  for (const ticker of targetTickers) {
+    const item = result[ticker];
+    if (!item || item.isFallback) continue;
+
+    const cachedMeta = profileSummaryCache.get(ticker);
+    if (cachedMeta && options.now - cachedMeta.cachedAt < PROFILE_SUMMARY_TTL_MS) {
+      const updated = applyProfileMetaToQuote(item, cachedMeta.data);
+      quotesCache.set(ticker, { data: updated, cachedAt: options.now });
+      result[ticker] = updated;
+    } else if (!item.hasLiveRoe || !item.hasLiveDer) {
+      uncached.push(item);
+    }
+  }
+
+  const bounded = uncached.slice(0, Math.max(0, options.maxProfileEnrich));
+  for (let i = 0; i < bounded.length; i += PROFILE_ENRICH_CONCURRENCY) {
+    const chunk = bounded.slice(i, i + PROFILE_ENRICH_CONCURRENCY);
+    const profileResults = await Promise.allSettled(
+      chunk.map((item) => fetchYahooProfileCached(`${item.ticker}.JK`))
+    );
+    profileResults.forEach((res, idx) => {
+      const target = chunk[idx];
+      const curatedMeta = STOCKS_DATA.find((s) => s.ticker === target.ticker);
+      if (res.status === "fulfilled" && res.value) {
+        const meta: ProfileSummaryMeta = {
+          sector: curatedMeta?.sector || localizeYahooSector(res.value.sector),
+          roe: res.value.roe,
+          der: res.value.der,
+        };
+        profileSummaryCache.set(target.ticker, { data: meta, cachedAt: options.now });
+        const updated = applyProfileMetaToQuote(target, meta);
+        quotesCache.set(target.ticker, { data: updated, cachedAt: options.now });
+        result[target.ticker] = updated;
+      }
+    });
+  }
+}
 
 // Pembatas laju sederhana: maksimum 80 permintaan server per 60 detik
 let requestCountWindow = 0;
@@ -323,12 +398,14 @@ export function normalizeYahooDividendYield(
 }
 
 export async function getBatchQuotesServer(
-  tickers: string[]
+  tickers: string[],
+  options?: { maxProfileEnrich?: number }
 ): Promise<Record<string, ServerQuoteItem>> {
   const result: Record<string, ServerQuoteItem> = {};
   const tickersToFetch: string[] = [];
   const now = Date.now();
   const marketStatus = getIdxMarketStatus();
+  const maxProfileEnrich = options?.maxProfileEnrich ?? 12;
 
   for (const ticker of tickers) {
     const cached = quotesCache.get(ticker);
@@ -340,6 +417,7 @@ export async function getBatchQuotesServer(
   }
 
   if (tickersToFetch.length === 0) {
+    await enrichLiveProfileMetaForQuotes(result, tickers, { maxProfileEnrich, now });
     return result;
   }
 
@@ -474,50 +552,10 @@ export async function getBatchQuotesServer(
 
     // Enrich seluruh emiten (termasuk 9 saham kurasi) dengan ROE & DER live dari Yahoo Finance
     // (15m memory cache + Next.js "use cache"); fallback ke STOCKS_DATA hanya bila Yahoo tidak menyediakan nilainya.
-    const tickersToEnrich = Object.values(result)
-      .filter((item) => {
-        const curatedMeta = STOCKS_DATA.find((s) => s.ticker === item.ticker);
-        const cachedMeta = profileSummaryCache.get(item.ticker);
-        if (cachedMeta && now - cachedMeta.cachedAt < PROFILE_SUMMARY_TTL_MS) {
-          const updated: ServerQuoteItem = {
-            ...item,
-            sector: curatedMeta?.sector || cachedMeta.data.sector || item.sector,
-            roe: cachedMeta.data.roe ?? item.roe,
-            der: cachedMeta.data.der ?? item.der,
-          };
-          quotesCache.set(item.ticker, { data: updated, cachedAt: now });
-          result[item.ticker] = updated;
-          return false;
-        }
-        return true;
-      })
-      .slice(0, 12);
-
-    if (tickersToEnrich.length > 0) {
-      const profileResults = await Promise.allSettled(
-        tickersToEnrich.map((item) => fetchYahooProfileCached(`${item.ticker}.JK`))
-      );
-      profileResults.forEach((res, idx) => {
-        const target = tickersToEnrich[idx];
-        const curatedMeta = STOCKS_DATA.find((s) => s.ticker === target.ticker);
-        if (res.status === "fulfilled" && res.value) {
-          const meta: ProfileSummaryMeta = {
-            sector: curatedMeta?.sector || localizeYahooSector(res.value.sector),
-            roe: res.value.roe,
-            der: res.value.der,
-          };
-          profileSummaryCache.set(target.ticker, { data: meta, cachedAt: now });
-          const updated: ServerQuoteItem = {
-            ...target,
-            sector: meta.sector || target.sector,
-            roe: meta.roe ?? target.roe,
-            der: meta.der ?? target.der,
-          };
-          quotesCache.set(target.ticker, { data: updated, cachedAt: now });
-          result[target.ticker] = updated;
-        }
-      });
-    }
+    await enrichLiveProfileMetaForQuotes(result, Object.keys(result), {
+      maxProfileEnrich,
+      now,
+    });
   } catch (error) {
     console.error("[MarketServer] Failed to fetch quotes from Yahoo Finance:", error);
   }
@@ -1092,18 +1130,26 @@ export async function getScreenerUniverseServer(
     return { rows: cached.rows, isFallback: cached.isFallback };
   }
 
-  // Bagi menjadi 2 batch paralel (maks ~23 emiten per call) agar aman dan cepat di Yahoo Finance
+  // Bagi menjadi 2 batch paralel (maks ~23 emiten per call) dan perluas enrichment profil ROE/DER >12 emiten
   const allTickers = entries.map((e) => e.ticker);
   const mid = Math.ceil(allTickers.length / 2);
   const batches = [allTickers.slice(0, mid), allTickers.slice(mid)].filter((b) => b.length > 0);
 
-  const settled = await Promise.allSettled(batches.map((b) => getBatchQuotesServer(b)));
+  const settled = await Promise.allSettled(
+    batches.map((b) => getBatchQuotesServer(b, { maxProfileEnrich: b.length }))
+  );
   const mergedQuotes: Record<string, ServerQuoteItem> = {};
   for (const res of settled) {
     if (res.status === "fulfilled") {
       Object.assign(mergedQuotes, res.value);
     }
   }
+
+  // Pastikan seluruh emiten live di LQ45/IDX30 yang belum sempat ter-enrich mendapat lookup profil
+  await enrichLiveProfileMetaForQuotes(mergedQuotes, allTickers, {
+    maxProfileEnrich: allTickers.length,
+    now,
+  });
 
   let liveCount = 0;
   const rows: ScreenerStockRow[] = entries.map((entry) => {
@@ -1129,10 +1175,12 @@ export async function getScreenerUniverseServer(
 
     // ROE & DER: prioritaskan hasil live Yahoo quote/profileSummaryCache, fallback ke acuan semesta bila belum hangat
     const cachedMeta = profileSummaryCache.get(entry.ticker)?.data;
-    const roe =
-      (isLive ? q.roe ?? cachedMeta?.roe : undefined) ?? curated?.roe ?? entry.fallback.roe;
-    const der =
-      (isLive ? q.der ?? cachedMeta?.der : undefined) ?? curated?.der ?? entry.fallback.der;
+    const liveRoe = isLive ? q.roe ?? cachedMeta?.roe : undefined;
+    const liveDer = isLive ? q.der ?? cachedMeta?.der : undefined;
+    const hasLiveRoe = Boolean(isLive && (q.hasLiveRoe || cachedMeta?.roe !== undefined));
+    const hasLiveDer = Boolean(isLive && (q.hasLiveDer || cachedMeta?.der !== undefined));
+    const roe = (hasLiveRoe ? liveRoe : undefined) ?? curated?.roe ?? entry.fallback.roe;
+    const der = (hasLiveDer ? liveDer : undefined) ?? curated?.der ?? entry.fallback.der;
 
     return buildScreenerRow({
       ticker: entry.ticker,
@@ -1148,6 +1196,8 @@ export async function getScreenerUniverseServer(
       bvps,
       roe,
       der,
+      hasLiveRoe,
+      hasLiveDer,
       dividendYield,
       historicalPeMean: curated?.historicalPeMean,
       isLive,

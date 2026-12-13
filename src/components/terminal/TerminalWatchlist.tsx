@@ -563,7 +563,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                 type="button"
                 title={preset.title}
                 onClick={() => setFilterPreset(preset.id as WatchlistFilterPreset)}
-                className={`px-1.5 py-0.5 rounded-[3px] text-[10.5px] border transition inline-flex items-center gap-1 ${
+                className={`min-h-[32px] sm:min-h-0 px-2 sm:px-1.5 py-1 sm:py-0.5 rounded-[3px] text-[10.5px] border transition inline-flex items-center gap-1 ${
                   isActive
                     ? isTargetChip
                       ? "bg-[#22C55E]/20 border-[#22C55E]/45 text-[#22C55E] font-semibold"
@@ -636,7 +636,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
             <div
               key={stock.ticker}
               onClick={() => onSelectTicker(stock.ticker)}
-              className={`grid grid-cols-[minmax(0,1.55fr)_minmax(0,0.85fr)_minmax(0,0.72fr)_minmax(0,0.88fr)] gap-1 px-2.5 py-1.5 min-h-[38px] items-center cursor-pointer transition-colors select-none text-xs ${
+              className={`grid grid-cols-[minmax(0,1.55fr)_minmax(0,0.85fr)_minmax(0,0.72fr)_minmax(0,0.88fr)] gap-1 px-2.5 py-1.5 min-h-[44px] sm:min-h-[38px] items-center cursor-pointer transition-colors select-none text-xs ${
                 isSelected
                   ? "bg-[#141B27] border-l-2 border-[#2DD4BF]"
                   : targetEval.status === "hit"
@@ -664,7 +664,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                         ? `Hapus ${stock.ticker} dari Watchlist Saya`
                         : `Simpan ${stock.ticker} ke Watchlist Saya`
                     }
-                    className="p-0.5 -ml-0.5 rounded-[2px] hover:bg-[#1E2736] transition disabled:opacity-35 shrink-0"
+                    className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-0.5 -ml-1.5 sm:-ml-0.5 rounded-[2px] hover:bg-[#1E2736] transition disabled:opacity-35 shrink-0"
                   >
                     <Star
                       className={`w-3 h-3 ${

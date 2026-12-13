@@ -361,4 +361,48 @@ describe("news-server RSS helpers", () => {
       analyzeNewsSentiment("BBCA Cetak Laba Bersih Naik 12%, Saham Menguat", "Aksi net buy asing berlanjut")
     ).toBe("BULLISH");
   });
+
+  it("decodes extended numeric/hex entities and parses Atom feeds, media:group, and expanded IDX companies", () => {
+    expect(
+      decodeHtmlEntities("Laba &ldquo;Harita Nickel&rdquo; Naik &#x27;20%&#x27; &ndash; &#8217;26 &hellip;")
+    ).toBe("Laba \"Harita Nickel\" Naik '20%' - '26 ...");
+
+    const tickers = extractIdxTickersFromText(
+      "Harita Nickel ekspansi smelter, Cimory rilis produk baru, dan Mitratel tambah menara bersama Erajaya."
+    );
+    expect(tickers).toEqual(expect.arrayContaining(["NCKL", "CMRY", "MTEL", "ERAA"]));
+
+    const atomXml = `
+      <feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+        <entry>
+          <title>Siloam &amp; Hermina Catat Pertumbuhan Pasien NCKL</title>
+          <link rel="self" href="https://example.com/feed.xml" />
+          <link rel="alternate" href="https://investasi.kontan.co.id/news/siloam-hermina" />
+          <published>2026-11-26T09:00:00Z</published>
+          <author><name>Kontan Investasi</name></author>
+          <summary>Kunjungan rumah sakit swasta meningkat signifikan kuartal ini.</summary>
+          <media:group>
+            <media:thumbnail url="https://foto.kontan.co.id/rs-thumb.jpg" />
+          </media:group>
+        </entry>
+        <entry>
+          <title>Berita Tanggal Rusak</title>
+          <link href="https://investasi.kontan.co.id/news/tanggal-rusak" />
+          <updated>not-a-valid-date</updated>
+          <summary>Tanggal tidak valid tidak boleh lolos filter kesegaran.</summary>
+        </entry>
+      </feed>
+    `;
+
+    const items = parseRssItems(atomXml, "Kontan Investasi");
+    expect(items).toHaveLength(2);
+    expect(items[0].link).toBe("https://investasi.kontan.co.id/news/siloam-hermina");
+    expect(items[0].imageUrl).toBe("https://foto.kontan.co.id/rs-thumb.jpg");
+    expect(items[0].tickers).toEqual(expect.arrayContaining(["SILO", "HEAL", "NCKL"]));
+    expect(isWithinMaxNewsAge(items[0].publishedAt, Date.parse("2026-11-27T12:00:00Z"))).toBe(true);
+
+    // Explicitly malformed date must produce empty publishedAt so age filter drops it
+    expect(items[1].publishedAt).toBe("");
+    expect(isWithinMaxNewsAge(items[1].publishedAt, Date.parse("2026-11-27T12:00:00Z"))).toBe(false);
+  });
 });

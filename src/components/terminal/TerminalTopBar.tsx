@@ -75,7 +75,7 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
           onClick={onToggleGlobalDeck}
           aria-pressed={isGlobalDeckOpen}
           title="Tampilkan / sembunyikan Radar Global 3D & Ikhtisar BEI (pintasan G)"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border text-[11px] font-medium transition whitespace-nowrap ${
+          className={`min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-[3px] border text-[11px] font-medium transition whitespace-nowrap ${
             isGlobalDeckOpen
               ? "bg-[#161E2B] border-[#2DD4BF]/45 text-[#2DD4BF] font-semibold"
               : "bg-[#080A0F] border-[#1B2230] text-slate-300 hover:text-white hover:border-[#2A3446]"
@@ -134,7 +134,7 @@ export const TerminalTopBar: React.FC<TerminalTopBarProps> = ({
         type="button"
         onClick={onOpenCommandSearch}
         aria-label="Buka pencarian cepat emiten BEI"
-        className="flex-1 min-w-[160px] max-w-md h-7 px-2.5 rounded-[3px] bg-[#080A0F] hover:bg-[#0B0F17] border border-[#1B2230] hover:border-[#2A3446] flex items-center justify-between gap-2 text-slate-400 hover:text-slate-200 transition group"
+        className="flex-1 min-w-[140px] max-w-md min-h-[40px] sm:min-h-0 sm:h-7 px-2.5 rounded-[3px] bg-[#080A0F] hover:bg-[#0B0F17] border border-[#1B2230] hover:border-[#2A3446] flex items-center justify-between gap-2 text-slate-400 hover:text-slate-200 transition group"
       >
         <span className="inline-flex items-center gap-2 truncate">
           <Search

@@ -2586,3 +2586,133 @@ export function buildCanvasLedger(board: CanvasBoard): CanvasLedgerSummary {
     totalRelations: board.edges.length,
   };
 }
+
+export interface CanvasWorldRect {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export function getViewportWorldBounds(
+  viewport: CanvasViewport,
+  stageWidth: number,
+  stageHeight: number,
+  overscanScreenPx: number = 280
+): CanvasWorldRect | null {
+  if (stageWidth <= 0 || stageHeight <= 0) return null;
+  const zoom = clampCanvasZoom(viewport.zoom);
+  const worldPad = Math.max(0, overscanScreenPx) / zoom;
+  return {
+    minX: -viewport.x / zoom - worldPad,
+    minY: -viewport.y / zoom - worldPad,
+    maxX: (stageWidth - viewport.x) / zoom + worldPad,
+    maxY: (stageHeight - viewport.y) / zoom + worldPad,
+  };
+}
+
+export function rectsIntersect(a: CanvasWorldRect, b: CanvasWorldRect): boolean {
+  return a.maxX >= b.minX && a.minX <= b.maxX && a.maxY >= b.minY && a.minY <= b.maxY;
+}
+
+export interface CanvasCullResult {
+  visibleNodes: CanvasNode[];
+  visibleEdges: CanvasEdge[];
+  culledNodeCount: number;
+  culledEdgeCount: number;
+}
+
+/**
+ * Menyaring kartu & tali di luar area pandang layar (dengan margin overscan)
+ * agar papan investigasi padat (>40 kartu) tetap berjalan 60 FPS saat pan/zoom.
+ */
+export function cullCanvasViewport(options: {
+  nodes: readonly CanvasNode[];
+  edges: readonly CanvasEdge[];
+  viewport: CanvasViewport;
+  stageWidth: number;
+  stageHeight: number;
+  overscanScreenPx?: number;
+  pinnedNodeIds?: ReadonlySet<string>;
+  pinnedEdgeIds?: ReadonlySet<string>;
+}): CanvasCullResult {
+  const {
+    nodes,
+    edges,
+    viewport,
+    stageWidth,
+    stageHeight,
+    overscanScreenPx = 280,
+    pinnedNodeIds,
+    pinnedEdgeIds,
+  } = options;
+
+  const worldBounds = getViewportWorldBounds(viewport, stageWidth, stageHeight, overscanScreenPx);
+  if (!worldBounds) {
+    return {
+      visibleNodes: [...nodes],
+      visibleEdges: [...edges],
+      culledNodeCount: 0,
+      culledEdgeCount: 0,
+    };
+  }
+
+  const nodeById = new Map<string, CanvasNode>();
+  const visibleNodes: CanvasNode[] = [];
+  const visibleNodeIdSet = new Set<string>();
+
+  for (const node of nodes) {
+    nodeById.set(node.id, node);
+    const isPinned = pinnedNodeIds?.has(node.id) ?? false;
+    const h = getEstimatedNodeHeight(node);
+    const nodeRect: CanvasWorldRect = {
+      minX: node.x,
+      minY: node.y,
+      maxX: node.x + node.width,
+      maxY: node.y + h,
+    };
+
+    if (isPinned || rectsIntersect(nodeRect, worldBounds)) {
+      visibleNodes.push(node);
+      visibleNodeIdSet.add(node.id);
+    }
+  }
+
+  const visibleEdges: CanvasEdge[] = [];
+  for (const edge of edges) {
+    if (
+      pinnedEdgeIds?.has(edge.id) ||
+      visibleNodeIdSet.has(edge.fromNodeId) ||
+      visibleNodeIdSet.has(edge.toNodeId)
+    ) {
+      visibleEdges.push(edge);
+      continue;
+    }
+
+    const fromNode = nodeById.get(edge.fromNodeId);
+    const toNode = nodeById.get(edge.toNodeId);
+    if (!fromNode || !toNode) continue;
+
+    const fromPt = getNodePinAnchor(fromNode);
+    const toPt = getNodePinAnchor(toNode);
+    const dist = Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y);
+    const sagPad = Math.min(72, Math.max(20, dist * 0.14));
+    const edgeRect: CanvasWorldRect = {
+      minX: Math.min(fromPt.x, toPt.x),
+      minY: Math.min(fromPt.y, toPt.y),
+      maxX: Math.max(fromPt.x, toPt.x),
+      maxY: Math.max(fromPt.y, toPt.y) + sagPad,
+    };
+
+    if (rectsIntersect(edgeRect, worldBounds)) {
+      visibleEdges.push(edge);
+    }
+  }
+
+  return {
+    visibleNodes,
+    visibleEdges,
+    culledNodeCount: nodes.length - visibleNodes.length,
+    culledEdgeCount: edges.length - visibleEdges.length,
+  };
+}
