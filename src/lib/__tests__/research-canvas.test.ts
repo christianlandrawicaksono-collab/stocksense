@@ -18,6 +18,7 @@ import {
   createStarterInvestigationBoard,
   createThesisBoardFromStock,
   createThesisBoardFromStory,
+  createZoneWrappingNodes,
   cullCanvasViewport,
   findNextPlacement,
   getCanvasThemeServerSnapshot,
@@ -26,9 +27,11 @@ import {
   inferEdgeEvidenceStatus,
   inferNodeEvidenceStatus,
   MAX_CANVAS_BOARDS,
+  normalizeMarqueeRect,
   parseCanvasWorkspaceJson,
   screenToCanvas,
   searchBoardNodes,
+  selectNodesInMarqueeRect,
   zoomViewportAroundPoint,
   type CanvasNode,
   type CanvasZoneNode,
@@ -600,5 +603,84 @@ describe("research-canvas board mutations & untrusted JSON sanitization", () => 
       overscanScreenPx: 200,
     });
     expect(culledNoPins.visibleEdges.map((e) => e.id)).toEqual(["crossing_edge"]);
+  });
+
+  it("selects intersecting cards in marquee rect while requiring full enclosure for zones, and wraps selected cards into a zone", () => {
+    const nodes = [
+      {
+        id: "zone_bg",
+        type: "zone" as const,
+        x: 50,
+        y: 50,
+        width: 700,
+        height: 450,
+        zIndex: 1,
+        title: "Zona Makro",
+        tone: "teal" as const,
+      },
+      {
+        id: "note_a",
+        type: "note" as const,
+        x: 100,
+        y: 120,
+        width: 240,
+        zIndex: 2,
+        title: "Tesis A",
+        body: "Isi A",
+        tone: "ivory" as const,
+      },
+      {
+        id: "note_b",
+        type: "note" as const,
+        x: 420,
+        y: 140,
+        width: 240,
+        zIndex: 3,
+        title: "Tesis B",
+        body: "Isi B",
+        tone: "ivory" as const,
+      },
+      {
+        id: "note_far",
+        type: "note" as const,
+        x: 900,
+        y: 600,
+        width: 240,
+        zIndex: 4,
+        title: "Tesis Jauh",
+        body: "Isi Jauh",
+        tone: "ivory" as const,
+      },
+    ];
+
+    const partialBox = normalizeMarqueeRect({ x: 680, y: 340 }, { x: 80, y: 100 });
+    expect(partialBox).toEqual({ minX: 80, minY: 100, maxX: 680, maxY: 340 });
+
+    const picked = selectNodesInMarqueeRect(nodes, partialBox);
+    expect(picked).toEqual(["note_a", "note_b"]);
+
+    const hugeBox = normalizeMarqueeRect({ x: 0, y: 0 }, { x: 800, y: 550 });
+    expect(selectNodesInMarqueeRect(nodes, hugeBox)).toContain("zone_bg");
+
+    const board = {
+      version: 1 as const,
+      id: "b1",
+      title: "Board",
+      theme: "warm" as const,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      updatedAt: "2026-12-14T00:00:00.000Z",
+      nodes,
+      edges: [],
+    };
+
+    const wrapped = createZoneWrappingNodes(board, ["note_a", "note_b"]);
+    expect(wrapped.zoneId).toBeTruthy();
+    const newZone = wrapped.board.nodes.find((n) => n.id === wrapped.zoneId);
+    expect(newZone?.type).toBe("zone");
+    if (newZone?.type === "zone") {
+      expect(newZone.x).toBeLessThanOrEqual(100);
+      expect(newZone.y).toBeLessThanOrEqual(120);
+      expect(newZone.x + newZone.width).toBeGreaterThanOrEqual(420 + 240);
+    }
   });
 });

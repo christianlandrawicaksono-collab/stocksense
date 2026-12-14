@@ -394,6 +394,21 @@ export function extractChannelLiveStatusFromHtml(html: string): {
  * Mengurutkan video agar yang relevan dengan berita aktif/emiten naik, serta memberi
  * flag kecocokan berita bila ada artikel RSS di layar yang berhubungan atau menyertakan video.
  */
+export const YOUTUBE_READY_TIMEOUT_MS = 8_000;
+
+export function describeYouTubeEmbedError(errorCode?: number | null): string {
+  if (errorCode === 101 || errorCode === 150) {
+    return "Pemilik saluran menonaktifkan pemutaran sematan untuk video ini.";
+  }
+  if (errorCode === 100) {
+    return "Video tidak ditemukan atau sedang bersifat privat.";
+  }
+  if (errorCode === 2 || errorCode === 5) {
+    return "Pemutar video YouTube mengalami gangguan teknis sementara.";
+  }
+  return "Pemutar YouTube tidak merespons (kemungkinan diblokir ekstensi browser atau jaringan).";
+}
+
 export function matchVideosToNewsContext(
   videos: readonly NewsVideoItem[],
   newsItems: readonly { id: string; title: string; link: string; tickers: readonly string[] }[]

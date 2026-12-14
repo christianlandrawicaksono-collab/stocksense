@@ -2,7 +2,7 @@
 
 import React from "react";
 import { AnimatePresence, motion, type Transition } from "framer-motion";
-import { Maximize2, Minus, Plus, X } from "lucide-react";
+import { Maximize2, Minus, Plus, SquareDashed, Trash2, X } from "lucide-react";
 import {
   CANVAS_BOARD_TEMPLATES,
   type CanvasBoardTemplateId,
@@ -40,6 +40,10 @@ interface CanvasOverlaysAndMinimapProps {
   isRailExpanded?: boolean;
   evidenceFilter?: CanvasEvidenceStatus | "all";
   hasSelectedEdge?: boolean;
+  selectedCount?: number;
+  onWrapSelectionInZone?: () => void;
+  onDeleteSelection?: () => void;
+  onClearSelection?: () => void;
   onResetEvidenceFilter?: () => void;
   onFocusOffScreenCluster?: (cluster: OffScreenDirectionalCluster) => void;
   onLoadStarterTemplate: () => void;
@@ -67,6 +71,10 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
   isRailExpanded = false,
   evidenceFilter = "all",
   hasSelectedEdge = false,
+  selectedCount = 0,
+  onWrapSelectionInZone,
+  onDeleteSelection,
+  onClearSelection,
   onResetEvidenceFilter,
   onFocusOffScreenCluster,
   onLoadStarterTemplate,
@@ -313,10 +321,73 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
       >
         <span>Seret latar: Geser</span>
         <span>•</span>
+        <span>Shift+Drag: Pilih banyak</span>
+        <span>•</span>
         <span>Scroll: Zoom</span>
         <span>•</span>
         <span>Tarik pin merah: Sambung tali</span>
       </div>
+
+      {/* Multi-Select Floating Action Pill */}
+      {selectedCount > 1 && !connectSourceNodeId && (
+        <div
+          role="region"
+          aria-label="Aksi multi-seleksi kartu"
+          onPointerDown={(e) => e.stopPropagation()}
+          className={`pointer-events-auto absolute bottom-16 sm:bottom-4 left-1/2 -translate-x-1/2 z-40 px-3 py-1.5 rounded-full border shadow-xl flex items-center gap-2 text-xs whitespace-nowrap ${
+            isWarm
+              ? "bg-[#FCFBF7]/96 border-[#1E7B85]/45 text-[#1D1B18]"
+              : "bg-[#0D131E]/96 border-[#2DD4BF]/45 text-slate-100"
+          }`}
+        >
+          <span className="font-mono font-semibold text-[11px] text-[#1E7B85] dark:text-[#2DD4BF] tnum">
+            {selectedCount} kartu
+          </span>
+          {onWrapSelectionInZone && (
+            <button
+              type="button"
+              onClick={onWrapSelectionInZone}
+              className={`min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition ${
+                isWarm
+                  ? "bg-[#1E7B85] hover:bg-[#17646D] text-white"
+                  : "bg-[#1E7B85] hover:bg-[#2DD4BF] hover:text-[#080A0F] text-white"
+              }`}
+              title="Bungkus semua kartu terpilih ke dalam satu Zona Riset"
+            >
+              <SquareDashed className="w-3 h-3" aria-hidden="true" />
+              <span>Bungkus Zona</span>
+            </button>
+          )}
+          {onDeleteSelection && (
+            <button
+              type="button"
+              onClick={onDeleteSelection}
+              className={`min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition ${
+                isWarm
+                  ? "bg-[#FFE4E6] hover:bg-[#FECDD3] text-[#990F3D]"
+                  : "bg-red-950/70 hover:bg-red-900/80 text-rose-300"
+              }`}
+              title="Hapus semua kartu terpilih (Delete)"
+            >
+              <Trash2 className="w-3 h-3" aria-hidden="true" />
+              <span>Hapus</span>
+            </button>
+          )}
+          {onClearSelection && (
+            <button
+              type="button"
+              onClick={onClearSelection}
+              aria-label="Batalkan pilihan multi-kartu"
+              title="Lepas pilihan (Esc)"
+              className={`min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 p-1 rounded-full inline-flex items-center justify-center transition ${
+                isWarm ? "hover:bg-[#EFECE3] text-[#5C564C]" : "hover:bg-[#172030] text-slate-400"
+              }`}
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Bottom-Right Minimap & Zoom Controls */}
       <div className="absolute bottom-3 right-3 z-30 flex flex-col items-end gap-2">
@@ -372,6 +443,7 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
 
         {/* Zoom Pill + Fit All */}
         <div
+          onPointerDown={(e) => e.stopPropagation()}
           className={`flex items-center rounded-[4px] border shadow-lg overflow-hidden text-xs font-mono tnum ${
             isWarm
               ? "bg-[#FAF8F2]/95 border-[#D8D1C2] text-[#2A2723]"
@@ -381,7 +453,7 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
           <button
             type="button"
             onClick={() => onStepZoom(0.88)}
-            className={`h-8 w-8 flex items-center justify-center transition ${
+            className={`h-10 w-10 sm:h-8 sm:w-8 flex items-center justify-center transition ${
               isWarm ? "hover:bg-[#EFECE3]" : "hover:bg-[#172030]"
             }`}
             title="Perkecil"
@@ -392,7 +464,7 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
           <button
             type="button"
             onClick={onResetZoom}
-            className={`h-8 px-2 text-[11px] border-x transition ${
+            className={`h-10 sm:h-8 px-2.5 sm:px-2 text-[11px] border-x transition ${
               isWarm
                 ? "border-[#DDD7C9] hover:bg-[#EFECE3]"
                 : "border-[#1F2A3C] hover:bg-[#172030]"
@@ -404,7 +476,7 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
           <button
             type="button"
             onClick={() => onStepZoom(1.14)}
-            className={`h-8 w-8 flex items-center justify-center transition ${
+            className={`h-10 w-10 sm:h-8 sm:w-8 flex items-center justify-center transition ${
               isWarm ? "hover:bg-[#EFECE3]" : "hover:bg-[#172030]"
             }`}
             title="Perbesar"
@@ -415,7 +487,7 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
           <button
             type="button"
             onClick={onFitAll}
-            className={`h-8 px-2.5 border-l flex items-center gap-1 font-sans text-[11px] font-medium transition ${
+            className={`h-10 sm:h-8 px-3 sm:px-2.5 border-l flex items-center gap-1 font-sans text-[11px] font-medium transition ${
               isWarm
                 ? "border-[#DDD7C9] hover:bg-[#EFECE3]"
                 : "border-[#1F2A3C] hover:bg-[#172030]"

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -12,6 +13,7 @@ import {
   Pin,
   Play,
   Radio,
+  RefreshCw,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -21,13 +23,16 @@ import { getNewsVideoDesk, type MarketProvider } from "@/lib/market-data";
 import type { NewsPublisherGroup } from "@/lib/news-brief";
 import {
   buildSafeYouTubeEmbedUrl,
+  describeYouTubeEmbedError,
   formatVideoDuration,
   formatVideoMinutesBadge,
   matchVideosToNewsContext,
+  YOUTUBE_READY_TIMEOUT_MS,
   type NewsVideoChannelId,
   type NewsVideoDeskResponse,
   type NewsVideoItem,
 } from "@/lib/news-video";
+import { isDocumentHidden, subscribeDocumentVisible } from "@/lib/polling-visibility";
 import { EASE_PREMIUM } from "./newsMotion";
 
 interface NewsVideoDeskProps {
@@ -119,6 +124,12 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
     videoId: string;
     ratio: number;
   }>({ videoId: "", ratio: 0 });
+  const [retryNonce, setRetryNonce] = useState<number>(0);
+  const [embedStatus, setEmbedStatus] = useState<{
+    key: string;
+    status: "ready" | "timed_out" | "error";
+    errorCode: number | null;
+  } | null>(null);
 
   useEffect(() => {
     if (provider !== "yahoo") return;
@@ -309,14 +320,25 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
     isMuted,
   ]);
 
+  const activeRequestKey = shouldMountIframe && embedSrc ? `${embedSrc}#r=${retryNonce}` : "";
+  const effectiveEmbedStatus: "idle" | "loading" | "ready" | "timed_out" | "error" =
+    !activeRequestKey
+      ? "idle"
+      : embedStatus?.key === activeRequestKey
+        ? embedStatus.status
+        : "loading";
+  const activeEmbedErrorCode =
+    embedStatus?.key === activeRequestKey ? embedStatus.errorCode : null;
+
   // Reset iframe readiness saat sumber video berubah agar tidak postMessage ke about:blank
   useEffect(() => {
     isIframeLoadedRef.current = false;
-  }, [embedSrc]);
+  }, [activeRequestKey]);
 
   const isMutedRef = useRef(isMuted);
   const volumeRef = useRef(volume);
   const stageVideoIdRef = useRef(stageVideoId);
+  const activeRequestKeyRef = useRef(activeRequestKey);
   useEffect(() => {
     isMutedRef.current = isMuted;
   }, [isMuted]);
@@ -326,6 +348,31 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
   useEffect(() => {
     stageVideoIdRef.current = stageVideoId;
   }, [stageVideoId]);
+  useEffect(() => {
+    activeRequestKeyRef.current = activeRequestKey;
+  }, [activeRequestKey]);
+
+  useEffect(() => {
+    if (!activeRequestKey || effectiveEmbedStatus !== "loading") return;
+
+    let timer: number | null = null;
+    const armTimer = () => {
+      if (timer !== null || isDocumentHidden()) return;
+      timer = window.setTimeout(() => {
+        setEmbedStatus((prev) => {
+          if (prev?.key === activeRequestKey && prev.status === "ready") return prev;
+          return { key: activeRequestKey, status: "timed_out", errorCode: null };
+        });
+      }, YOUTUBE_READY_TIMEOUT_MS);
+    };
+
+    armTimer();
+    const unsubVisible = subscribeDocumentVisible(armTimer);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      unsubVisible();
+    };
+  }, [activeRequestKey, effectiveEmbedStatus]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -339,17 +386,40 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
       try {
         const payload = JSON.parse(event.data) as {
           event?: string;
-          info?: { duration?: number; currentTime?: number; playerState?: number };
+          info?:
+            | number
+            | { duration?: number; currentTime?: number; playerState?: number };
         };
+        const reqKey = activeRequestKeyRef.current;
+
         if (payload.event === "onReady") {
           isIframeLoadedRef.current = true;
+          if (reqKey) {
+            setEmbedStatus({ key: reqKey, status: "ready", errorCode: null });
+          }
           sendYouTubeCommand(iframeRef.current, true, "setVolume", [volumeRef.current]);
           sendYouTubeCommand(
             iframeRef.current,
             true,
             isMutedRef.current ? "mute" : "unMute"
           );
-        } else if (payload.event === "infoDelivery" && payload.info) {
+        } else if (payload.event === "onError") {
+          const errorCode = typeof payload.info === "number" ? payload.info : null;
+          if (reqKey) {
+            setEmbedStatus({ key: reqKey, status: "error", errorCode });
+          }
+        } else if (
+          payload.event === "infoDelivery" &&
+          payload.info &&
+          typeof payload.info === "object"
+        ) {
+          if (reqKey) {
+            setEmbedStatus((prev) =>
+              prev?.key === reqKey && prev.status === "ready"
+                ? prev
+                : { key: reqKey, status: "ready", errorCode: null }
+            );
+          }
           const vid = stageVideoIdRef.current;
           const dur = payload.info.duration ? Math.floor(payload.info.duration) : 0;
           if (vid && dur > 0 && dur < 36_000) {
@@ -481,6 +551,11 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
     });
   }, [activeTab, liveActivated, effectiveChannelSlug, handleActivateLiveWithSound]);
 
+  const handleRetryEmbed = useCallback(() => {
+    isIframeLoadedRef.current = false;
+    setRetryNonce((n) => n + 1);
+  }, []);
+
   const handleIframeLoad = useCallback(() => {
     const frame = iframeRef.current;
     if (!frame?.contentWindow) return;
@@ -494,6 +569,13 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
       sendYouTubeCommand(frame, true, isMutedRef.current ? "mute" : "unMute");
     } catch {
       // Abaikan cross-origin sebelum siap
+    }
+  }, []);
+
+  const handleIframeError = useCallback(() => {
+    const reqKey = activeRequestKeyRef.current;
+    if (reqKey) {
+      setEmbedStatus({ key: reqKey, status: "error", errorCode: null });
     }
   }, []);
 
@@ -788,17 +870,81 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
           {/* KOLOM TENGAH (6 Col): Kanvas Video 16:9 Bersih + SVG Progress Ring & Floating Speaker */}
           <div className="lg:col-span-6 order-1 lg:order-2">
             <div className="relative aspect-video w-full bg-[#0B0E15] overflow-hidden border border-[#D5D7DC]/80 group/player">
-              {shouldMountIframe && embedSrc ? (
-                <iframe
-                  ref={iframeRef}
-                  key={`${stageVideoId}-${activeTab}`}
-                  src={embedSrc}
-                  title={stageTitle}
-                  onLoad={handleIframeLoad}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  className="w-full h-full border-0"
-                />
+              {effectiveEmbedStatus === "timed_out" || effectiveEmbedStatus === "error" ? (
+                <div
+                  role="alert"
+                  className="relative w-full h-full flex flex-col items-center justify-center p-5 text-center text-[#FBFBFA] overflow-hidden"
+                >
+                  {stageVideoId && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={`https://i.ytimg.com/vi/${stageVideoId}/hqdefault.jpg`}
+                      alt={stageTitle}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 w-full h-full object-cover opacity-25 pointer-events-none"
+                    />
+                  )}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-[#0B0E15]/80 backdrop-blur-[2px]"
+                  />
+                  <div className="relative z-10 max-w-sm space-y-3">
+                    <div className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-[#990F3D]/25 border border-[#FB7185]/40 text-[#FDA4AF] mx-auto">
+                      <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="font-serif font-bold text-sm sm:text-base text-white">
+                        Pemutar video tidak dapat dimuat
+                      </p>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {describeYouTubeEmbedError(activeEmbedErrorCode)}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleRetryEmbed}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1E7B85] hover:bg-[#17646D] text-white text-xs font-semibold transition"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Coba Muat Ulang</span>
+                      </button>
+                      <a
+                        href={stageWatchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 border border-white/25 text-white text-xs font-medium transition"
+                      >
+                        <span>Tonton di YouTube</span>
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ) : shouldMountIframe && embedSrc ? (
+                <>
+                  <iframe
+                    ref={iframeRef}
+                    key={`${stageVideoId}-${activeTab}-${retryNonce}`}
+                    src={embedSrc}
+                    title={stageTitle}
+                    onLoad={handleIframeLoad}
+                    onError={handleIframeError}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="w-full h-full border-0"
+                  />
+                  {effectiveEmbedStatus === "loading" && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="pointer-events-none absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0D1118]/80 border border-white/15 text-[10.5px] font-mono text-slate-200"
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-[#2DD4BF]/35 border-t-[#2DD4BF] animate-spin" />
+                      <span>Menghubungkan pemutar YouTube...</span>
+                    </div>
+                  )}
+                </>
               ) : (
                 <button
                   type="button"
@@ -825,116 +971,120 @@ export const NewsVideoDesk: React.FC<NewsVideoDeskProps> = ({
                 </button>
               )}
 
-              {/* Kontrol Kiri Bawah: Lingkaran Play/Pause + Animated SVG Progress Ring */}
-              <button
-                type="button"
-                onClick={handleTogglePlayPause}
-                aria-label={isPlayingNow ? "Jeda video" : "Putar video"}
-                title={
-                  activeTab === "live" && !liveActivated
-                    ? "Putar siaran langsung (Suara 75%)"
-                    : isPlayingNow
-                    ? "Jeda pemutaran"
-                    : "Lanjutkan pemutaran"
-                }
-                className="absolute bottom-3 left-3 z-20 w-11 h-11 rounded-full flex items-center justify-center focus:outline-none"
-              >
-                <svg
-                  width={RING_SIZE}
-                  height={RING_SIZE}
-                  viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-                  className="-rotate-90 absolute inset-0 pointer-events-none"
-                  aria-hidden="true"
-                >
-                  <circle
-                    cx={RING_SIZE / 2}
-                    cy={RING_SIZE / 2}
-                    r={RING_RADIUS}
-                    fill="rgba(13, 17, 24, 0.76)"
-                    stroke="rgba(255, 255, 255, 0.28)"
-                    strokeWidth={RING_STROKE}
-                  />
-                  {stageIsLive ? (
-                    <circle
-                      cx={RING_SIZE / 2}
-                      cy={RING_SIZE / 2}
-                      r={RING_RADIUS}
-                      fill="none"
-                      stroke="#E11D48"
-                      strokeWidth={RING_STROKE}
-                      className={isPlayingNow ? "animate-pulse" : "opacity-65"}
-                    />
-                  ) : (
-                    <circle
-                      cx={RING_SIZE / 2}
-                      cy={RING_SIZE / 2}
-                      r={RING_RADIUS}
-                      fill="none"
-                      stroke="#FFFFFF"
-                      strokeWidth={RING_STROKE}
-                      strokeLinecap="round"
-                      strokeDasharray={RING_CIRCUMFERENCE}
-                      strokeDashoffset={strokeDashoffset}
-                      className="transition-[stroke-dashoffset] duration-300 ease-linear"
-                    />
-                  )}
-                </svg>
-                <span className="relative z-10 text-white">
-                  {isPlayingNow ? (
-                    <Pause className="w-4 h-4 fill-current" aria-hidden="true" />
-                  ) : (
-                    <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
-                  )}
-                </span>
-              </button>
-
-              {/* Kontrol Kanan Bawah: Ikon Speaker + Volume Scrubber ramah hover, klik/sentuh & keyboard */}
-              <div
-                onMouseEnter={() => setIsSpeakerHovered(true)}
-                onMouseLeave={() => setIsSpeakerHovered(false)}
-                onFocus={() => setIsSpeakerHovered(true)}
-                onBlur={(e) => {
-                  const next = e.relatedTarget as Node | null;
-                  if (!next || !e.currentTarget.contains(next)) {
-                    setIsSpeakerHovered(false);
-                  }
-                }}
-                className="absolute bottom-3 right-3 z-20 flex items-center gap-2 rounded-full bg-[#0D1118]/78 backdrop-blur-xs border border-white/15 px-2.5 h-10 text-white transition-all duration-200"
-              >
-                {(isSpeakerHovered || !isMuted) && shouldMountIframe && (
-                  <div className="flex items-center gap-2 pl-1 pr-0.5">
-                    <input
-                      id="spotlight-video-volume"
-                      name="spotlight-video-volume"
-                      type="range"
-                      aria-label="Atur volume"
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={isMuted ? 0 : volume}
-                      onChange={(e) => handleVolumeSliderChange(Number(e.target.value))}
-                      className="w-16 h-1 accent-[#2DD4BF] cursor-pointer"
-                    />
-                    <span className="font-mono text-[10.5px] text-slate-200 tnum w-7 text-right">
-                      {isMuted ? "0%" : `${volume}%`}
+              {effectiveEmbedStatus !== "timed_out" && effectiveEmbedStatus !== "error" && (
+                <>
+                  {/* Kontrol Kiri Bawah: Lingkaran Play/Pause + Animated SVG Progress Ring */}
+                  <button
+                    type="button"
+                    onClick={handleTogglePlayPause}
+                    aria-label={isPlayingNow ? "Jeda video" : "Putar video"}
+                    title={
+                      activeTab === "live" && !liveActivated
+                        ? "Putar siaran langsung (Suara 75%)"
+                        : isPlayingNow
+                        ? "Jeda pemutaran"
+                        : "Lanjutkan pemutaran"
+                    }
+                    className="absolute bottom-3 left-3 z-20 w-11 h-11 rounded-full flex items-center justify-center focus:outline-none"
+                  >
+                    <svg
+                      width={RING_SIZE}
+                      height={RING_SIZE}
+                      viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+                      className="-rotate-90 absolute inset-0 pointer-events-none"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx={RING_SIZE / 2}
+                        cy={RING_SIZE / 2}
+                        r={RING_RADIUS}
+                        fill="rgba(13, 17, 24, 0.76)"
+                        stroke="rgba(255, 255, 255, 0.28)"
+                        strokeWidth={RING_STROKE}
+                      />
+                      {stageIsLive ? (
+                        <circle
+                          cx={RING_SIZE / 2}
+                          cy={RING_SIZE / 2}
+                          r={RING_RADIUS}
+                          fill="none"
+                          stroke="#E11D48"
+                          strokeWidth={RING_STROKE}
+                          className={isPlayingNow ? "animate-pulse" : "opacity-65"}
+                        />
+                      ) : (
+                        <circle
+                          cx={RING_SIZE / 2}
+                          cy={RING_SIZE / 2}
+                          r={RING_RADIUS}
+                          fill="none"
+                          stroke="#FFFFFF"
+                          strokeWidth={RING_STROKE}
+                          strokeLinecap="round"
+                          strokeDasharray={RING_CIRCUMFERENCE}
+                          strokeDashoffset={strokeDashoffset}
+                          className="transition-[stroke-dashoffset] duration-300 ease-linear"
+                        />
+                      )}
+                    </svg>
+                    <span className="relative z-10 text-white">
+                      {isPlayingNow ? (
+                        <Pause className="w-4 h-4 fill-current" aria-hidden="true" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
+                      )}
                     </span>
-                  </div>
-                )}
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={handleToggleSpeaker}
-                  aria-label={isMuted ? "Nyalakan suara 75%" : "Bisukan suara"}
-                  title={isMuted ? "Klik untuk suara 75%" : `Suara aktif (${volume}%)`}
-                  className="inline-flex items-center gap-1.5 text-white hover:text-[#2DD4BF] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] rounded-full"
-                >
-                  {isMuted ? (
-                    <VolumeX className="w-4 h-4" aria-hidden="true" />
-                  ) : (
-                    <Volume2 className="w-4 h-4 text-[#2DD4BF]" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
+                  {/* Kontrol Kanan Bawah: Ikon Speaker + Volume Scrubber ramah hover, klik/sentuh & keyboard */}
+                  <div
+                    onMouseEnter={() => setIsSpeakerHovered(true)}
+                    onMouseLeave={() => setIsSpeakerHovered(false)}
+                    onFocus={() => setIsSpeakerHovered(true)}
+                    onBlur={(e) => {
+                      const next = e.relatedTarget as Node | null;
+                      if (!next || !e.currentTarget.contains(next)) {
+                        setIsSpeakerHovered(false);
+                      }
+                    }}
+                    className="absolute bottom-3 right-3 z-20 flex items-center gap-2 rounded-full bg-[#0D1118]/78 backdrop-blur-xs border border-white/15 px-2.5 h-10 text-white transition-all duration-200"
+                  >
+                    {(isSpeakerHovered || !isMuted) && shouldMountIframe && (
+                      <div className="flex items-center gap-2 pl-1 pr-0.5">
+                        <input
+                          id="spotlight-video-volume"
+                          name="spotlight-video-volume"
+                          type="range"
+                          aria-label="Atur volume"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={isMuted ? 0 : volume}
+                          onChange={(e) => handleVolumeSliderChange(Number(e.target.value))}
+                          className="w-16 h-1 accent-[#2DD4BF] cursor-pointer"
+                        />
+                        <span className="font-mono text-[10.5px] text-slate-200 tnum w-7 text-right">
+                          {isMuted ? "0%" : `${volume}%`}
+                        </span>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleToggleSpeaker}
+                      aria-label={isMuted ? "Nyalakan suara 75%" : "Bisukan suara"}
+                      title={isMuted ? "Klik untuk suara 75%" : `Suara aktif (${volume}%)`}
+                      className="inline-flex items-center gap-1.5 text-white hover:text-[#2DD4BF] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] rounded-full"
+                    >
+                      {isMuted ? (
+                        <VolumeX className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Volume2 className="w-4 h-4 text-[#2DD4BF]" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

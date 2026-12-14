@@ -117,6 +117,8 @@ export const TOAST_VARIANTS = {
 export const RAIL_FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E7B85] focus-visible:ring-offset-1";
 
+export type CanvasToolMode = "select" | "marquee" | "connect";
+
 export interface CanvasToastState {
   message: string;
   canUndo?: boolean;

@@ -40,7 +40,10 @@ export function shortestAngleDiff(current: number, target: number): number {
   return diff;
 }
 
+let cachedCountryFeatures: Feature<Polygon | MultiPolygon>[] | null = null;
+
 export function extractCountryFeatures(): Feature<Polygon | MultiPolygon>[] {
+  if (cachedCountryFeatures) return cachedCountryFeatures;
   const topology = worldAtlasRaw as unknown as Topology<{
     countries: GeometryCollection;
   }>;
@@ -48,7 +51,8 @@ export function extractCountryFeatures(): Feature<Polygon | MultiPolygon>[] {
     topology,
     topology.objects.countries
   ) as unknown as FeatureCollection<Polygon | MultiPolygon>;
-  return fc.features || [];
+  cachedCountryFeatures = fc.features || [];
+  return cachedCountryFeatures;
 }
 
 function traceRingOnCanvas(

@@ -21,6 +21,7 @@ import {
   computeFitViewport,
   computeFocusNodeViewport,
   computeOffScreenDirectionalClusters,
+  createZoneWrappingNodes,
   cullCanvasViewport,
   findNextPlacement,
   generateCanvasId,
@@ -55,6 +56,7 @@ import {
   RAIL_SPRING,
   REDUCED_TRANSITION,
   type CanvasToastState,
+  type CanvasToolMode,
 } from "./canvasConstants";
 
 interface ResearchCanvasWorkspaceProps {
@@ -99,8 +101,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const fileInputRef = useRef<HTMLInputElement>(null);
   const shouldReduceMotion = useReducedMotion() ?? false;
 
-  const [toolMode, setToolMode] = useState<"select" | "connect">("select");
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [toolMode, setToolMode] = useState<CanvasToolMode>("select");
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [connectSourceNodeId, setConnectSourceNodeId] = useState<string | null>(null);
 
@@ -179,7 +181,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   }, [statusToast]);
 
   const clearSelection = useCallback(() => {
-    setSelectedNodeId(null);
+    setSelectedNodeIds([]);
     setSelectedEdgeId(null);
     setConnectSourceNodeId(null);
   }, []);
@@ -309,7 +311,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       );
       if (existing) {
         setSelectedEdgeId(existing.id);
-        setSelectedNodeId(null);
+        setSelectedNodeIds([]);
         flashToast("Tali antara kedua kartu ini sudah terhubung");
         return;
       }
@@ -338,7 +340,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         { recordUndo: true }
       );
       setSelectedEdgeId(newEdge.id);
-      setSelectedNodeId(null);
+      setSelectedNodeIds([]);
       flashToast("Tali merah terhubung — klik label untuk ubah tesis");
     },
     [activeBoardRef, flashToast, mutateActiveBoard]
@@ -351,8 +353,10 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     liveWire,
     setLiveWire,
     alignmentGuides,
+    marqueeBox,
     handleStagePointerDown,
     handleCardPointerDown,
+    consumePointerHandledForNode,
     handlePinPointerDown,
     handlePinClick,
     handleResizeZonePointerDown,
@@ -361,9 +365,10 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     workspaceRef,
     activeBoardRef,
     toolMode,
+    selectedNodeIds,
     connectSourceNodeId,
     setConnectSourceNodeId,
-    setSelectedNodeId,
+    setSelectedNodeIds,
     setSelectedEdgeId,
     setIsBoardMenuOpen,
     mutateActiveBoard,
@@ -372,6 +377,51 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     createEdgeBetween,
     flashToast,
   });
+
+  const selectedNodeIdSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds]);
+
+  const handleDeleteSelectedNodes = useCallback(() => {
+    if (selectedNodeIds.length === 0) return;
+    const delSet = new Set(selectedNodeIds);
+    const deletedCount = delSet.size;
+    mutateActiveBoard(
+      (b) => ({
+        ...b,
+        updatedAt: new Date().toISOString(),
+        nodes: b.nodes.filter((n) => !delSet.has(n.id)),
+        edges: b.edges.filter(
+          (edge) => !delSet.has(edge.fromNodeId) && !delSet.has(edge.toNodeId)
+        ),
+      }),
+      { recordUndo: true }
+    );
+    setSelectedNodeIds([]);
+    if (connectSourceNodeId && delSet.has(connectSourceNodeId)) {
+      setConnectSourceNodeId(null);
+    }
+    flashToast(deletedCount > 1 ? `${deletedCount} kartu dihapus` : "Kartu dihapus dari papan", {
+      canUndo: true,
+    });
+  }, [connectSourceNodeId, flashToast, mutateActiveBoard, selectedNodeIds]);
+
+  const handleWrapSelectionInZone = useCallback(() => {
+    if (selectedNodeIds.length < 2) return;
+    let wrappedZoneId: string | null = null;
+    mutateActiveBoard(
+      (b) => {
+        const res = createZoneWrappingNodes(b, selectedNodeIds);
+        wrappedZoneId = res.zoneId;
+        return res.board;
+      },
+      { recordUndo: true }
+    );
+    if (wrappedZoneId) {
+      setSelectedNodeIds([wrappedZoneId]);
+      flashToast("Kartu dibungkus ke dalam Zona Riset baru", { canUndo: true });
+    } else {
+      flashToast("Batas maksimal item tercapai atau tidak ada kartu valid");
+    }
+  }, [flashToast, mutateActiveBoard, selectedNodeIds]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -448,9 +498,9 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           setLiveWire(null);
           return;
         }
-        if (selectedEdgeId || selectedNodeId) {
+        if (selectedEdgeId || selectedNodeIds.length > 0) {
           setSelectedEdgeId(null);
-          setSelectedNodeId(null);
+          setSelectedNodeIds([]);
           return;
         }
         if (evidenceFilter !== "all") {
@@ -471,20 +521,9 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
             { recordUndo: true }
           );
           setSelectedEdgeId(null);
-        } else if (selectedNodeId) {
+        } else if (selectedNodeIds.length > 0) {
           e.preventDefault();
-          mutateActiveBoard(
-            (b) => ({
-              ...b,
-              updatedAt: new Date().toISOString(),
-              nodes: b.nodes.filter((n) => n.id !== selectedNodeId),
-              edges: b.edges.filter(
-                (edge) => edge.fromNodeId !== selectedNodeId && edge.toNodeId !== selectedNodeId
-              ),
-            }),
-            { recordUndo: true }
-          );
-          setSelectedNodeId(null);
+          handleDeleteSelectedNodes();
         }
       }
     };
@@ -494,6 +533,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   }, [
     connectSourceNodeId,
     evidenceFilter,
+    handleDeleteSelectedNodes,
     handleRedo,
     handleUndo,
     insertDrawer.open,
@@ -506,14 +546,24 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     mutateActiveBoard,
     readerNewsStory,
     selectedEdgeId,
-    selectedNodeId,
+    selectedNodeIds,
     setLiveWire,
   ]);
 
-  const handleSelectNode = useCallback((id: string) => {
-    setSelectedNodeId(id);
-    setSelectedEdgeId(null);
-  }, []);
+  const handleSelectNode = useCallback(
+    (id: string, e?: React.MouseEvent<HTMLDivElement>) => {
+      if (consumePointerHandledForNode(id)) return;
+      setSelectedEdgeId(null);
+      if (e?.shiftKey || toolMode === "marquee") {
+        setSelectedNodeIds((prev) =>
+          prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+        );
+      } else {
+        setSelectedNodeIds([id]);
+      }
+    },
+    [consumePointerHandledForNode, toolMode]
+  );
 
   const handleUpdateNode = useCallback(
     (nodeId: string, patch: Partial<CanvasNode>) => {
@@ -540,11 +590,11 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         }),
         { recordUndo: true }
       );
-      if (selectedNodeId === nodeId) setSelectedNodeId(null);
+      setSelectedNodeIds((prev) => prev.filter((id) => id !== nodeId));
       if (connectSourceNodeId === nodeId) setConnectSourceNodeId(null);
       flashToast("Kartu dihapus dari papan", { canUndo: true });
     },
-    [connectSourceNodeId, flashToast, mutateActiveBoard, selectedNodeId]
+    [connectSourceNodeId, flashToast, mutateActiveBoard]
   );
 
   const handleAddNoteNode = useCallback(() => {
@@ -582,7 +632,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       }),
       { recordUndo: true }
     );
-    setSelectedNodeId(noteNode.id);
+    setSelectedNodeIds([noteNode.id]);
     setSelectedEdgeId(null);
   }, [activeBoardRef, flashToast, mutateActiveBoard, stageSize.height, stageSize.width]);
 
@@ -616,7 +666,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       }),
       { recordUndo: true }
     );
-    setSelectedNodeId(zoneNode.id);
+    setSelectedNodeIds([zoneNode.id]);
   }, [activeBoardRef, flashToast, mutateActiveBoard, stageSize.height, stageSize.width]);
 
   const handleAddStockFromDrawer = useCallback(
@@ -628,7 +678,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           added = nextBoard.nodes.length > board.nodes.length;
           if (added) {
             const newest = nextBoard.nodes[nextBoard.nodes.length - 1];
-            if (newest) setSelectedNodeId(newest.id);
+            if (newest) setSelectedNodeIds([newest.id]);
           }
           return nextBoard;
         },
@@ -650,7 +700,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           added = nextBoard.nodes.length > board.nodes.length;
           if (added) {
             const newest = nextBoard.nodes[nextBoard.nodes.length - 1];
-            if (newest) setSelectedNodeId(newest.id);
+            if (newest) setSelectedNodeIds([newest.id]);
           }
           return nextBoard;
         },
@@ -670,7 +720,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           added = nextBoard.nodes.length > board.nodes.length;
           if (added) {
             const newest = nextBoard.nodes[nextBoard.nodes.length - 1];
-            if (newest) setSelectedNodeId(newest.id);
+            if (newest) setSelectedNodeIds([newest.id]);
           }
           return nextBoard;
         },
@@ -694,7 +744,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           added = nextBoard.nodes.length > board.nodes.length;
           if (added) {
             const newest = nextBoard.nodes[nextBoard.nodes.length - 1];
-            if (newest) setSelectedNodeId(newest.id);
+            if (newest) setSelectedNodeIds([newest.id]);
           }
           return nextBoard;
         },
@@ -707,7 +757,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
   const handleFocusNodeFromSearch = useCallback(
     (node: CanvasNode) => {
-      setSelectedNodeId(node.id);
+      setSelectedNodeIds([node.id]);
       setSelectedEdgeId(null);
       setIsSearchOpen(false);
       setBoardSearchQuery("");
@@ -903,8 +953,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const liveWireFromNodeId = liveWire?.fromNodeId ?? null;
 
   const pinnedNodeIdsForCull = useMemo(() => {
-    const set = new Set<string>();
-    if (selectedNodeId) set.add(selectedNodeId);
+    const set = new Set<string>(selectedNodeIds);
     if (connectSourceNodeId) set.add(connectSourceNodeId);
     if (liveWireFromNodeId) set.add(liveWireFromNodeId);
     if (draggingNodeId) {
@@ -918,7 +967,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     }
     return set;
   }, [
-    selectedNodeId,
+    selectedNodeIds,
     connectSourceNodeId,
     liveWireFromNodeId,
     draggingNodeId,
@@ -1058,7 +1107,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   return (
     <section
       aria-label="StocksSense Investigation Canvas"
-      className={`relative w-full h-[calc(100vh-56px)] min-h-[420px] flex flex-col overflow-hidden select-none transition-colors ${
+      className={`relative w-full h-[calc(100dvh-56px)] min-h-[420px] flex flex-col overflow-hidden select-none transition-colors ${
         isWarm ? "bg-[#F2EFE7] text-[#1D1B18]" : "bg-[#090C12] text-slate-100"
       }`}
     >
@@ -1074,9 +1123,12 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
       <div
         ref={stageRef}
+        data-testid="canvas-stage"
         onPointerDown={handleStagePointerDown}
         className={`relative flex-1 overflow-hidden touch-none ${
-          toolMode === "connect" ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"
+          toolMode === "connect" || toolMode === "marquee"
+            ? "cursor-crosshair"
+            : "cursor-grab active:cursor-grabbing"
         }`}
         style={{
           backgroundImage: `radial-gradient(${dotColor} 1.2px, transparent 1.2px)`,
@@ -1153,8 +1205,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           }}
           onSelectTool={(mode) => {
             setToolMode(mode);
-            if (mode === "select") setConnectSourceNodeId(null);
-            else setSelectedEdgeId(null);
+            if (mode !== "connect") setConnectSourceNodeId(null);
+            if (mode === "connect") setSelectedEdgeId(null);
           }}
           onToggleInsertDrawer={(tab) => {
             setIsBoardMenuOpen(false);
@@ -1223,8 +1275,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                 provider={provider}
                 quotes={quotes}
                 macroTickers={macroTickers}
-                isSelected={selectedNodeId === node.id}
-                isDragging={draggingNodeId === node.id}
+                isSelected={selectedNodeIdSet.has(node.id)}
+                isDragging={draggingNodeId === node.id || (Boolean(draggingNodeId) && selectedNodeIdSet.has(node.id))}
                 isConnectSource={connectSourceNodeId === node.id}
                 isConnectMode={toolMode === "connect" || Boolean(connectSourceNodeId)}
                 isDimmed={
@@ -1290,9 +1342,28 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
             activeEvidenceFilter={evidenceFilter}
             onSelectEdge={(edgeId) => {
               setSelectedEdgeId(edgeId);
-              setSelectedNodeId(null);
+              setSelectedNodeIds([]);
             }}
           />
+
+          {/* 3. Marquee Multi-Select Bounding Box */}
+          {marqueeBox && (
+            <div
+              data-testid="canvas-marquee-box"
+              aria-hidden="true"
+              style={{
+                left: marqueeBox.minX,
+                top: marqueeBox.minY,
+                width: Math.max(1, marqueeBox.maxX - marqueeBox.minX),
+                height: Math.max(1, marqueeBox.maxY - marqueeBox.minY),
+              }}
+              className={`pointer-events-none absolute z-30 rounded-[3px] border-[1.5px] border-dashed ${
+                isWarm
+                  ? "border-[#1E7B85] bg-[#1E7B85]/12"
+                  : "border-[#2DD4BF] bg-[#2DD4BF]/12"
+              }`}
+            />
+          )}
         </div>
 
         {/* Conflict Resolution Banner (Optimistic Lock HTTP 409) */}
@@ -1352,6 +1423,10 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           isRailExpanded={isRailExpanded}
           evidenceFilter={evidenceFilter}
           hasSelectedEdge={Boolean(selectedEdge)}
+          selectedCount={selectedNodeIds.length}
+          onWrapSelectionInZone={handleWrapSelectionInZone}
+          onDeleteSelection={handleDeleteSelectedNodes}
+          onClearSelection={() => setSelectedNodeIds([])}
           onResetEvidenceFilter={() => setEvidenceFilter("all")}
           onLoadStarterTemplate={handleLoadStarterTemplate}
           onCreateBoardFromTemplate={handleCreateBoardFromTemplate}

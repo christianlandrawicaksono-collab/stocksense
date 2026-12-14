@@ -185,4 +185,48 @@ test.describe("StocksSense Critical E2E Flows", () => {
 
     expect(pageErrors).toEqual([]);
   });
+
+  test("cross-mode berita <-> terminal continuity and canvas marquee + mobile rail toggle", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const { pageErrors, consoleErrors } = attachRuntimeErrorGuards(page);
+
+    await page.goto("/?mode=berita", { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("button", { name: "Terminal", exact: true })).toBeVisible({
+      timeout: 25_000,
+    });
+
+    // Rapid berita <-> terminal switches without runtime/context crashes
+    await page.getByRole("button", { name: "Terminal", exact: true }).click();
+    await expect(page).toHaveURL(/mode=terminal/);
+    await expect(page.getByRole("tab", { name: /Valuasi/i })).toBeVisible({ timeout: 25_000 });
+
+    await page.getByRole("button", { name: "Berita", exact: true }).click();
+    await expect(page).toHaveURL(/mode=berita/);
+    await expect(page.getByRole("button", { name: "Terminal", exact: true })).toBeVisible();
+
+    // Switch to Canvas and verify Pilih Area marquee + mobile rail expand toggle
+    await page.getByRole("button", { name: "Canvas", exact: true }).click();
+    const canvasSection = page.locator(
+      'section[aria-label="StocksSense Investigation Canvas"]'
+    );
+    await expect(canvasSection).toBeVisible({ timeout: 25_000 });
+
+    await page.getByRole("button", { name: "Pilih Area" }).click();
+    await expect(page.getByRole("button", { name: "Pilih Area" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
+    const openPanelBtn = page.getByRole("button", { name: "Buka panel alat" });
+    await expect(openPanelBtn).toBeVisible();
+    await openPanelBtn.click();
+    await expect(page.getByRole("button", { name: "Lepas kunci panel samping" })).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
 });
