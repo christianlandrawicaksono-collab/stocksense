@@ -2716,3 +2716,110 @@ export function cullCanvasViewport(options: {
     culledEdgeCount: edges.length - visibleEdges.length,
   };
 }
+
+export function normalizeMarqueeRect(start: CanvasPoint, end: CanvasPoint): CanvasWorldRect {
+  return {
+    minX: Math.min(start.x, end.x),
+    minY: Math.min(start.y, end.y),
+    maxX: Math.max(start.x, end.x),
+    maxY: Math.max(start.y, end.y),
+  };
+}
+
+export function rectContainsRect(outer: CanvasWorldRect, inner: CanvasWorldRect): boolean {
+  return (
+    inner.minX >= outer.minX &&
+    inner.maxX <= outer.maxX &&
+    inner.minY >= outer.minY &&
+    inner.maxY <= outer.maxY
+  );
+}
+
+/**
+ * Memilih node di dalam kotak marquee world-space.
+ * Kartu biasa dipilih saat beririsan dengan kotak seleksi; Zona hanya dipilih jika terlingkup penuh
+ * agar drag di dalam zona tidak ikut menyeret bingkai zona secara tidak sengaja.
+ */
+export function selectNodesInMarqueeRect(
+  nodes: readonly CanvasNode[],
+  marqueeRect: CanvasWorldRect,
+  options?: { includeZonesIfContained?: boolean }
+): string[] {
+  const includeZones = options?.includeZonesIfContained ?? true;
+  const selected: string[] = [];
+
+  for (const node of nodes) {
+    const h = getEstimatedNodeHeight(node);
+    const nodeRect: CanvasWorldRect = {
+      minX: node.x,
+      minY: node.y,
+      maxX: node.x + node.width,
+      maxY: node.y + h,
+    };
+    if (node.type === "zone") {
+      if (includeZones && rectContainsRect(marqueeRect, nodeRect)) {
+        selected.push(node.id);
+      }
+    } else if (rectsIntersect(marqueeRect, nodeRect)) {
+      selected.push(node.id);
+    }
+  }
+
+  return selected;
+}
+
+/**
+ * Membungkus kumpulan node terpilih ke dalam satu Zona Riset baru dengan padding rapi.
+ */
+export function createZoneWrappingNodes(
+  board: CanvasBoard,
+  nodeIds: readonly string[],
+  options?: { padding?: number; title?: string; tone?: CanvasZoneTone }
+): { board: CanvasBoard; zoneId: string | null } {
+  const idSet = new Set(nodeIds);
+  const targets = board.nodes.filter((n) => idSet.has(n.id) && n.type !== "zone");
+  if (targets.length === 0 || board.nodes.length >= MAX_CANVAS_NODES_PER_BOARD) {
+    return { board, zoneId: null };
+  }
+
+  const padX = Math.max(16, options?.padding ?? 28);
+  const padTop = 44;
+  const padBottom = Math.max(20, options?.padding ?? 28);
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const node of targets) {
+    const h = getEstimatedNodeHeight(node);
+    minX = Math.min(minX, node.x);
+    minY = Math.min(minY, node.y);
+    maxX = Math.max(maxX, node.x + node.width);
+    maxY = Math.max(maxY, node.y + h);
+  }
+
+  const width = Math.max(280, Math.min(1800, Math.round(maxX - minX + padX * 2)));
+  const height = Math.max(200, Math.min(1400, Math.round(maxY - minY + padTop + padBottom)));
+
+  const zoneNode: CanvasZoneNode = {
+    id: generateCanvasId("zone"),
+    type: "zone",
+    x: Math.round(minX - padX),
+    y: Math.round(minY - padTop),
+    width,
+    height,
+    zIndex: 1,
+    title: options?.title?.trim() || "KLUSTER TESIS",
+    tone: options?.tone ?? "teal",
+  };
+
+  return {
+    board: {
+      ...board,
+      updatedAt: new Date().toISOString(),
+      nodes: [zoneNode, ...board.nodes],
+    },
+    zoneId: zoneNode.id,
+  };
+}

@@ -56,7 +56,7 @@ interface CanvasNodeCardProps {
   isDimmed?: boolean;
   readOnly?: boolean;
   dragTilt?: { rx: number; ry: number };
-  onSelect: (nodeId: string) => void;
+  onSelect: (nodeId: string, e?: React.MouseEvent<HTMLDivElement>) => void;
   onCardPointerDown: (nodeId: string, e: React.PointerEvent<HTMLDivElement>) => void;
   onPinPointerDown: (nodeId: string, e: React.PointerEvent<HTMLButtonElement>) => void;
   onPinClick: (nodeId: string, e: React.MouseEvent<HTMLButtonElement>) => void;
@@ -387,8 +387,8 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
         {/* Header Bar */}
         <div
           onPointerDown={readOnly ? undefined : (e) => onCardPointerDown(node.id, e)}
-          onClick={readOnly ? undefined : () => onSelect(node.id)}
-          className={`pointer-events-auto touch-none inline-flex items-center gap-2 px-2.5 py-1 -mt-3.5 ml-3 rounded-[3px] border text-[11px] font-mono uppercase tracking-wider ${
+          onClick={readOnly ? undefined : (e) => onSelect(node.id, e)}
+          className={`pointer-events-auto touch-none inline-flex items-center gap-2 px-2.5 py-1.5 sm:py-1 -mt-4 sm:-mt-3.5 ml-3 rounded-[3px] border text-[11px] font-mono uppercase tracking-wider ${
             readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing"
           } ${zStyle.label}`}
         >
@@ -430,7 +430,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
                 type="button"
                 aria-label="Hapus zona"
                 onClick={() => onDeleteNode(node.id)}
-                className="ml-1 opacity-65 hover:opacity-100 hover:text-[#EF4444] transition"
+                className="ml-1 min-w-[30px] min-h-[30px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center opacity-70 hover:opacity-100 hover:text-[#EF4444] transition"
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -445,7 +445,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
             aria-label="Ubah ukuran zona"
             title="Tarik untuk mengubah ukuran zona"
             onPointerDown={(e) => onResizeZonePointerDown(node.id, e)}
-            className={`pointer-events-auto touch-none absolute bottom-0 right-0 w-7 h-7 cursor-nwse-resize flex items-end justify-end p-1.5 opacity-65 hover:opacity-100 ${
+            className={`pointer-events-auto touch-none absolute bottom-0 right-0 w-10 h-10 sm:w-7 sm:h-7 cursor-nwse-resize flex items-end justify-end p-2 sm:p-1.5 opacity-75 hover:opacity-100 ${
               isWarm ? "text-[#5A6068]" : "text-slate-400"
             }`}
           >
@@ -524,7 +524,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
           ? undefined
           : (e) => {
               e.stopPropagation();
-              onSelect(node.id);
+              onSelect(node.id, e);
             }
       }
       style={{
@@ -626,7 +626,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
           title="Tarik dari pin ini ke kartu lain untuk menyambungkan benang merah"
           onPointerDown={(e) => onPinPointerDown(node.id, e)}
           onClick={(e) => onPinClick(node.id, e)}
-          className="group/pin touch-none absolute -top-[18px] left-1/2 -translate-x-1/2 z-30 w-9 h-9 flex items-center justify-center cursor-crosshair focus-visible:outline-none"
+          className="group/pin touch-none absolute -top-[22px] sm:-top-[18px] left-1/2 -translate-x-1/2 z-30 w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center cursor-crosshair focus-visible:outline-none"
         >
           <span
             className={`w-5 h-5 rounded-full shadow-[0_3px_6px_rgba(0,0,0,0.45),inset_-1px_-1px_2px_rgba(0,0,0,0.5)] transition-transform group-hover/pin:scale-125 group-focus-visible/pin:ring-2 group-focus-visible/pin:ring-[#1E7B85] flex items-center justify-center ${pinColorStyle}`}
@@ -639,12 +639,12 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
         </button>
       )}
 
-      {/* Mini Quick Actions di Pojok Kanan Atas (muncul saat hover/selected) */}
+      {/* Mini Quick Actions di Pojok Kanan Atas (tetap terjangkau di touch mobile, hover di desktop) */}
       {!readOnly && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className={`absolute top-1.5 right-1.5 z-20 flex items-center gap-0.5 transition-opacity ${
-            isSelected ? "opacity-100" : "opacity-0 group-hover/card:opacity-100"
+          className={`absolute top-1 right-1 z-20 flex items-center gap-0.5 transition-opacity ${
+            isSelected ? "opacity-100" : "opacity-90 sm:opacity-0 sm:group-hover/card:opacity-100"
           }`}
         >
           <button
@@ -652,7 +652,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
             onClick={(e) => onPinClick(node.id, e)}
             title="Hubungkan benang ke kartu lain"
             aria-label="Hubungkan benang"
-            className={`p-1 rounded-[2px] transition ${
+            className={`min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-1.5 sm:p-1 rounded-[3px] transition ${
               isConnectSource
                 ? "bg-[#DC2626] text-white"
                 : isWarm
@@ -660,7 +660,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
                 : "hover:bg-[#1A2233] text-slate-400 hover:text-[#F87171]"
             }`}
           >
-            <Link2 className="w-3 h-3" />
+            <Link2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
           </button>
           <button
             type="button"
@@ -670,13 +670,13 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
             }}
             title="Hapus kartu dari kanvas"
             aria-label="Hapus kartu"
-            className={`p-1 rounded-[2px] transition ${
+            className={`min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-1.5 sm:p-1 rounded-[3px] transition ${
               isWarm
                 ? "hover:bg-[#FEE2E2] text-[#5A6068] hover:text-[#990F3D]"
                 : "hover:bg-red-950/60 text-slate-400 hover:text-red-400"
             }`}
           >
-            <Trash2 className="w-3 h-3" />
+            <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
           </button>
         </div>
       )}

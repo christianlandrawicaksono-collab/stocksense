@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSafeYouTubeEmbedUrl,
+  describeYouTubeEmbedError,
   extractChannelLiveStatusFromHtml,
   extractVideoMetadataFromWatchHtml,
   extractYouTubeIdFromUrl,
@@ -9,6 +10,7 @@ import {
   isValidYouTubeVideoId,
   matchVideosToNewsContext,
   parseYouTubeAtomFeed,
+  YOUTUBE_READY_TIMEOUT_MS,
 } from "@/lib/news-video";
 
 const SAMPLE_ATOM_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -129,5 +131,14 @@ describe("news-video parser, validator, and context matcher", () => {
     expect(match.relatedByVideoId.get("uU4D4hPtgYU")).toBe(
       "Bank BCA Catat Pertumbuhan Kredit Solid"
     );
+  });
+
+  it("exposes YouTube onReady timeout constant and human-friendly Indonesian error descriptions", () => {
+    expect(YOUTUBE_READY_TIMEOUT_MS).toBe(8_000);
+    expect(describeYouTubeEmbedError(101)).toContain("menonaktifkan pemutaran sematan");
+    expect(describeYouTubeEmbedError(150)).toContain("menonaktifkan pemutaran sematan");
+    expect(describeYouTubeEmbedError(100)).toContain("tidak ditemukan");
+    expect(describeYouTubeEmbedError(2)).toContain("gangguan teknis");
+    expect(describeYouTubeEmbedError(null)).toContain("tidak merespons");
   });
 });

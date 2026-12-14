@@ -4,6 +4,7 @@ import React from "react";
 import { AnimatePresence, motion, type Transition } from "framer-motion";
 import {
   Activity,
+  BoxSelect,
   Check,
   ChevronRight,
   Cloud,
@@ -56,6 +57,7 @@ import {
   FLYOUT_VARIANTS,
   LABEL_VARIANTS,
   RAIL_FOCUS_RING,
+  type CanvasToolMode,
 } from "./canvasConstants";
 
 interface CanvasLeftRailProps {
@@ -72,7 +74,7 @@ interface CanvasLeftRailProps {
   isShareFlyoutOpen: boolean;
   isRenamingBoard: boolean;
   boardTitleDraft: string;
-  toolMode: "select" | "connect";
+  toolMode: CanvasToolMode;
   insertDrawer: { open: boolean; tab: CanvasInsertTab };
   isSearchOpen: boolean;
   isLedgerOpen: boolean;
@@ -99,7 +101,7 @@ interface CanvasLeftRailProps {
   onCommitRenameBoard: () => void;
   onCancelRenameBoard: () => void;
   onTogglePinRail: () => void;
-  onSelectTool: (mode: "select" | "connect") => void;
+  onSelectTool: (mode: CanvasToolMode) => void;
   onToggleInsertDrawer: (tab: CanvasInsertTab) => void;
   onToggleSearch: () => void;
   onToggleLedger: () => void;
@@ -203,7 +205,7 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
         onMouseLeave={onRailMouseLeave}
         onFocusCapture={onRailFocusCapture}
         onBlurCapture={onRailBlurCapture}
-        className={`pointer-events-auto rounded-[10px] border backdrop-blur-md flex flex-col py-2 px-1.5 select-none overflow-x-hidden overflow-y-auto terminal-scroll max-h-[calc(100vh-80px)] ${
+        className={`pointer-events-auto rounded-[10px] border backdrop-blur-md flex flex-col py-2 px-1.5 select-none overflow-x-hidden overflow-y-auto terminal-scroll max-h-[calc(100dvh-80px)] ${
           isRailExpanded ? "w-[216px]" : "w-[52px]"
         } ${
           isWarm
@@ -315,7 +317,7 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
                 <button
                   type="button"
                   onClick={onTogglePinRail}
-                  className={`h-8 w-7 shrink-0 rounded-[6px] flex items-center justify-center transition-colors ${RAIL_FOCUS_RING} ${
+                  className={`h-9 sm:h-8 w-8 sm:w-7 shrink-0 rounded-[6px] flex items-center justify-center transition-colors ${RAIL_FOCUS_RING} ${
                     isRailPinned
                       ? isWarm
                         ? "bg-[#1E7B85]/14 text-[#1E7B85]"
@@ -340,23 +342,38 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
               )}
             </div>
           )}
+          {!isRailExpanded && !isRenamingBoard && (
+            <button
+              type="button"
+              onClick={onTogglePinRail}
+              className={`md:hidden h-9 w-full rounded-[7px] flex items-center justify-center transition-colors ${RAIL_FOCUS_RING} ${
+                isWarm
+                  ? "text-[#4D473E] hover:bg-[#EFECE3] hover:text-[#1D1B18]"
+                  : "text-slate-300 hover:bg-[#161F2E] hover:text-white"
+              }`}
+              title="Buka label alat Canvas"
+              aria-label="Buka panel alat"
+            >
+              <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className={`my-2 h-px w-full ${isWarm ? "bg-[#E6E0D2]" : "bg-[#1C2536]"}`} />
 
-        {/* 2. Mode Alat: Geser & Tali Merah */}
+        {/* 2. Mode Alat: Geser, Pilih Area (Marquee) & Tali Merah */}
         <div className="flex flex-col gap-1">
           <button
             type="button"
             onClick={() => onSelectTool("select")}
-            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+            className={`min-h-[40px] sm:min-h-0 sm:h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
               toolMode === "select"
                 ? "bg-[#1E7B85] text-white shadow-sm"
                 : isWarm
                   ? "text-[#4D473E] hover:bg-[#EFECE3] hover:text-[#1D1B18]"
                   : "text-slate-300 hover:bg-[#161F2E] hover:text-white"
             }`}
-            title="Mode Geser & Pilih Kartu"
+            title="Mode Geser & Pilih Kartu (tahan Shift+Drag untuk seleksi area)"
             aria-label="Geser"
             aria-pressed={toolMode === "select"}
           >
@@ -368,8 +385,28 @@ export const CanvasLeftRail: React.FC<CanvasLeftRailProps> = ({
 
           <button
             type="button"
+            onClick={() => onSelectTool("marquee")}
+            className={`min-h-[40px] sm:min-h-0 sm:h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+              toolMode === "marquee"
+                ? "bg-[#1E7B85] text-white shadow-sm"
+                : isWarm
+                  ? "text-[#4D473E] hover:bg-[#EFECE3] hover:text-[#1D1B18]"
+                  : "text-slate-300 hover:bg-[#161F2E] hover:text-white"
+            }`}
+            title="Mode Pilih Area: seret kotak untuk memilih banyak kartu (ideal di layar sentuh)"
+            aria-label="Pilih Area"
+            aria-pressed={toolMode === "marquee"}
+          >
+            <span className="w-5 h-5 shrink-0 flex items-center justify-center">
+              <BoxSelect className="w-4 h-4" aria-hidden="true" />
+            </span>
+            {isRailExpanded && <span className="whitespace-nowrap">Pilih Area</span>}
+          </button>
+
+          <button
+            type="button"
             onClick={() => onSelectTool("connect")}
-            className={`h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
+            className={`min-h-[40px] sm:min-h-0 sm:h-9 px-2 rounded-[7px] flex items-center gap-2.5 text-xs font-medium transition-colors overflow-hidden ${RAIL_FOCUS_RING} ${
               toolMode === "connect"
                 ? "bg-[#E11D48] text-white shadow-sm"
                 : isWarm

@@ -7,15 +7,17 @@ import {
   clampCanvasZoom,
   computeAlignmentSnap,
   getNodesInsideZone,
+  normalizeMarqueeRect,
   screenToCanvas,
+  selectNodesInMarqueeRect,
   zoomViewportAroundPoint,
   type CanvasAlignmentGuide,
   type CanvasBoard,
-  type CanvasNode,
   type CanvasViewport,
   type CanvasWorkspaceState,
+  type CanvasWorldRect,
 } from "@/lib/research-canvas";
-import { clampTilt } from "./canvasConstants";
+import { clampTilt, type CanvasToolMode } from "./canvasConstants";
 
 type DragInteraction =
   | {
@@ -23,6 +25,15 @@ type DragInteraction =
       startClientX: number;
       startClientY: number;
       startViewport: CanvasViewport;
+    }
+  | {
+      kind: "marquee";
+      startClientX: number;
+      startClientY: number;
+      startWorldX: number;
+      startWorldY: number;
+      moved: boolean;
+      baseSelection: string[];
     }
   | {
       kind: "node";
@@ -33,7 +44,9 @@ type DragInteraction =
       lastClientY: number;
       startX: number;
       startY: number;
-      attachedChildren: { id: string; startX: number; startY: number }[];
+      attachedPeers: { id: string; startX: number; startY: number }[];
+      movingIdSet: Set<string>;
+      narrowToSingleOnUp: boolean;
       moved: boolean;
       beforeSnapshot: CanvasWorkspaceState;
     }
@@ -66,10 +79,11 @@ interface UseCanvasPointerInteractionsParams {
   stageRef: React.RefObject<HTMLDivElement | null>;
   workspaceRef: React.RefObject<CanvasWorkspaceState>;
   activeBoardRef: React.RefObject<CanvasBoard>;
-  toolMode: "select" | "connect";
+  toolMode: CanvasToolMode;
+  selectedNodeIds: string[];
   connectSourceNodeId: string | null;
   setConnectSourceNodeId: React.Dispatch<React.SetStateAction<string | null>>;
-  setSelectedNodeId: React.Dispatch<React.SetStateAction<string | null>>;
+  setSelectedNodeIds: React.Dispatch<React.SetStateAction<string[]>>;
   setSelectedEdgeId: React.Dispatch<React.SetStateAction<string | null>>;
   setIsBoardMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   mutateActiveBoard: (
@@ -87,9 +101,10 @@ export function useCanvasPointerInteractions({
   workspaceRef,
   activeBoardRef,
   toolMode,
+  selectedNodeIds,
   connectSourceNodeId,
   setConnectSourceNodeId,
-  setSelectedNodeId,
+  setSelectedNodeIds,
   setSelectedEdgeId,
   setIsBoardMenuOpen,
   mutateActiveBoard,
@@ -100,6 +115,12 @@ export function useCanvasPointerInteractions({
 }: UseCanvasPointerInteractionsParams) {
   const interactionRef = useRef<DragInteraction | null>(null);
   const activeTouchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const selectedNodeIdsRef = useRef<string[]>(selectedNodeIds);
+  const lastPointerHandledNodeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    selectedNodeIdsRef.current = selectedNodeIds;
+  }, [selectedNodeIds]);
 
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [draggingZoneChildCount, setDraggingZoneChildCount] = useState<number>(0);
@@ -110,6 +131,7 @@ export function useCanvasPointerInteractions({
     toY: number;
   } | null>(null);
   const [alignmentGuides, setAlignmentGuides] = useState<CanvasAlignmentGuide[]>([]);
+  const [marqueeBox, setMarqueeBox] = useState<CanvasWorldRect | null>(null);
 
   // Wheel Zoom (non-passive agar halaman tidak ikut scroll saat zoom di Canvas)
   useEffect(() => {
@@ -147,7 +169,7 @@ export function useCanvasPointerInteractions({
     return () => el.removeEventListener("wheel", handleWheel);
   }, [mutateActiveBoard, stageRef]);
 
-  // Global Pointer Move & Up untuk pan, drag node 2.5D, resize zone, dan tarik tali
+  // Global Pointer Move & Up untuk pan, marquee, drag node 2.5D, resize zone, dan tarik tali
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       if (e.pointerType === "touch" && activeTouchPointersRef.current.has(e.pointerId)) {
@@ -186,6 +208,35 @@ export function useCanvasPointerInteractions({
         return;
       }
 
+      if (interaction.kind === "marquee") {
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const screenDist = Math.hypot(
+          e.clientX - interaction.startClientX,
+          e.clientY - interaction.startClientY
+        );
+        if (screenDist > 3) {
+          interaction.moved = true;
+        }
+        const currWorld = screenToCanvas(
+          e.clientX - rect.left,
+          e.clientY - rect.top,
+          activeBoardRef.current.viewport
+        );
+        const nextBox = normalizeMarqueeRect(
+          { x: interaction.startWorldX, y: interaction.startWorldY },
+          currWorld
+        );
+        setMarqueeBox(nextBox);
+
+        if (interaction.moved) {
+          const hitIds = selectNodesInMarqueeRect(activeBoardRef.current.nodes, nextBox);
+          const merged = Array.from(new Set([...interaction.baseSelection, ...hitIds]));
+          setSelectedNodeIds(merged);
+        }
+        return;
+      }
+
       if (interaction.kind === "pan") {
         const dx = e.clientX - interaction.startClientX;
         const dy = e.clientY - interaction.startClientY;
@@ -215,7 +266,7 @@ export function useCanvasPointerInteractions({
         if (!interaction.moved && (Math.abs(totalDx) > 2 || Math.abs(totalDy) > 2)) {
           interaction.moved = true;
           setDraggingNodeId(interaction.nodeId);
-          setDraggingZoneChildCount(interaction.attachedChildren.length);
+          setDraggingZoneChildCount(interaction.attachedPeers.length);
         }
 
         if (interaction.moved) {
@@ -228,13 +279,10 @@ export function useCanvasPointerInteractions({
           const draggedNode = activeBoardRef.current.nodes.find((n) => n.id === interaction.nodeId);
 
           if (draggedNode && draggedNode.type !== "zone" && !e.altKey) {
-            const snap = computeAlignmentSnap(
-              draggedNode,
-              nextX,
-              nextY,
-              activeBoardRef.current.nodes,
-              8
+            const snapPeers = activeBoardRef.current.nodes.filter(
+              (n) => n.id === interaction.nodeId || !interaction.movingIdSet.has(n.id)
             );
+            const snap = computeAlignmentSnap(draggedNode, nextX, nextY, snapPeers, 8);
             nextX = snap.x;
             nextY = snap.y;
             setAlignmentGuides(snap.guides);
@@ -244,14 +292,14 @@ export function useCanvasPointerInteractions({
 
           const appliedDx = nextX - interaction.startX;
           const appliedDy = nextY - interaction.startY;
-          const childOffsets =
-            interaction.attachedChildren.length > 0
+          const peerOffsets =
+            interaction.attachedPeers.length > 0
               ? new Map(
-                  interaction.attachedChildren.map((child) => [
-                    child.id,
+                  interaction.attachedPeers.map((peer) => [
+                    peer.id,
                     {
-                      x: Math.round(child.startX + appliedDx),
-                      y: Math.round(child.startY + appliedDy),
+                      x: Math.round(peer.startX + appliedDx),
+                      y: Math.round(peer.startY + appliedDy),
                     },
                   ])
                 )
@@ -263,9 +311,9 @@ export function useCanvasPointerInteractions({
                 if (n.id === interaction.nodeId) {
                   return { ...n, x: nextX, y: nextY };
                 }
-                const movedChild = childOffsets?.get(n.id);
-                if (movedChild) {
-                  return { ...n, x: movedChild.x, y: movedChild.y };
+                const movedPeer = peerOffsets?.get(n.id);
+                if (movedPeer) {
+                  return { ...n, x: movedPeer.x, y: movedPeer.y };
                 }
                 return n;
               }),
@@ -335,6 +383,14 @@ export function useCanvasPointerInteractions({
       }
       interactionRef.current = null;
 
+      if (interaction.kind === "marquee") {
+        setMarqueeBox(null);
+        if (!interaction.moved) {
+          setSelectedNodeIds(interaction.baseSelection);
+        }
+        return;
+      }
+
       if (interaction.kind === "pan" || interaction.kind === "pinch") {
         flushDirtyWorkspace();
         return;
@@ -351,6 +407,9 @@ export function useCanvasPointerInteractions({
             persist: "immediate",
           });
         } else {
+          if (interaction.narrowToSingleOnUp) {
+            setSelectedNodeIds([interaction.nodeId]);
+          }
           flushDirtyWorkspace();
         }
         return;
@@ -400,6 +459,7 @@ export function useCanvasPointerInteractions({
     mutateActiveBoard,
     pushUndoSnapshot,
     setConnectSourceNodeId,
+    setSelectedNodeIds,
     stageRef,
   ]);
 
@@ -412,7 +472,10 @@ export function useCanvasPointerInteractions({
           const rect = stageRef.current?.getBoundingClientRect();
           if (rect) {
             setDraggingNodeId(null);
+            setDraggingZoneChildCount(0);
             setDragTilt({ rx: 0, ry: 0 });
+            setAlignmentGuides([]);
+            setMarqueeBox(null);
             interactionRef.current = {
               kind: "pinch",
               startDistance: Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
@@ -430,12 +493,47 @@ export function useCanvasPointerInteractions({
       if (target.closest("[data-node-id]") || target.closest("[data-edge-ui='true']")) {
         return;
       }
-      setSelectedNodeId(null);
+
       setSelectedEdgeId(null);
       setIsBoardMenuOpen(false);
 
       if (connectSourceNodeId && toolMode === "select") {
         setConnectSourceNodeId(null);
+      }
+
+      if (e.button === 0 && (e.shiftKey || toolMode === "marquee")) {
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (rect) {
+          const startWorld = screenToCanvas(
+            e.clientX - rect.left,
+            e.clientY - rect.top,
+            activeBoardRef.current.viewport
+          );
+          const baseSelection = e.shiftKey ? selectedNodeIdsRef.current : [];
+          if (!e.shiftKey) {
+            setSelectedNodeIds([]);
+          }
+          setMarqueeBox({
+            minX: startWorld.x,
+            minY: startWorld.y,
+            maxX: startWorld.x,
+            maxY: startWorld.y,
+          });
+          interactionRef.current = {
+            kind: "marquee",
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startWorldX: startWorld.x,
+            startWorldY: startWorld.y,
+            moved: false,
+            baseSelection,
+          };
+        }
+        return;
+      }
+
+      if (!e.shiftKey) {
+        setSelectedNodeIds([]);
       }
 
       interactionRef.current = {
@@ -451,7 +549,7 @@ export function useCanvasPointerInteractions({
       setConnectSourceNodeId,
       setIsBoardMenuOpen,
       setSelectedEdgeId,
-      setSelectedNodeId,
+      setSelectedNodeIds,
       stageRef,
       toolMode,
     ]
@@ -477,8 +575,30 @@ export function useCanvasPointerInteractions({
 
       const node = activeBoardRef.current.nodes.find((n) => n.id === nodeId);
       if (!node) return;
-      setSelectedNodeId(nodeId);
+
+      lastPointerHandledNodeRef.current = nodeId;
       setSelectedEdgeId(null);
+
+      const prevSel = selectedNodeIdsRef.current;
+      const isAdditive = e.shiftKey || toolMode === "marquee";
+      let nextSelection: string[];
+      let narrowToSingleOnUp = false;
+
+      if (isAdditive) {
+        if (prevSel.includes(nodeId)) {
+          nextSelection = prevSel.filter((id) => id !== nodeId);
+          setSelectedNodeIds(nextSelection);
+          return;
+        }
+        nextSelection = [...prevSel, nodeId];
+        setSelectedNodeIds(nextSelection);
+      } else if (prevSel.includes(nodeId) && prevSel.length > 1) {
+        nextSelection = prevSel;
+        narrowToSingleOnUp = true;
+      } else {
+        nextSelection = [nodeId];
+        setSelectedNodeIds(nextSelection);
+      }
 
       if (node.type !== "zone") {
         const maxZ = activeBoardRef.current.nodes.reduce(
@@ -496,13 +616,24 @@ export function useCanvasPointerInteractions({
         }
       }
 
-      const attachedChildren =
-        node.type === "zone" && !e.altKey
-          ? getNodesInsideZone(node, activeBoardRef.current.nodes)
-              .map((childId) => activeBoardRef.current.nodes.find((n) => n.id === childId))
-              .filter((n): n is CanvasNode => Boolean(n))
-              .map((child) => ({ id: child.id, startX: child.x, startY: child.y }))
-          : [];
+      const movingIdSet = new Set<string>(nextSelection);
+      if (!e.altKey) {
+        for (const selId of Array.from(movingIdSet)) {
+          const selNode = activeBoardRef.current.nodes.find((n) => n.id === selId);
+          if (selNode?.type === "zone") {
+            for (const childId of getNodesInsideZone(selNode, activeBoardRef.current.nodes)) {
+              movingIdSet.add(childId);
+            }
+          }
+        }
+      }
+
+      const attachedPeers: { id: string; startX: number; startY: number }[] = [];
+      for (const peer of activeBoardRef.current.nodes) {
+        if (peer.id !== nodeId && movingIdSet.has(peer.id)) {
+          attachedPeers.push({ id: peer.id, startX: peer.x, startY: peer.y });
+        }
+      }
 
       interactionRef.current = {
         kind: "node",
@@ -513,7 +644,9 @@ export function useCanvasPointerInteractions({
         lastClientY: e.clientY,
         startX: node.x,
         startY: node.y,
-        attachedChildren,
+        attachedPeers,
+        movingIdSet,
+        narrowToSingleOnUp,
         moved: false,
         beforeSnapshot: workspaceRef.current,
       };
@@ -526,11 +659,19 @@ export function useCanvasPointerInteractions({
       mutateActiveBoard,
       setConnectSourceNodeId,
       setSelectedEdgeId,
-      setSelectedNodeId,
+      setSelectedNodeIds,
       toolMode,
       workspaceRef,
     ]
   );
+
+  const consumePointerHandledForNode = useCallback((nodeId: string): boolean => {
+    if (lastPointerHandledNodeRef.current === nodeId) {
+      lastPointerHandledNodeRef.current = null;
+      return true;
+    }
+    return false;
+  }, []);
 
   const handlePinPointerDown = useCallback(
     (nodeId: string, e: React.PointerEvent<HTMLButtonElement>) => {
@@ -590,8 +731,10 @@ export function useCanvasPointerInteractions({
     liveWire,
     setLiveWire,
     alignmentGuides,
+    marqueeBox,
     handleStagePointerDown,
     handleCardPointerDown,
+    consumePointerHandledForNode,
     handlePinPointerDown,
     handlePinClick,
     handleResizeZonePointerDown,
