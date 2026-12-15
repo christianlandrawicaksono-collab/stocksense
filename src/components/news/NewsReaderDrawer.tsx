@@ -99,7 +99,9 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
     () => false
   );
   const shouldReduceMotion = useReducedMotion();
+  const panelRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusedRef = useRef<HTMLElement | null>(null);
   const { pinNewsToCanvas } = useUserCloudData();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
@@ -109,13 +111,15 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
     events: IdxCatalystEvent[];
   }>({ key: "", events: [] });
 
+  const storyId = story?.id ?? "";
   const storyTickersKey = story ? story.tickers.slice(0, 5).join(",") : "";
   const isCatalystsLoading = Boolean(story && storyTickersKey && catalystState.key !== storyTickersKey);
 
   useEffect(() => {
-    if (!story || !storyTickersKey) return;
+    if (!storyId || !storyTickersKey) return;
+    const tickers = storyTickersKey.split(",").filter(Boolean);
     const controller = new AbortController();
-    getCatalystsLedger(story.tickers, undefined, controller.signal).then((res) => {
+    getCatalystsLedger(tickers, undefined, controller.signal).then((res) => {
       if (controller.signal.aborted) return;
       setCatalystState({
         key: storyTickersKey,
@@ -125,7 +129,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
     return () => {
       controller.abort();
     };
-  }, [story, storyTickersKey]);
+  }, [storyId, storyTickersKey]);
 
   const storyCatalysts = React.useMemo(() => {
     if (!story || story.tickers.length === 0) return [];
@@ -137,9 +141,12 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
     });
   }, [story, catalystState, storyTickersKey]);
 
-  // Kunci scroll latar belakang & tangkap pintasan keyboard Escape / Panah Kiri-Kanan
+  // Kunci scroll latar belakang, pasang focus-trap modal, & tangkap Escape / Panah Kiri-Kanan aman
   useEffect(() => {
-    if (!story) return;
+    if (!storyId) return;
+
+    previousFocusedRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -152,7 +159,49 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
-      } else if (event.key === "ArrowLeft" && storyIndex > 0) {
+        return;
+      }
+
+      if (event.key === "Tab" && panelRef.current) {
+        const focusable = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => {
+          if (el.closest("[hidden]")) return false;
+          const style = window.getComputedStyle(el);
+          return style.display !== "none" && style.visibility !== "hidden";
+        });
+
+        if (focusable.length > 0) {
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          const active = document.activeElement;
+          if (event.shiftKey) {
+            if (active === first || !panelRef.current.contains(active)) {
+              event.preventDefault();
+              last.focus();
+            }
+          } else if (active === last || !panelRef.current.contains(active)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+        return;
+      }
+
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const targetEl = event.target;
+      if (
+        targetEl instanceof Element &&
+        targetEl.closest('input, textarea, select, [contenteditable="true"]')
+      ) {
+        return;
+      }
+
+      if (event.key === "ArrowLeft" && storyIndex > 0) {
         event.preventDefault();
         onNavigateStory("prev");
       } else if (event.key === "ArrowRight" && storyIndex >= 0 && storyIndex < totalStories - 1) {
@@ -166,8 +215,11 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
       window.clearTimeout(focusTimer);
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
+      if (previousFocusedRef.current?.isConnected) {
+        previousFocusedRef.current.focus();
+      }
     };
-  }, [story, storyIndex, totalStories, onClose, onNavigateStory]);
+  }, [storyId, storyIndex, totalStories, onClose, onNavigateStory]);
 
   const handlePinToCanvas = () => {
     if (!story) return;
@@ -226,6 +278,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
 
           {/* Panel Slide-Over 540px dengan struktur 6 baris teratur */}
           <motion.aside
+            ref={panelRef}
             key="news-reader-panel"
             initial={shouldReduceMotion ? { opacity: 0 } : { x: "100%", opacity: 0.96 }}
             animate={shouldReduceMotion ? { opacity: 1 } : { x: 0, opacity: 1 }}

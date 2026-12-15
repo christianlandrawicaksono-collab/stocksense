@@ -162,4 +162,56 @@ describe("market-server sector localization & custom quote enrichment", () => {
     expect(liveRoeRows.length).toBe(45);
     expect(liveDerRows.length).toBe(45);
   });
+
+  it("converts USD-denominated EPS and BVPS to IDR consistently without double-converting", async () => {
+    resetMarketServerCachesForTest();
+    vi.mocked(fetchYahooQuotesCached).mockResolvedValueOnce([
+      {
+        symbol: "IDR=X",
+        regularMarketPrice: 16000,
+      },
+      {
+        symbol: "MEDC.JK",
+        shortName: "Medco Energi Internasional Tbk",
+        regularMarketPrice: 1200,
+        regularMarketChange: 20,
+        regularMarketChangePercent: 1.69,
+        regularMarketPreviousClose: 1180,
+        financialCurrency: "USD",
+        epsTrailingTwelveMonths: 0.015, // $0.015 * 16000 = Rp 240 -> P/E 5.0x
+        trailingPE: 5.0,
+        bookValue: 0.08, // $0.08 * 16000 = Rp 1280 -> PBV 0.9375x
+      },
+      {
+        symbol: "INCO.JK",
+        shortName: "Vale Indonesia Tbk",
+        regularMarketPrice: 4000,
+        regularMarketChange: 0,
+        regularMarketChangePercent: 0,
+        regularMarketPreviousClose: 4000,
+        financialCurrency: "USD",
+        // Case where Yahoo already provides EPS in IDR while financialCurrency is USD
+        epsTrailingTwelveMonths: 200,
+        trailingPE: 20.0,
+        bookValue: 0.25, // $0.25 * 16000 = Rp 4000 -> PBV 1.0x
+      },
+    ]);
+
+    vi.mocked(fetchYahooProfileCached).mockResolvedValue({
+      sector: "Energy",
+      roe: 18.0,
+      der: 1.8,
+    });
+
+    const quotes = await getBatchQuotesServer(["MEDC", "INCO"]);
+    expect(quotes.MEDC.eps).toBeCloseTo(240, 2);
+    expect(quotes.MEDC.bvps).toBeCloseTo(1280, 2);
+    expect(quotes.MEDC.peRatio).toBeCloseTo(5.0, 2);
+    expect(quotes.MEDC.pbvRatio).toBeCloseTo(1200 / 1280, 4);
+
+    // Must not double-convert INCO EPS that already matches trailingPE in IDR
+    expect(quotes.INCO.eps).toBeCloseTo(200, 2);
+    expect(quotes.INCO.peRatio).toBeCloseTo(20.0, 2);
+    expect(quotes.INCO.bvps).toBeCloseTo(4000, 2);
+  });
 });

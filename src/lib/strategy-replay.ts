@@ -6,7 +6,7 @@
 
 import { computeEMA, computeRSI } from "@/lib/technical-indicators";
 import { IDX_BUY_FEE_RATE, IDX_SELL_FEE_RATE } from "@/lib/paper-trading";
-import { IDX_LOT_SIZE, snapToIdxTick } from "@/lib/trading-tools";
+import { IDX_LOT_SIZE, IDX_REGULAR_MIN_PRICE, snapToIdxTick } from "@/lib/trading-tools";
 import type { EpistemicMeta } from "@/lib/catalyst-ledger";
 import type { MarketHistoryPoint } from "@/lib/market-data";
 import type { TimeMachineTradeSetup } from "@/lib/time-machine";
@@ -410,7 +410,7 @@ export function runStrategyReplay(
 
   const entryRef = snapToIdxTick(lastBar.close, "nearest");
   const suggestedSetup: TimeMachineTradeSetup | null =
-    entryRef >= 50
+    entryRef >= IDX_REGULAR_MIN_PRICE
       ? {
           ticker,
           entryPrice: entryRef,

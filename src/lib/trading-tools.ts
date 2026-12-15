@@ -1,6 +1,10 @@
 import { computeRSI } from "./technical-indicators";
 
 export const IDX_LOT_SIZE = 100;
+/** Batas harga minimum Pasar Reguler BEI (SK Direksi BEI Kep-00136/BEI/09-2026) */
+export const IDX_REGULAR_MIN_PRICE = 1;
+
+export type IdxBoardRegime = "regular_asymmetric_7" | "regular_15" | "fca_10";
 
 /**
  * Mengembalikan fraksi harga (tick size) resmi papan reguler Bursa Efek Indonesia (BEI).
@@ -21,11 +25,11 @@ export function snapToIdxTick(
   mode: "nearest" | "floor" | "ceil" = "nearest"
 ): number {
   if (!Number.isFinite(price) || price <= 0) return 0;
-  const clamped = Math.max(50, price);
+  const clamped = Math.max(IDX_REGULAR_MIN_PRICE, price);
   const tick = getIdxTickSize(clamped);
-  if (mode === "floor") return Math.max(50, Math.floor(clamped / tick) * tick);
-  if (mode === "ceil") return Math.max(50, Math.ceil(clamped / tick) * tick);
-  return Math.max(50, Math.round(clamped / tick) * tick);
+  if (mode === "floor") return Math.max(IDX_REGULAR_MIN_PRICE, Math.floor(clamped / tick) * tick);
+  if (mode === "ceil") return Math.max(IDX_REGULAR_MIN_PRICE, Math.ceil(clamped / tick) * tick);
+  return Math.max(IDX_REGULAR_MIN_PRICE, Math.round(clamped / tick) * tick);
 }
 
 /**
@@ -42,20 +46,23 @@ export function stepIdxTicks(basePrice: number, deltaTicks: number): number {
       const tick = getIdxTickSize(current);
       current += tick;
     } else {
-      const probe = Math.max(50, current - 1);
+      const probe = Math.max(IDX_REGULAR_MIN_PRICE, current - 1);
       const tick = getIdxTickSize(probe);
-      current = Math.max(50, current - tick);
+      current = Math.max(IDX_REGULAR_MIN_PRICE, current - tick);
     }
   }
   return current;
 }
 
 export interface IdxAraArbBounds {
+  regime: IdxBoardRegime;
   referencePrice: number;
   currentPrice: number;
   tickSize: number;
   araPercent: number;
   arbPercent: number;
+  isFlatAra?: boolean;
+  isFlatArb?: boolean;
   araPrice: number;
   arbPrice: number;
   /** Posisi 0..100 dari lantai ARB (0) menuju atap ARA (100) */
@@ -68,24 +75,67 @@ export interface IdxAraArbBounds {
 
 /**
  * Menghitung batas Auto Rejection Atas (ARA) dan Bawah (ARB) harian BEI
- * beserta langkah ±1..±3 tick resmi.
+ * sesuai rezim perdagangan (Reguler ARB Asimetris 7% per Kep-00158/BEI/10-2026,
+ * Reguler 15%, atau Papan Pemantauan Khusus FCA 10%) beserta langkah ±1..±3 tick resmi.
  */
 export function computeIdxAraArbBounds(
   referencePrice: number,
-  currentPrice: number = referencePrice
+  currentPrice: number = referencePrice,
+  regime: IdxBoardRegime = "regular_asymmetric_7"
 ): IdxAraArbBounds | null {
   if (!Number.isFinite(referencePrice) || referencePrice <= 0) return null;
-  const ref = Math.max(50, referencePrice);
-  const active = Number.isFinite(currentPrice) && currentPrice > 0 ? currentPrice : ref;
+  const ref = Math.max(IDX_REGULAR_MIN_PRICE, referencePrice);
+  const active =
+    Number.isFinite(currentPrice) && currentPrice > 0
+      ? Math.max(IDX_REGULAR_MIN_PRICE, currentPrice)
+      : ref;
 
-  const araPercent = ref <= 200 ? 35 : ref <= 5000 ? 25 : 20;
-  const arbPercent = 15;
+  let araPercent: number;
+  let arbPercent: number;
+  let araPrice: number;
+  let arbPrice: number;
+  let isFlatAra = false;
+  let isFlatArb = false;
 
-  const rawAra = ref * (1 + araPercent / 100);
-  const rawArb = Math.max(50, ref * (1 - arbPercent / 100));
+  if (ref <= 10) {
+    araPrice = ref + 1;
+    arbPrice = Math.max(IDX_REGULAR_MIN_PRICE, ref - 1);
+    araPercent = Number(((1 / ref) * 100).toFixed(1));
+    arbPercent = Number((((ref - arbPrice) / ref) * 100).toFixed(1));
+    isFlatAra = true;
+    isFlatArb = true;
+  } else if (regime === "fca_10") {
+    araPercent = 10;
+    arbPercent = 10;
+    araPrice = snapToIdxTick(ref * 1.1, "floor");
+    arbPrice = snapToIdxTick(Math.max(IDX_REGULAR_MIN_PRICE, ref * 0.9), "ceil");
+  } else if (regime === "regular_asymmetric_7") {
+    if (ref <= 14) {
+      araPercent = 35;
+      araPrice = snapToIdxTick(ref * 1.35, "floor");
+      arbPrice = Math.max(IDX_REGULAR_MIN_PRICE, ref - 1);
+      arbPercent = Number(((1 / ref) * 100).toFixed(1));
+      isFlatArb = true;
+    } else {
+      araPercent = ref <= 200 ? 35 : ref <= 5000 ? 25 : 20;
+      arbPercent = 7;
+      araPrice = snapToIdxTick(ref * (1 + araPercent / 100), "floor");
+      arbPrice = snapToIdxTick(
+        Math.max(IDX_REGULAR_MIN_PRICE, ref * (1 - arbPercent / 100)),
+        "ceil"
+      );
+    }
+  } else {
+    // regular_15
+    araPercent = ref <= 200 ? 35 : ref <= 5000 ? 25 : 20;
+    arbPercent = 15;
+    araPrice = snapToIdxTick(ref * (1 + araPercent / 100), "floor");
+    arbPrice = snapToIdxTick(
+      Math.max(IDX_REGULAR_MIN_PRICE, ref * (1 - arbPercent / 100)),
+      "ceil"
+    );
+  }
 
-  const araPrice = snapToIdxTick(rawAra, "floor");
-  const arbPrice = snapToIdxTick(rawArb, "ceil");
   const span = Math.max(1, araPrice - arbPrice);
   const positionPct = Math.max(0, Math.min(100, ((active - arbPrice) / span) * 100));
 
@@ -93,11 +143,14 @@ export function computeIdxAraArbBounds(
   const distanceToArbPct = ((arbPrice - active) / active) * 100;
 
   return {
+    regime,
     referencePrice: ref,
     currentPrice: active,
     tickSize: getIdxTickSize(active),
     araPercent,
     arbPercent,
+    ...(isFlatAra ? { isFlatAra: true } : {}),
+    ...(isFlatArb ? { isFlatArb: true } : {}),
     araPrice,
     arbPrice,
     positionPct,
@@ -145,7 +198,7 @@ export function computeClassicPivotPoints(
     r1: snapToIdxTick(2 * p - lo),
     pivot: snapToIdxTick(p),
     s1: snapToIdxTick(2 * p - hi),
-    s2: snapToIdxTick(Math.max(50, p - range)),
+    s2: snapToIdxTick(Math.max(IDX_REGULAR_MIN_PRICE, p - range)),
   };
 }
 

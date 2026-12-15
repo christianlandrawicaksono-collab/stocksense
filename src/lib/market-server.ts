@@ -469,8 +469,32 @@ export async function getBatchQuotesServer(
 
       if (price > 0) {
         const financialCurrency = readStr(qRec, "financialCurrency");
-        const eps = readPositiveNum(qRec, "epsTrailingTwelveMonths");
+        const rawEps = readPositiveNum(qRec, "epsTrailingTwelveMonths");
         const rawPe = readPositiveNum(qRec, "trailingPE");
+
+        let eps: number | undefined;
+        if (rawEps !== undefined) {
+          if (financialCurrency === "USD") {
+            if (activeUsdIdrRate > 0) {
+              const convertedEps = rawEps * activeUsdIdrRate;
+              if (rawPe && rawPe > 0) {
+                const diffRaw = Math.abs(price / rawEps - rawPe);
+                const diffConverted = Math.abs(price / convertedEps - rawPe);
+                eps = diffConverted <= diffRaw ? convertedEps : rawEps;
+              } else {
+                eps = convertedEps;
+              }
+            } else if (rawPe && rawPe > 0) {
+              // Hindari mencampur EPS USD mentah dengan harga IDR bila kurs belum tersedia
+              eps = price / rawPe;
+            }
+          } else if (!financialCurrency || financialCurrency === "IDR") {
+            eps = rawEps;
+          }
+        } else if (rawPe && rawPe > 0) {
+          eps = price / rawPe;
+        }
+
         const peRatio = rawPe ?? (eps ? price / eps : undefined);
 
         const rawBv = readPositiveNum(qRec, "bookValue");

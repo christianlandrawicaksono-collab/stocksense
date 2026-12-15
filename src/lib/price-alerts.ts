@@ -6,7 +6,7 @@
 import { STOCKS_DATA } from "@/data/stocksData";
 import { formatCompactVolume, formatDesimal, formatPersen, formatRupiah } from "@/lib/format";
 import { buildIllustrativeVolumeSnapshot, type MarketProvider, type MarketQuote } from "@/lib/market-data";
-import { snapToIdxTick } from "@/lib/trading-tools";
+import { IDX_REGULAR_MIN_PRICE, snapToIdxTick } from "@/lib/trading-tools";
 import { normalizeIdxTicker } from "@/lib/watchlist";
 
 export const PRICE_ALERTS_STORAGE_KEY = "stocksense:price-alerts:v1";
@@ -119,7 +119,7 @@ export function normalizeAlertThreshold(
   if (!Number.isFinite(rawThreshold) || rawThreshold <= 0) return null;
 
   if (condition === "PRICE_ABOVE" || condition === "PRICE_BELOW") {
-    if (rawThreshold < 50 || rawThreshold > 10_000_000) return null;
+    if (rawThreshold < IDX_REGULAR_MIN_PRICE || rawThreshold > 10_000_000) return null;
     return snapToIdxTick(rawThreshold, "nearest");
   }
 

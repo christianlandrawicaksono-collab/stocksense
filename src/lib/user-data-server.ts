@@ -54,7 +54,7 @@ import {
   type TradeJournalMap,
   type TradeStrategyTag,
 } from "./trade-journal";
-import { snapToIdxTick } from "./trading-tools";
+import { IDX_REGULAR_MIN_PRICE, snapToIdxTick } from "./trading-tools";
 import {
   MAX_CUSTOM_WATCHLIST,
   normalizeIdxTicker,
@@ -834,7 +834,7 @@ export async function replaceUserChartDrawings(
 
     for (const line of lines) {
       if (cleanLines.length >= MAX_DRAWINGS_PER_TICKER) break;
-      if (!Number.isFinite(line.price) || line.price < 50 || line.price > 10_000_000) continue;
+      if (!Number.isFinite(line.price) || line.price < IDX_REGULAR_MIN_PRICE || line.price > 10_000_000) continue;
       const price = snapToIdxTick(line.price, "nearest");
       if (seenPrices.has(price)) continue;
       seenPrices.add(price);

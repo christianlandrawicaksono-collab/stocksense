@@ -1569,6 +1569,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           isOpen={insertDrawer.open}
           initialTab={insertDrawer.tab}
           boardTheme={activeBoard.theme}
+          provider={provider}
           quotes={quotes}
           liveNewsItems={liveNewsItems}
           macroTickers={macroTickers}
