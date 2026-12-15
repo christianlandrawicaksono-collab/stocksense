@@ -22,7 +22,7 @@ import {
   type CanvasWorkspaceState,
 } from "./research-canvas";
 import { MAX_JOURNAL_ENTRIES, MAX_JOURNAL_NOTE_LENGTH, type TradeJournalMap } from "./trade-journal";
-import { snapToIdxTick } from "./trading-tools";
+import { IDX_REGULAR_MIN_PRICE, snapToIdxTick } from "./trading-tools";
 import { MAX_CUSTOM_WATCHLIST, MAX_WATCHLIST_NOTE_LENGTH, normalizeIdxTicker } from "./watchlist";
 
 export function isSafeHttpUrl(raw: string): boolean {
@@ -149,7 +149,7 @@ export const paperPendingOrderSchema = z.object({
   triggerPrice: z
     .number()
     .finite()
-    .min(50, "Harga pemicu minimal Rp 50.")
+    .min(IDX_REGULAR_MIN_PRICE, `Harga pemicu minimal Rp ${IDX_REGULAR_MIN_PRICE}.`)
     .max(10_000_000)
     .transform((val) => snapToIdxTick(val, "nearest")),
   lots: z.number().int().min(1, "Minimal 1 lot.").max(1_000_000),
@@ -193,7 +193,7 @@ export const chartHorizontalLineSchema = z.object({
   price: z
     .number()
     .finite()
-    .min(50, "Harga garis minimal Rp 50.")
+    .min(IDX_REGULAR_MIN_PRICE, `Harga garis minimal Rp ${IDX_REGULAR_MIN_PRICE}.`)
     .max(10_000_000)
     .transform((val) => snapToIdxTick(val, "nearest")),
   kind: z.enum(["support", "resistance", "note"]).default("note"),

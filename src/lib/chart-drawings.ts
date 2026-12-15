@@ -3,7 +3,7 @@
  * per ticker saham BEI, lengkap dengan fraksi tick IDX resmi.
  */
 
-import { snapToIdxTick } from "@/lib/trading-tools";
+import { IDX_REGULAR_MIN_PRICE, snapToIdxTick } from "@/lib/trading-tools";
 import { normalizeIdxTicker } from "@/lib/watchlist";
 
 export const CHART_DRAWINGS_STORAGE_KEY = "stocksense:chart-drawings:v1";
@@ -63,7 +63,7 @@ export function sanitizeChartDrawingsMap(raw: unknown): ChartDrawingsMap {
       if (!item || typeof item !== "object") continue;
       const r = item as Record<string, unknown>;
       const rawPrice = Number(r.price);
-      if (!Number.isFinite(rawPrice) || rawPrice < 50 || rawPrice > 10_000_000) continue;
+      if (!Number.isFinite(rawPrice) || rawPrice < IDX_REGULAR_MIN_PRICE || rawPrice > 10_000_000) continue;
 
       const price = snapToIdxTick(rawPrice, "nearest");
       if (seenPrices.has(price)) continue;
@@ -121,7 +121,7 @@ export function addHorizontalDrawingToMap(
   }
 ): { map: ChartDrawingsMap; added: ChartHorizontalLine | null } {
   const ticker = normalizeIdxTicker(rawTicker);
-  if (!ticker || !Number.isFinite(params.price) || params.price < 50) {
+  if (!ticker || !Number.isFinite(params.price) || params.price < IDX_REGULAR_MIN_PRICE) {
     return { map, added: null };
   }
 

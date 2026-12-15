@@ -16,6 +16,7 @@ import {
   computeClassicPivotPoints,
   computeIdxAraArbBounds,
   evaluateTechnicalSignals,
+  type IdxBoardRegime,
 } from "@/lib/trading-tools";
 import type { MarketHistoryPoint, MarketQuote } from "@/lib/market-data";
 import { STOCKS_DATA } from "@/data/stocksData";
@@ -41,6 +42,28 @@ const RADAR_CX = 104;
 const RADAR_CY = 88;
 const RADAR_MAX_R = 54;
 
+const BOARD_REGIME_OPTIONS: readonly {
+  id: IdxBoardRegime;
+  label: string;
+  title: string;
+}[] = [
+  {
+    id: "regular_asymmetric_7",
+    label: "Reg 7%",
+    title: "Papan Reguler Aktif (SK BEI Kep-00158/BEI/10-2026: ARB 7% / flat Rp 1 untuk ≤Rp14)",
+  },
+  {
+    id: "regular_15",
+    label: "Reg 15%",
+    title: "Papan Reguler Simetris (ARB 15%)",
+  },
+  {
+    id: "fca_10",
+    label: "FCA 10%",
+    title: "Papan Pemantauan Khusus / Full Call Auction (ARA/ARB 10%)",
+  },
+];
+
 function polarPoint(angleDeg: number, r: number): { x: number; y: number } {
   const rad = (angleDeg * Math.PI) / 180;
   return {
@@ -65,6 +88,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
   const [activeTab, setActiveTab] = useState<AnalyticsTabId>("snowflake");
   const [hoveredAxisIdx, setHoveredAxisIdx] = useState<number | null>(null);
   const [appliedTargetHint, setAppliedTargetHint] = useState<string | null>(null);
+  const [boardRegime, setBoardRegime] = useState<IdxBoardRegime>("regular_asymmetric_7");
 
   const curated = useMemo(
     () => STOCKS_DATA.find((s) => s.ticker === ticker) ?? null,
@@ -86,8 +110,10 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
       quote && !quote.isFallback && quote.dividendYield !== undefined && quote.dividendYield >= 0
         ? quote.dividendYield
         : curated?.dividendYield ?? 0;
-    const activeRoe = curated?.roe ?? quote?.roe;
-    const activeDer = curated?.der ?? quote?.der;
+    const activeRoe =
+      !quote?.isFallback && quote?.roe !== undefined ? quote.roe : curated?.roe ?? quote?.roe;
+    const activeDer =
+      !quote?.isFallback && quote?.der !== undefined ? quote.der : curated?.der ?? quote?.der;
     const sector = curated?.sector || quote?.sector || "Bursa Efek Indonesia";
 
     const pillars = evaluateStockHealthPillars({
@@ -182,8 +208,8 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
 
   // 4. IDX ARA / ARB & Fraksi Tick Bounds
   const araArb = useMemo(
-    () => computeIdxAraArbBounds(prevClose, activePrice),
-    [prevClose, activePrice]
+    () => computeIdxAraArbBounds(prevClose, activePrice, boardRegime),
+    [prevClose, activePrice, boardRegime]
   );
 
   const handleQuickTargetClick = (price: number, label: string) => {
@@ -695,14 +721,40 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
               </span>
             </div>
 
+            <div
+              className="grid grid-cols-3 gap-0.5 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[9.5px] font-mono"
+              role="group"
+              aria-label="Pilih rezim batas ARA dan ARB BEI"
+            >
+              {BOARD_REGIME_OPTIONS.map((opt) => {
+                const isActive = boardRegime === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={opt.title}
+                    aria-pressed={isActive}
+                    onClick={() => setBoardRegime(opt.id)}
+                    className={`py-1 rounded text-center transition ${
+                      isActive
+                        ? "bg-[#161C29] text-[#2DD4BF] font-semibold border border-[#2DD4BF]/30"
+                        : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Thermometer ARB <-> ARA */}
             <div className="p-2 rounded-md bg-[#0B0E15] border border-white/[0.06] space-y-1.5 font-mono tnum">
               <div className="flex items-center justify-between text-[10px]">
                 <span className="text-[#EF4444] font-semibold">
-                  ARB (-{araArb.arbPercent}%) {formatRupiah(araArb.arbPrice)}
+                  ARB ({araArb.isFlatArb ? "-Rp1" : `-${araArb.arbPercent}%`}) {formatRupiah(araArb.arbPrice)}
                 </span>
                 <span className="text-[#22C55E] font-semibold">
-                  ARA (+{araArb.araPercent}%) {formatRupiah(araArb.araPrice)}
+                  ARA ({araArb.isFlatAra ? "+Rp1" : `+${araArb.araPercent}%`}) {formatRupiah(araArb.araPrice)}
                 </span>
               </div>
 

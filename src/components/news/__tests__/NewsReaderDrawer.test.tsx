@@ -1,0 +1,110 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { LiveMarketNewsItem } from "@/types/market";
+
+vi.mock("@/components/auth/UserDataProvider", () => ({
+  useUserCloudData: () => ({
+    pinNewsToCanvas: vi.fn(),
+  }),
+}));
+
+const getCatalystsLedgerMock = vi.fn().mockResolvedValue({
+  provider: "yahoo",
+  events: [],
+  isFallback: false,
+  timestamp: "2026-12-15T02:00:00.000Z",
+});
+
+vi.mock("@/lib/market-data", () => ({
+  getCatalystsLedger: (...args: unknown[]) => getCatalystsLedgerMock(...args),
+}));
+
+import { NewsReaderDrawer } from "../NewsReaderDrawer";
+
+const BASE_STORY: LiveMarketNewsItem = {
+  id: "story-bbca-1",
+  title: "Kredit Perbankan Tumbuh Solid Menopang BBCA",
+  summary: "Pertumbuhan kredit korporasi mendorong kinerja laba bersih.",
+  link: "https://example.com/bbca-news",
+  publisher: "CNBC Indonesia",
+  publishedAt: "2026-12-15T01:30:00.000Z",
+  publishedWib: "15 Des 2026, 08.30 WIB",
+  category: "CORPORATE",
+  sentiment: "BULLISH",
+  tickers: ["BBCA", "BMRI"],
+};
+
+describe("NewsReaderDrawer keyboard guards, focus trap, and catalyst caching", () => {
+  beforeEach(() => {
+    getCatalystsLedgerMock.mockClear();
+  });
+
+  it("ignores browser Alt+Arrow navigation shortcuts while allowing plain Arrow navigation", () => {
+    const onNavigateStory = vi.fn();
+    render(
+      <NewsReaderDrawer
+        story={BASE_STORY}
+        storyIndex={1}
+        totalStories={3}
+        watchlistSet={new Set()}
+        onClose={vi.fn()}
+        onNavigateStory={onNavigateStory}
+        onSelectStockFromNews={vi.fn()}
+      />
+    );
+
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    fireEvent.keyDown(window, { key: "ArrowRight", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "ArrowLeft", metaKey: true });
+    expect(onNavigateStory).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(onNavigateStory).toHaveBeenCalledWith("next");
+
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(onNavigateStory).toHaveBeenCalledWith("prev");
+  });
+
+  it("traps Tab focus inside the modal drawer and avoids re-fetching catalysts when story reference updates with same id", async () => {
+    const { rerender } = render(
+      <NewsReaderDrawer
+        story={BASE_STORY}
+        storyIndex={1}
+        totalStories={3}
+        watchlistSet={new Set()}
+        onClose={vi.fn()}
+        onNavigateStory={vi.fn()}
+        onSelectStockFromNews={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(getCatalystsLedgerMock).toHaveBeenCalledTimes(1);
+    });
+
+    // Re-render with a fresh object reference representing a background poll for the same story
+    rerender(
+      <NewsReaderDrawer
+        story={{ ...BASE_STORY }}
+        storyIndex={1}
+        totalStories={3}
+        watchlistSet={new Set()}
+        onClose={vi.fn()}
+        onNavigateStory={vi.fn()}
+        onSelectStockFromNews={vi.fn()}
+      />
+    );
+
+    expect(getCatalystsLedgerMock).toHaveBeenCalledTimes(1);
+
+    const closeBtn = screen.getByRole("button", { name: /Tutup panel pratinjau berita/i });
+    const nextBtn = screen.getByRole("button", { name: /Berikutnya/i });
+
+    closeBtn.focus();
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(nextBtn);
+
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(closeBtn);
+  });
+});

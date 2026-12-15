@@ -1,5 +1,5 @@
 import { IDX_BUY_FEE_RATE } from "@/lib/paper-trading";
-import { IDX_LOT_SIZE, snapToIdxTick } from "@/lib/trading-tools";
+import { IDX_LOT_SIZE, IDX_REGULAR_MIN_PRICE, snapToIdxTick } from "@/lib/trading-tools";
 import { normalizeIdxTicker } from "@/lib/watchlist";
 
 export const PAPER_PENDING_ORDERS_STORAGE_KEY = "stocksense:paper-pending-orders:v1";
@@ -57,8 +57,11 @@ export function validateAndBuildPendingOrder(params: {
   if (!Number.isFinite(lots) || lots <= 0) {
     return { ok: false, error: "Jumlah lot minimal 1 lot." };
   }
-  if (!Number.isFinite(params.rawTriggerPrice) || params.rawTriggerPrice < 50) {
-    return { ok: false, error: "Harga pemicu minimal Rp 50 (batas papan reguler BEI)." };
+  if (!Number.isFinite(params.rawTriggerPrice) || params.rawTriggerPrice < IDX_REGULAR_MIN_PRICE) {
+    return {
+      ok: false,
+      error: `Harga pemicu minimal Rp ${IDX_REGULAR_MIN_PRICE} (batas papan reguler BEI).`,
+    };
   }
 
   const triggerPrice = snapToIdxTick(params.rawTriggerPrice, "nearest");
@@ -159,7 +162,7 @@ export function parsePendingOrdersJson(raw: string | null | undefined): PaperPen
         !Number.isFinite(lots) ||
         lots <= 0 ||
         !Number.isFinite(triggerPrice) ||
-        triggerPrice < 50
+        triggerPrice < IDX_REGULAR_MIN_PRICE
       ) {
         continue;
       }

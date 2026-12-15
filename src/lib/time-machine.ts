@@ -1,5 +1,5 @@
 import type { MarketHistoryPoint } from "@/lib/market-data";
-import { snapToIdxTick } from "@/lib/trading-tools";
+import { IDX_REGULAR_MIN_PRICE, snapToIdxTick } from "@/lib/trading-tools";
 
 export type TimeMachineRegime = "normal" | "high_vol" | "bear_stress";
 
@@ -257,7 +257,7 @@ export function runTimeMachineSimulation(
     "floor"
   );
   if (stopLossPrice >= entryPrice) {
-    stopLossPrice = Math.max(50, snapToIdxTick(entryPrice * 0.95, "floor"));
+    stopLossPrice = Math.max(IDX_REGULAR_MIN_PRICE, snapToIdxTick(entryPrice * 0.95, "floor"));
   }
 
   const cal = extractReturnCalibration(input.historyPoints, input.sector);
@@ -275,7 +275,7 @@ export function runTimeMachineSimulation(
   // Price vertical bounds cover comfortably around SL .. TP & 2.4-sigma dispersion
   const horizonStdMove = effectiveAnnualVol * Math.sqrt(horizonDays / 252);
   const minGridPrice = Math.max(
-    50,
+    IDX_REGULAR_MIN_PRICE,
     Math.min(stopLossPrice * 0.88, entryPrice * Math.exp(-2.35 * horizonStdMove))
   );
   const maxGridPrice = Math.max(
@@ -336,7 +336,7 @@ export function runTimeMachineSimulation(
         stepLogReturn = muStep + sigStep * randNormal(rng) * shockScale;
       }
 
-      px = Math.max(50, px * Math.exp(stepLogReturn));
+      px = Math.max(IDX_REGULAR_MIN_PRICE, px * Math.exp(stepLogReturn));
       dayBuckets[d][p] = px;
       if (pathArr) pathArr[d] = px;
 

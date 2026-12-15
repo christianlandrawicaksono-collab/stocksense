@@ -159,7 +159,7 @@ describe("User payload validation & security schemas", () => {
           id: "ord-bad",
           ticker: "BBCA",
           kind: "LIMIT_BUY",
-          triggerPrice: 10, // below Rp 50 IDX floor
+          triggerPrice: 0, // below Rp 1 IDX regular floor
           lots: 5,
         },
       ],
@@ -419,7 +419,7 @@ describe("Custom Price & Volume Alert rules schema validation", () => {
             id: "bad-1",
             ticker: "BBCA",
             condition: "PRICE_BELOW",
-            threshold: 20, // below Rp 50 IDX regular floor
+            threshold: 0, // below Rp 1 IDX regular floor
           },
         ],
       }).success

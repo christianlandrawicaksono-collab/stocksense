@@ -1,12 +1,17 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Activity, Newspaper, Plus, Search, TrendingUp, Video, X } from "lucide-react";
 import { LIVE_MARKET_TICKERS } from "@/data/macroData";
 import { STOCKS_DATA } from "@/data/stocksData";
 import { formatPersen, formatRupiah } from "@/lib/format";
 import { IDX_LQ45_UNIVERSE } from "@/lib/idx-universe";
-import type { MarketQuote } from "@/lib/market-data";
+import {
+  searchStocks,
+  type MarketProvider,
+  type MarketQuote,
+  type StockSearchItem,
+} from "@/lib/market-data";
 import type { NewsVideoItem } from "@/lib/news-video";
 import { MACRO_TRANSMISSION_HINTS, type CanvasTheme } from "@/lib/research-canvas";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
@@ -17,6 +22,7 @@ interface CanvasInsertDrawerProps {
   isOpen: boolean;
   initialTab: CanvasInsertTab;
   boardTheme: CanvasTheme;
+  provider?: MarketProvider;
   quotes: Record<string, MarketQuote>;
   liveNewsItems: LiveMarketNewsItem[];
   macroTickers?: readonly MarketTickerItem[];
@@ -36,6 +42,7 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
   isOpen,
   initialTab,
   boardTheme,
+  provider = "illustrative",
   quotes,
   liveNewsItems,
   macroTickers = [],
@@ -52,8 +59,44 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
 }) => {
   const [tab, setTab] = useState<CanvasInsertTab>(initialTab);
   const [query, setQuery] = useState<string>("");
+  const [remoteSearchState, setRemoteSearchState] = useState<{
+    query: string;
+    items: StockSearchItem[];
+  }>({ query: "", items: [] });
 
   const isWarm = boardTheme === "warm";
+  const trimmedLowerQuery = query.trim().toLowerCase();
+  const shouldRemoteSearch =
+    isOpen && tab === "stock" && provider === "yahoo" && trimmedLowerQuery.length >= 2;
+  const isRemoteSearching =
+    shouldRemoteSearch && remoteSearchState.query !== trimmedLowerQuery;
+
+  useEffect(() => {
+    if (!shouldRemoteSearch) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void searchStocks(trimmedLowerQuery, controller.signal)
+        .then((items) => {
+          if (controller.signal.aborted) return;
+          setRemoteSearchState({
+            query: trimmedLowerQuery,
+            items,
+          });
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          setRemoteSearchState({
+            query: trimmedLowerQuery,
+            items: [],
+          });
+        });
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [shouldRemoteSearch, trimmedLowerQuery]);
 
   const stockCandidates = useMemo(() => {
     const map = new Map<
@@ -93,16 +136,29 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
         });
       }
     }
+    if (shouldRemoteSearch && remoteSearchState.query === trimmedLowerQuery) {
+      for (const r of remoteSearchState.items) {
+        const ticker = r.ticker.trim().toUpperCase();
+        if (!/^[A-Z]{4}$/.test(ticker) || map.has(ticker)) continue;
+        const q = quotes[ticker];
+        map.set(ticker, {
+          ticker,
+          name: q?.name || r.name || ticker,
+          sector: q?.sector || r.sector || "Saham BEI",
+          price: q?.price ?? 0,
+          changePct: q?.changePercent ?? 0,
+        });
+      }
+    }
     const list = Array.from(map.values());
-    const trimmed = query.trim().toLowerCase();
-    if (!trimmed) return list;
+    if (!trimmedLowerQuery) return list;
     return list.filter(
       (item) =>
-        item.ticker.toLowerCase().includes(trimmed) ||
-        item.name.toLowerCase().includes(trimmed) ||
-        item.sector.toLowerCase().includes(trimmed)
+        item.ticker.toLowerCase().includes(trimmedLowerQuery) ||
+        item.name.toLowerCase().includes(trimmedLowerQuery) ||
+        item.sector.toLowerCase().includes(trimmedLowerQuery)
     );
-  }, [quotes, query]);
+  }, [quotes, trimmedLowerQuery, shouldRemoteSearch, remoteSearchState]);
 
   const customTickerCandidate = useMemo(() => {
     const upper = query.trim().toUpperCase();
@@ -239,9 +295,19 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
       </div>
 
       {/* Results List */}
-      <div className="flex-1 overflow-y-auto terminal-scroll divide-y divide-current/10">
+      <div
+        data-testid="canvas-insert-results"
+        className={`flex-1 overflow-y-auto divide-y divide-current/10 ${
+          isWarm ? "warm-scroll" : "terminal-scroll"
+        }`}
+      >
         {tab === "stock" && (
           <>
+            {isRemoteSearching && (
+              <div className="px-3 py-2 text-[11px] font-mono opacity-65">
+                Mencari emiten BEI...
+              </div>
+            )}
             {customTickerCandidate && (
               <button
                 type="button"
@@ -311,6 +377,13 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
                 </button>
               );
             })}
+            {!isRemoteSearching &&
+              !customTickerCandidate &&
+              stockCandidates.length === 0 && (
+                <div className="p-6 text-center text-xs opacity-60">
+                  Emiten tidak ditemukan. Ketik 4 huruf kode saham BEI atau kata kunci lain.
+                </div>
+              )}
           </>
         )}
 

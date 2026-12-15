@@ -53,7 +53,7 @@ import {
   type MacdPoint,
 } from "@/lib/technical-indicators";
 import type { TimeMachineTradeSetup } from "@/lib/time-machine";
-import { snapToIdxTick } from "@/lib/trading-tools";
+import { IDX_REGULAR_MIN_PRICE, snapToIdxTick } from "@/lib/trading-tools";
 import {
   AlertCircle,
   AlertTriangle,
@@ -1205,7 +1205,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       const mode = drawModeRef.current;
       if (mode === "none" || !param.point || !mainSeriesRef.current) return;
       const rawPrice = mainSeriesRef.current.coordinateToPrice(param.point.y);
-      if (rawPrice === null || !Number.isFinite(rawPrice) || rawPrice < 50) return;
+      if (rawPrice === null || !Number.isFinite(rawPrice) || rawPrice < IDX_REGULAR_MIN_PRICE) return;
 
       const snapped = snapToIdxTick(rawPrice, "nearest");
       const activeTkr = tickerRef.current.trim().toUpperCase();

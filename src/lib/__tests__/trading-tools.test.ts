@@ -5,6 +5,7 @@ import {
   computeRiskRewardPlan,
   evaluateTechnicalSignals,
   getIdxTickSize,
+  IDX_REGULAR_MIN_PRICE,
   snapToIdxTick,
   stepIdxTicks,
 } from "../trading-tools";
@@ -21,19 +22,47 @@ describe("trading-tools IDX helpers", () => {
     expect(stepIdxTicks(4990, 1)).toBe(5000);
   });
 
-  it("computes IDX ARA/ARB bounds cleanly across price tiers", () => {
+  it("computes IDX ARA/ARB bounds cleanly across price tiers and BEI 2026 regimes", () => {
+    // Default regime: regular_asymmetric_7 (SK BEI Kep-00158/BEI/10-2026)
     const bbca = computeIdxAraArbBounds(6000, 6000)!;
+    expect(bbca.regime).toBe("regular_asymmetric_7");
     expect(bbca.araPercent).toBe(20);
-    expect(bbca.arbPercent).toBe(15);
+    expect(bbca.arbPercent).toBe(7);
     expect(bbca.araPrice).toBe(7200);
-    expect(bbca.arbPrice).toBe(5100);
+    // 6000 * 0.93 = 5580 -> snapped ceil to Rp 25 tick fraction above Rp 5000 = 5600
+    expect(bbca.arbPrice).toBe(5600);
     expect(bbca.upTicks).toEqual([6025, 6050, 6075]);
     expect(bbca.downTicks).toEqual([5975, 5950, 5925]);
 
-    const midTier = computeIdxAraArbBounds(1000, 1000)!;
-    expect(midTier.araPercent).toBe(25);
-    expect(midTier.araPrice).toBe(1250);
-    expect(midTier.arbPrice).toBe(850);
+    // Legacy / 15% regime check
+    const midTier15 = computeIdxAraArbBounds(1000, 1000, "regular_15")!;
+    expect(midTier15.araPercent).toBe(25);
+    expect(midTier15.arbPercent).toBe(15);
+    expect(midTier15.araPrice).toBe(1250);
+    expect(midTier15.arbPrice).toBe(850);
+
+    // Sub-Rp50 minimum Rp1 rules (Kep-00136/BEI/09-2026 & Kep-00158/BEI/10-2026)
+    expect(IDX_REGULAR_MIN_PRICE).toBe(1);
+    expect(snapToIdxTick(12.4, "nearest")).toBe(12);
+    expect(stepIdxTicks(2, -5)).toBe(1);
+
+    const tier1to10 = computeIdxAraArbBounds(8, 8, "regular_asymmetric_7")!;
+    expect(tier1to10.araPrice).toBe(9);
+    expect(tier1to10.arbPrice).toBe(7);
+    expect(tier1to10.isFlatAra).toBe(true);
+    expect(tier1to10.isFlatArb).toBe(true);
+
+    const tier11to14 = computeIdxAraArbBounds(12, 12, "regular_asymmetric_7")!;
+    expect(tier11to14.araPercent).toBe(35);
+    expect(tier11to14.araPrice).toBe(16);
+    expect(tier11to14.arbPrice).toBe(11);
+    expect(tier11to14.isFlatArb).toBe(true);
+
+    const fca = computeIdxAraArbBounds(100, 100, "fca_10")!;
+    expect(fca.araPercent).toBe(10);
+    expect(fca.arbPercent).toBe(10);
+    expect(fca.araPrice).toBe(110);
+    expect(fca.arbPrice).toBe(90);
   });
 
   it("calculates classic pivot points snapped to IDX ticks", () => {
