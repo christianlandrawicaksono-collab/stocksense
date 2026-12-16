@@ -498,6 +498,7 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
                   currentPrice={quickRailStockMeta.price}
                   fairValuePrice={quickRailStockMeta.targetMeanPrice}
                   quotes={quotes}
+                  liveNewsItems={liveNewsItems}
                   onSelectTicker={onSelectTicker}
                   syncedTradeSetup={timeMachineToDeskSetup}
                   ihsgChangePercent={ihsgChangePercent}
@@ -618,6 +619,7 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
                   currentPrice={quickRailStockMeta.price}
                   fairValuePrice={quickRailStockMeta.targetMeanPrice}
                   quotes={quotes}
+                  liveNewsItems={liveNewsItems}
                   onSelectTicker={(t) => {
                     onSelectTicker(t);
                     setIsMobileDeskDrawerOpen(false);

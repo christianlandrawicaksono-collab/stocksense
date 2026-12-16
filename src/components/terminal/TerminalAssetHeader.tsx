@@ -3,6 +3,7 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   Copy,
@@ -14,6 +15,7 @@ import {
   StickyNote,
   Target,
 } from "lucide-react";
+import type { IdxNotationDetectionResult } from "@/lib/idx-notations";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { MarketStatus } from "@/lib/market-hours";
 import {
@@ -79,6 +81,7 @@ interface TerminalAssetHeaderProps {
   onToggleMarketStats: () => void;
   isQuickRailOpen?: boolean;
   onToggleQuickRail?: () => void;
+  notationAssessment?: IdxNotationDetectionResult | null;
 }
 
 export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
@@ -118,6 +121,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
   onToggleMarketStats,
   isQuickRailOpen = false,
   onToggleQuickRail,
+  notationAssessment = null,
 }) => {
   return (
     <>
@@ -133,6 +137,21 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
               <span className="px-1.5 py-0.5 rounded-[2px] text-[10.5px] font-sans bg-[#131924] text-slate-300 border border-[#1B2230]">
                 {stock.sector}
               </span>
+              {notationAssessment?.hasWarning && notationAssessment.primaryLabel && (
+                <span
+                  title={notationAssessment.signals
+                    .map((s) => `${s.badgeLabel}: ${s.summary} [${s.epistemic.sourceLabel}]`)
+                    .join(" | ")}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border text-[10px] font-mono font-semibold ${
+                    notationAssessment.signals.some((s) => s.severity === "high")
+                      ? "bg-rose-500/15 border-rose-500/45 text-rose-300"
+                      : "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                  }`}
+                >
+                  <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{notationAssessment.primaryLabel}</span>
+                </span>
+              )}
               <span className="text-xs text-slate-400 truncate max-w-[260px] hidden md:inline">
                 {isMissingYahooTicker
                   ? "Emiten tidak terdaftar di BEI / Yahoo Finance"

@@ -43,6 +43,8 @@ import {
   snapToIdxTick,
 } from "@/lib/trading-tools";
 import type { MarketQuote } from "@/lib/market-data";
+import { detectIdxNotationAndFca } from "@/lib/idx-notations";
+import type { LiveMarketNewsItem } from "@/types/market";
 import { STOCKS_DATA } from "@/data/stocksData";
 import { PortfolioAnalyticsPanel } from "./PortfolioAnalyticsPanel";
 import {
@@ -59,6 +61,7 @@ interface RightTradingDeskDockProps {
   currentPrice: number;
   fairValuePrice?: number;
   quotes: Record<string, MarketQuote>;
+  liveNewsItems?: readonly LiveMarketNewsItem[];
   onSelectTicker: (ticker: string) => void;
   syncedTradeSetup?: TimeMachineTradeSetup | null;
   onOpenTimeMachine?: (setup: TimeMachineTradeSetup) => void;
@@ -82,12 +85,22 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
   currentPrice,
   fairValuePrice,
   quotes,
+  liveNewsItems = [],
   onSelectTicker,
   syncedTradeSetup = null,
   onOpenTimeMachine,
   ihsgChangePercent,
 }) => {
   const shouldReduceMotion = useReducedMotion();
+  const notationAssessment = useMemo(
+    () =>
+      detectIdxNotationAndFca({
+        ticker,
+        price: currentPrice,
+        liveNews: liveNewsItems,
+      }),
+    [ticker, currentPrice, liveNewsItems]
+  );
 
   // --- Trade Journal Store (Cloud when authenticated, localStorage when Guest) ---
   const [selectedStrategy, setSelectedStrategy] = useState<TradeStrategyTag>("VALUE");
@@ -393,6 +406,23 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
               {rrPlan.qualityLabel}
             </span>
           </div>
+
+          {notationAssessment.hasWarning && notationAssessment.primaryLabel && (
+            <div
+              className={`p-2 rounded border text-[10px] space-y-0.5 ${
+                notationAssessment.signals.some((s) => s.severity === "high")
+                  ? "bg-rose-500/10 border-rose-500/35 text-rose-200"
+                  : "bg-amber-500/10 border-amber-500/35 text-amber-200"
+              }`}
+            >
+              <div className="font-mono font-semibold">{notationAssessment.primaryLabel}</div>
+              <p className="text-[9.5px] opacity-90 leading-snug">
+                {notationAssessment.isLikelyFca
+                  ? "Waspadai batas auto-rejection 10% (FCA) & cek likuiditas antrean sebelum kirim order."
+                  : notationAssessment.signals[0]?.summary}
+              </p>
+            </div>
+          )}
 
           {/* Modal & Risiko % */}
           <div className="space-y-1.5">

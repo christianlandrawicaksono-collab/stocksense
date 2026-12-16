@@ -35,6 +35,11 @@ import {
   type MoverFilterMode,
   type OverviewUniverseScope,
 } from "@/lib/market-overview";
+import {
+  IDX_THEMATIC_BASKETS,
+  getThematicBasketTickers,
+  type IdxThematicBasketId,
+} from "@/lib/idx-universe";
 import type { ScreenerStockRow } from "@/lib/stock-screener";
 import type { WatchlistEntryMeta } from "@/lib/watchlist";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
@@ -141,6 +146,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
   const [chartRange, setChartRange] = useState<"3Bl" | "6Bl" | "1Th">("3Bl");
   const [universeScope, setUniverseScope] = useState<OverviewUniverseScope>("idx30");
   const [selectedSector, setSelectedSector] = useState<string>("ALL");
+  const [thematicBasket, setThematicBasket] = useState<IdxThematicBasketId | "ALL">("ALL");
   const [heatmapViewMode, setHeatmapViewMode] = useState<"treemap" | "grid">("treemap");
   const [moverMode, setMoverMode] = useState<MoverFilterMode>("gainers");
   const [compactSubTab, setCompactSubTab] = useState<
@@ -328,7 +334,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
     };
   }, [normalizedBenchmarks, compact, compactSubTab]);
 
-  const stockPool = useMemo(
+  const rawStockPool = useMemo(
     () =>
       buildOverviewStockPool({
         customWatchlist,
@@ -340,6 +346,12 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
       }),
     [customWatchlist, quotes, provider, watchlistNotes, universeScope, activeUniverseRows]
   );
+
+  const stockPool = useMemo(() => {
+    const basketTickers = getThematicBasketTickers(thematicBasket);
+    if (!basketTickers) return rawStockPool;
+    return rawStockPool.filter((item) => basketTickers.has(item.ticker));
+  }, [rawStockPool, thematicBasket]);
 
   const sectorHeatmap = useMemo(() => buildSectorHeatmap(stockPool), [stockPool]);
   const sectorNames = useMemo(() => sectorHeatmap.map((s) => s.sector), [sectorHeatmap]);
@@ -500,6 +512,44 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
         </div>
 
         {/* Konten Sub-Tab Compact */}
+        {compactSubTab === "heatmap" && (
+          <div className="flex flex-wrap items-center gap-1 pb-0.5">
+            <button
+              type="button"
+              onClick={() => setThematicBasket("ALL")}
+              className={`px-1.5 py-0.5 rounded border text-[9.5px] transition ${
+                thematicBasket === "ALL"
+                  ? "bg-[#161C29] border-[#2DD4BF]/40 text-[#2DD4BF] font-semibold"
+                  : "bg-[#080A0F] border-white/[0.07] text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Semua Tema
+            </button>
+            {IDX_THEMATIC_BASKETS.map((b) => {
+              const isSelected = thematicBasket === b.id;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    setThematicBasket(isSelected ? "ALL" : b.id);
+                    if (!isSelected && universeScope === "idx30") {
+                      setUniverseScope("lq45");
+                    }
+                  }}
+                  title={b.description}
+                  className={`px-1.5 py-0.5 rounded border text-[9.5px] transition ${
+                    isSelected
+                      ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
+                      : "bg-[#080A0F] border-white/[0.07] text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {b.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {compactSubTab === "heatmap" && (
           heatmapViewMode === "treemap" ? (
             <div className="flex-1 min-h-0">
@@ -936,6 +986,29 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
               </span>
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
+              {IDX_THEMATIC_BASKETS.map((b) => {
+                const isSelected = thematicBasket === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      setThematicBasket(isSelected ? "ALL" : b.id);
+                      if (!isSelected && universeScope === "idx30") {
+                        setUniverseScope("lq45");
+                      }
+                    }}
+                    title={b.description}
+                    className={`px-1.5 py-0.5 rounded border text-[10px] transition ${
+                      isSelected
+                        ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
+                        : "bg-[#080B10] border-[#20293A] text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    {b.shortLabel}
+                  </button>
+                );
+              })}
               <div
                 className="inline-flex bg-[#080B10] p-0.5 rounded border border-[#20293A] text-[10.5px]"
                 role="group"

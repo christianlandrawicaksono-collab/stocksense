@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   IDX_LQ45_UNIVERSE,
+  IDX_THEMATIC_BASKETS,
+  IDX_UNIVERSE_BY_TICKER,
   getIdxUniverseEntries,
   getIdxUniverseTickers,
 } from "@/lib/idx-universe";
@@ -182,5 +184,28 @@ describe("Quantitative Stock Screener Engine", () => {
       40
     );
     expect(ticks.map((t) => t.label)).toEqual(["0", "50"]);
+  });
+
+  it("defines 5 valid IDX thematic baskets and filters screener rows by thematicBasket", () => {
+    expect(IDX_THEMATIC_BASKETS).toHaveLength(5);
+    for (const basket of IDX_THEMATIC_BASKETS) {
+      expect(basket.tickers.length).toBeGreaterThanOrEqual(5);
+      for (const ticker of basket.tickers) {
+        expect(IDX_UNIVERSE_BY_TICKER.has(ticker)).toBe(true);
+      }
+    }
+
+    const filtered = filterAndSortScreenerRows(allRows, {
+      ...DEFAULT_SCREENER_FILTERS,
+      thematicBasket: "hilirisasi_mineral",
+    });
+    expect(filtered.map((r) => r.ticker).sort()).toEqual([
+      "AMMN",
+      "ANTM",
+      "INCO",
+      "MBMA",
+      "MDKA",
+      "UNTR",
+    ]);
   });
 });

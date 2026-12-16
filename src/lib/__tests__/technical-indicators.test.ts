@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildChartEventMarkers,
   computeBollingerBands,
   computeEMA,
   computeMACD,
   computeRSI,
+  computeVisibleVolumeProfile,
 } from "@/lib/technical-indicators";
 
 describe("technical-indicators (computeRSI)", () => {
@@ -115,5 +117,90 @@ describe("technical-indicators (EMA, Bollinger Bands, MACD)", () => {
       macd[macd.length - 1].macd - macd[macd.length - 1].signal,
       1
     );
+  });
+});
+
+describe("technical-indicators (Volume Profile & Chart Event Markers)", () => {
+  it("computes visible Volume Profile with POC, 70% Value Area (VAL..VAH), and graceful flat/empty guards", () => {
+    expect(computeVisibleVolumeProfile([], 20)).toBeNull();
+    expect(
+      computeVisibleVolumeProfile([{ time: "2026-01-02", close: 5000, volume: 0 }], 20)
+    ).toBeNull();
+
+    const flat = computeVisibleVolumeProfile(
+      [
+        { time: "2026-01-02", open: 5000, high: 5000, low: 5000, close: 5000, volume: 10_000 },
+        { time: "2026-01-03", open: 5000, high: 5000, low: 5000, close: 5000, volume: 5_000 },
+      ],
+      16
+    );
+    expect(flat).not.toBeNull();
+    expect(flat!.pocPrice).toBe(5000);
+    expect(flat!.totalVolume).toBe(15_000);
+
+    // Clustered high volume around 5100..5200 out of 5000..5500
+    const bars = [
+      { time: "2026-02-02", open: 5000, high: 5080, low: 5000, close: 5060, volume: 1_000_000 },
+      { time: "2026-02-03", open: 5100, high: 5220, low: 5090, close: 5200, volume: 8_000_000 },
+      { time: "2026-02-04", open: 5180, high: 5210, low: 5100, close: 5120, volume: 7_000_000 },
+      { time: "2026-02-05", open: 5220, high: 5500, low: 5220, close: 5480, volume: 2_000_000 },
+    ];
+    const vp = computeVisibleVolumeProfile(bars, 10);
+    expect(vp).not.toBeNull();
+    expect(vp!.bins).toHaveLength(10);
+    expect(vp!.totalVolume).toBeCloseTo(18_000_000, 0);
+    expect(vp!.pocPrice).toBeGreaterThanOrEqual(5050);
+    expect(vp!.pocPrice).toBeLessThanOrEqual(5250);
+    expect(vp!.valPrice).toBeLessThanOrEqual(vp!.pocPrice);
+    expect(vp!.vahPrice).toBeGreaterThanOrEqual(vp!.pocPrice);
+  });
+
+  it("merges dividends, catalysts, and news into strictly ascending chart markers", () => {
+    const bars = [
+      { time: "2026-03-02", dividend: 250 },
+      { time: "2026-03-04" },
+      { time: "2026-03-06" },
+      { time: "2026-03-09" },
+    ];
+
+    const markers = buildChartEventMarkers(
+      bars,
+      [
+        { id: "cat-1", kind: "EARNINGS", title: "Rilis Laba FY25", dateIso: "2026-03-06" },
+        // Weekend event snaps cleanly within +/-6d onto existing bar
+        { id: "cat-2", kind: "RUPS", title: "RUPS Tahunan", dateIso: "2026-03-08" },
+        // Distant future catalyst must not fabricate non-existent chart times
+        { id: "cat-future", kind: "EARNINGS", title: "Q4 Next Year", dateIso: "2027-02-01" },
+      ],
+      [
+        {
+          id: "news-1",
+          title: "Ekspansi Pabrik Baru Resmi Beroperasi",
+          publishedAt: "2026-03-04T09:15:00.000Z",
+          publisher: "Kontan",
+          link: "https://example.com/news-1",
+        },
+        {
+          id: "news-same-day",
+          title: "Dividen Tunai Cair Hari Ini",
+          publishedAt: "2026-03-02T03:00:00.000Z",
+          publisher: "CNBC Indonesia",
+        },
+      ]
+    );
+
+    expect(markers).toHaveLength(4);
+    expect(markers.map((m) => m.time)).toEqual([
+      "2026-03-02",
+      "2026-03-04",
+      "2026-03-06",
+      "2026-03-09",
+    ]);
+    // 2026-03-02 has both Dividend + News merged with Dividend lead priority
+    expect(markers[0].kind).toBe("DIVIDEND");
+    expect(markers[0].events).toHaveLength(2);
+    expect(markers[1].shortCode).toBe("N");
+    expect(markers[2].shortCode).toBe("E");
+    expect(markers[3].shortCode).toBe("R");
   });
 });
