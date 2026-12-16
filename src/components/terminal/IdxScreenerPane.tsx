@@ -19,7 +19,12 @@ import {
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { formatDesimal, formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
-import type { IdxUniverseId } from "@/lib/idx-universe";
+import {
+  IDX_THEMATIC_BASKETS,
+  IDX_THEMATIC_BASKET_BY_ID,
+  type IdxThematicBasketId,
+  type IdxUniverseId,
+} from "@/lib/idx-universe";
 import { getScreenerUniverse, type MarketProvider } from "@/lib/market-data";
 import {
   DEFAULT_SCREENER_FILTERS,
@@ -314,7 +319,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
       {/* Strategy Preset Chips */}
       <div className="flex flex-wrap items-center gap-1.5">
         {SCREENER_PRESETS.map((preset) => {
-          const isActive = filters.preset === preset.id;
+          const isActive = filters.preset === preset.id && filters.thematicBasket === "ALL";
           return (
             <button
               key={preset.id}
@@ -334,6 +339,50 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
             </button>
           );
         })}
+      </div>
+
+      {/* Keranjang Tematik BEI */}
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter keranjang tematik BEI">
+        <span className="text-[10.5px] font-mono text-slate-500 mr-0.5">Tema BEI:</span>
+        <button
+          type="button"
+          onClick={() => setFilters((prev) => ({ ...prev, thematicBasket: "ALL" }))}
+          className={`px-2 py-0.5 rounded border text-[10.5px] transition ${
+            filters.thematicBasket === "ALL"
+              ? "bg-[#161C29] border-[#2DD4BF]/40 text-[#2DD4BF] font-semibold"
+              : "bg-[#0C1017] border-white/[0.07] text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          Semua
+        </button>
+        {IDX_THEMATIC_BASKETS.map((basket) => {
+          const isSelected = filters.thematicBasket === basket.id;
+          return (
+            <button
+              key={basket.id}
+              type="button"
+              onClick={() =>
+                setFilters((prev) => ({
+                  ...prev,
+                  thematicBasket: isSelected ? "ALL" : (basket.id as IdxThematicBasketId),
+                }))
+              }
+              title={basket.description}
+              className={`px-2 py-0.5 rounded border text-[10.5px] transition ${
+                isSelected
+                  ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
+                  : "bg-[#0C1017] border-white/[0.07] text-slate-300 hover:border-white/20 hover:text-white"
+              }`}
+            >
+              {basket.label}
+            </button>
+          );
+        })}
+        {filters.thematicBasket !== "ALL" && IDX_THEMATIC_BASKET_BY_ID.get(filters.thematicBasket) && (
+          <span className="text-[10px] text-slate-400 italic ml-1">
+            {IDX_THEMATIC_BASKET_BY_ID.get(filters.thematicBasket)!.description}
+          </span>
+        )}
       </div>
 
       {/* Compact Filter Controls */}

@@ -358,3 +358,66 @@ export function getIdxUniverseEntries(universe: IdxUniverseId): readonly IdxUniv
 export function getIdxUniverseTickers(universe: IdxUniverseId): string[] {
   return getIdxUniverseEntries(universe).map((entry) => entry.ticker);
 }
+
+export type IdxThematicBasketId =
+  | "hilirisasi_mineral"
+  | "dividen_jumbo"
+  | "transisi_energi"
+  | "infra_digital"
+  | "properti_infra";
+
+export interface IdxThematicBasket {
+  id: IdxThematicBasketId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  tickers: readonly string[];
+}
+
+export const IDX_THEMATIC_BASKETS: readonly IdxThematicBasket[] = [
+  {
+    id: "hilirisasi_mineral",
+    label: "Hilirisasi Mineral & EV",
+    shortLabel: "Hilirisasi",
+    description: "Nikel, tembaga, emas, dan rantai pasok baterai kendaraan listrik RI.",
+    tickers: ["ANTM", "INCO", "MDKA", "MBMA", "AMMN", "UNTR"],
+  },
+  {
+    id: "dividen_jumbo",
+    label: "Dividen High-Yield",
+    shortLabel: "Dividen",
+    description: "Emiten pembagi dividen tunai jumbo berarus kas bebas kuat.",
+    tickers: ["ADRO", "PTBA", "ITMG", "BBRI", "BMRI", "BBNI", "TLKM", "PGAS", "ASII", "SIDO"],
+  },
+  {
+    id: "transisi_energi",
+    label: "Energi & Transisi Hijau",
+    shortLabel: "Energi Hijau",
+    description: "Panas bumi, gas bumi, energi terbarukan, dan petrokimia transisi.",
+    tickers: ["PGEO", "ADRO", "BRPT", "MEDC", "PGAS", "AKRA"],
+  },
+  {
+    id: "infra_digital",
+    label: "Telko & Infrastruktur Data",
+    shortLabel: "Telko/Digital",
+    description: "Operator seluler, menara telekomunikasi, data center, & bank digital.",
+    tickers: ["TLKM", "ISAT", "EXCL", "TOWR", "GOTO", "ARTO"],
+  },
+  {
+    id: "properti_infra",
+    label: "Properti & Infrastruktur",
+    shortLabel: "Properti/Infra",
+    description: "Pengembang township, jalan tol, dan bahan bangunan konstruksi nasional.",
+    tickers: ["BSDE", "CTRA", "PWON", "JSMR", "SMGR", "INTP"],
+  },
+] as const;
+
+export const IDX_THEMATIC_BASKET_BY_ID: ReadonlyMap<IdxThematicBasketId, IdxThematicBasket> = new Map(
+  IDX_THEMATIC_BASKETS.map((b) => [b.id, b])
+);
+
+export function getThematicBasketTickers(basketId: IdxThematicBasketId | "ALL"): Set<string> | null {
+  if (basketId === "ALL") return null;
+  const found = IDX_THEMATIC_BASKET_BY_ID.get(basketId);
+  return found ? new Set(found.tickers) : null;
+}

@@ -12,8 +12,10 @@ import type {
 } from "@/lib/market-data";
 import type { MarketStatus } from "@/lib/market-hours";
 import { parseSun10yRateFromTickers } from "@/lib/macro-sensitivity";
+import { detectIdxNotationAndFca } from "@/lib/idx-notations";
 import { INDONESIA_RISK_FREE_RATE_PCT } from "@/lib/quant-scoring";
 import { buildStockResearchMarkdown } from "@/lib/research-export";
+import type { ChartMarkerCatalystInput } from "@/lib/technical-indicators";
 import type { StockHealthPillar } from "@/lib/stock-health";
 import type { TimeMachineTradeSetup } from "@/lib/time-machine";
 import {
@@ -286,6 +288,47 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
     setTargetEditorState((prev) => ({ ...prev, isOpen: false }));
   };
 
+  const chartCatalystEvents = useMemo<ChartMarkerCatalystInput[]>(() => {
+    const items: ChartMarkerCatalystInput[] = [];
+    const cal = stock.calendarEvents;
+    if (cal?.nextEarningsDate) {
+      items.push({
+        id: `${stock.ticker}-next-earnings`,
+        kind: "EARNINGS",
+        title: `Jadwal Rilis Laba (${cal.nextEarningsDate})`,
+        dateIso: cal.nextEarningsDate,
+      });
+    }
+    if (cal?.exDividendDate) {
+      items.push({
+        id: `${stock.ticker}-ex-div`,
+        kind: "DIVIDEND",
+        title: `Ex-Date Dividen (${cal.exDividendDate})`,
+        dateIso: cal.exDividendDate,
+      });
+    }
+    if (cal?.dividendDate) {
+      items.push({
+        id: `${stock.ticker}-div-pay`,
+        kind: "DIVIDEND",
+        title: `Pembayaran Dividen (${cal.dividendDate})`,
+        dateIso: cal.dividendDate,
+      });
+    }
+    return items;
+  }, [stock.ticker, stock.calendarEvents]);
+
+  const notationAssessment = useMemo(
+    () =>
+      detectIdxNotationAndFca({
+        ticker: stock.ticker,
+        price: activePrice,
+        liveNews: combinedTickerLiveNews,
+        sector: stock.sector,
+      }),
+    [stock.ticker, activePrice, combinedTickerLiveNews, stock.sector]
+  );
+
   const handleCopyResearch = async () => {
     if (activePrice <= 0) return;
     const targetTicker = stock.ticker;
@@ -471,6 +514,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             onToggleMarketStats={() => setIsMarketStatsOpen((prev) => !prev)}
             isQuickRailOpen={isQuickRailOpen}
             onToggleQuickRail={onToggleQuickRail}
+            notationAssessment={notationAssessment}
           />
 
           <LightweightPriceChart
@@ -490,6 +534,8 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             lastUpdated={quote?.lastUpdated || marketStatus?.formattedTime}
             fairValuePrice={targetMeanPrice}
             targetBuyPrice={activeEntryMeta?.targetBuyPrice}
+            catalystEvents={chartCatalystEvents}
+            liveNewsItems={combinedTickerLiveNews}
             error={effectiveHistoryError}
             onRetry={handleRetry}
             onApplyTradeSetup={onApplySetupToRiskDesk}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useMemo, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useRef, useState, useMemo, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
 import {
   createChart,
@@ -46,10 +46,14 @@ import {
   formatCompactVolume,
 } from "@/lib/format";
 import {
+  buildChartEventMarkers,
   computeBollingerBands,
   computeEMA,
   computeMACD,
   computeRSI,
+  computeVisibleVolumeProfile,
+  type ChartMarkerCatalystInput,
+  type ChartMarkerNewsInput,
   type MacdPoint,
 } from "@/lib/technical-indicators";
 import type { TimeMachineTradeSetup } from "@/lib/time-machine";
@@ -90,6 +94,8 @@ interface LightweightPriceChartProps {
   lastUpdated?: string;
   fairValuePrice?: number;
   targetBuyPrice?: number;
+  catalystEvents?: ChartMarkerCatalystInput[];
+  liveNewsItems?: ChartMarkerNewsInput[];
   error?: string | null;
   onRetry?: () => void;
   onApplyTradeSetup?: (setup: TimeMachineTradeSetup) => void;
@@ -132,17 +138,22 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   lastUpdated,
   fairValuePrice,
   targetBuyPrice,
+  catalystEvents = [],
+  liveNewsItems = [],
   error,
   onRetry,
   onApplyTradeSetup,
   customWatchlist = [],
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const vpCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const mainSeriesRef = useRef<ISeriesApi<"Line"> | ISeriesApi<"Candlestick"> | null>(null);
   const overlaySeriesRefs = useRef<ISeriesApi<"Line">[]>([]);
   const customPriceLinesRef = useRef<IPriceLine[]>([]);
+  const pocPriceLineRef = useRef<{ line: IPriceLine; price: number } | null>(null);
+  const vpRafRef = useRef<number | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const ma20SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const ma50SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -238,7 +249,14 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     showMacd,
     showFairValue,
     showTargetBuy,
+    showCatalystMarkers,
+    showVolumeProfile,
   } = chartPrefs;
+  const [vpSummary, setVpSummary] = useState<{
+    pocPrice: number;
+    vahPrice: number;
+    valPrice: number;
+  } | null>(null);
   const isWeeklyTimeframe = timeframe === "5Th" || timeframe === "Semua";
   const canCompareOverlay = timeframe !== "15m" && Boolean(ticker);
   const [overlayTickers, setOverlayTickers] = useState<string[]>([]);
@@ -339,6 +357,14 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     }
     return map;
   }, [macdPoints]);
+  const chartEventMarkers = useMemo(() => {
+    if (!showCatalystMarkers) return [];
+    return buildChartEventMarkers(sortedPoints, catalystEvents, liveNewsItems);
+  }, [showCatalystMarkers, sortedPoints, catalystEvents, liveNewsItems]);
+  const markerMapByTime = useMemo(
+    () => new Map(chartEventMarkers.map((m) => [String(m.time), m])),
+    [chartEventMarkers]
+  );
   const hasRsiPane = showRsi && rsiPoints.length > 0;
   const hasMacdPane = showMacd && macdPoints.length > 0;
   const oscillatorCount = (hasRsiPane ? 1 : 0) + (hasMacdPane ? 1 : 0);
@@ -488,9 +514,14 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   // Unmount cleanup untuk instance Lightweight Charts & ResizeObserver
   useEffect(() => {
     return () => {
+      if (vpRafRef.current !== null) {
+        cancelAnimationFrame(vpRafRef.current);
+        vpRafRef.current = null;
+      }
       resizeObserverRef.current?.disconnect();
       resizeObserverRef.current = null;
       customPriceLinesRef.current = [];
+      pocPriceLineRef.current = null;
       overlaySeriesRefs.current = [];
       mainSeriesRef.current = null;
       volumeSeriesRef.current = null;
@@ -514,11 +545,166 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     };
   }, []);
 
+  const sortedPointsRef = useRef<MarketHistoryPoint[]>(sortedPoints);
+  const showVolumeProfileRef = useRef<boolean>(showVolumeProfile);
+  const isComparisonModeRef = useRef<boolean>(isComparisonMode);
+  useEffect(() => {
+    sortedPointsRef.current = sortedPoints;
+    showVolumeProfileRef.current = showVolumeProfile;
+    isComparisonModeRef.current = isComparisonMode;
+  }, [sortedPoints, showVolumeProfile, isComparisonMode]);
+
+  const drawVolumeProfileNow = useCallback(() => {
+    const canvas = vpCanvasRef.current;
+    const chart = chartRef.current;
+    const series = mainSeriesRef.current;
+    const container = containerRef.current;
+
+    if (!canvas) return;
+    const cssW = container?.clientWidth || canvas.clientWidth || 0;
+    const cssH = container?.clientHeight || canvas.clientHeight || 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (cssW > 0 && cssH > 0) {
+      const targetW = Math.round(cssW * dpr);
+      const targetH = Math.round(cssH * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const clearPocLine = () => {
+      if (pocPriceLineRef.current && mainSeriesRef.current) {
+        try {
+          mainSeriesRef.current.removePriceLine(pocPriceLineRef.current.line);
+        } catch {
+          // Abaikan jika series baru dibangun ulang
+        }
+      }
+      pocPriceLineRef.current = null;
+    };
+
+    if (
+      !showVolumeProfileRef.current ||
+      isComparisonModeRef.current ||
+      !chart ||
+      !series ||
+      cssW <= 0 ||
+      cssH <= 0 ||
+      sortedPointsRef.current.length === 0
+    ) {
+      clearPocLine();
+      setVpSummary((prev) => (prev === null ? prev : null));
+      return;
+    }
+
+    const pts = sortedPointsRef.current;
+    const logicalRange = chart.timeScale().getVisibleLogicalRange();
+    const fromIdx = logicalRange ? Math.max(0, Math.floor(logicalRange.from)) : 0;
+    const toIdx = logicalRange
+      ? Math.min(pts.length - 1, Math.ceil(logicalRange.to))
+      : pts.length - 1;
+    const visibleSlice =
+      fromIdx <= toIdx ? pts.slice(fromIdx, toIdx + 1) : pts;
+
+    const vp = computeVisibleVolumeProfile(visibleSlice, 24);
+    if (!vp || vp.maxBinVolume <= 0) {
+      clearPocLine();
+      setVpSummary((prev) => (prev === null ? prev : null));
+      return;
+    }
+
+    if (!pocPriceLineRef.current || Math.abs(pocPriceLineRef.current.price - vp.pocPrice) > 0.01) {
+      clearPocLine();
+      pocPriceLineRef.current = {
+        price: vp.pocPrice,
+        line: series.createPriceLine({
+          price: vp.pocPrice,
+          color: "#F59E0B",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "POC",
+        }),
+      };
+    }
+
+    const rightGutterPx = 64;
+    const stripWidth = Math.min(92, Math.max(36, cssW * 0.14));
+    const anchorRight = Math.max(stripWidth + 8, cssW - rightGutterPx);
+
+    for (const bin of vp.bins) {
+      const yHigh = series.priceToCoordinate(bin.priceHigh);
+      const yLow = series.priceToCoordinate(bin.priceLow);
+      if (yHigh === null || yLow === null || !Number.isFinite(yHigh) || !Number.isFinite(yLow)) {
+        continue;
+      }
+      const topY = Math.min(yHigh, yLow);
+      const barH = Math.max(1.5, Math.abs(yLow - yHigh) - 1);
+      const totalBarW = (bin.totalVolume / vp.maxBinVolume) * stripWidth;
+      if (totalBarW <= 0.5) continue;
+
+      const isPoc = Math.abs(bin.midPrice - vp.pocPrice) < 1e-3;
+      const upShare = bin.totalVolume > 0 ? bin.upVolume / bin.totalVolume : 0.5;
+      const upW = totalBarW * upShare;
+      const downW = totalBarW - upW;
+
+      ctx.fillStyle = isPoc ? "rgba(245, 158, 11, 0.52)" : "rgba(45, 212, 191, 0.28)";
+      ctx.fillRect(anchorRight - totalBarW, topY, upW, barH);
+      ctx.fillStyle = isPoc ? "rgba(245, 158, 11, 0.34)" : "rgba(244, 63, 94, 0.24)";
+      ctx.fillRect(anchorRight - downW, topY, downW, barH);
+    }
+
+    const vahY = series.priceToCoordinate(vp.vahPrice);
+    const valY = series.priceToCoordinate(vp.valPrice);
+    ctx.save();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.5)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    if (vahY !== null && Number.isFinite(vahY)) {
+      ctx.beginPath();
+      ctx.moveTo(anchorRight - stripWidth, vahY);
+      ctx.lineTo(anchorRight, vahY);
+      ctx.stroke();
+    }
+    if (valY !== null && Number.isFinite(valY)) {
+      ctx.beginPath();
+      ctx.moveTo(anchorRight - stripWidth, valY);
+      ctx.lineTo(anchorRight, valY);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    setVpSummary((prev) =>
+      prev &&
+      prev.pocPrice === vp.pocPrice &&
+      prev.vahPrice === vp.vahPrice &&
+      prev.valPrice === vp.valPrice
+        ? prev
+        : { pocPrice: vp.pocPrice, vahPrice: vp.vahPrice, valPrice: vp.valPrice }
+    );
+  }, []);
+
+  const scheduleDrawVolumeProfile = useCallback(() => {
+    if (vpRafRef.current !== null) {
+      cancelAnimationFrame(vpRafRef.current);
+    }
+    vpRafRef.current = requestAnimationFrame(() => {
+      vpRafRef.current = null;
+      drawVolumeProfileNow();
+    });
+  }, [drawVolumeProfileNow]);
+
   useEffect(() => {
     const teardownChart = () => {
       resizeObserverRef.current?.disconnect();
       resizeObserverRef.current = null;
       customPriceLinesRef.current = [];
+      pocPriceLineRef.current = null;
       overlaySeriesRefs.current = [];
       mainSeriesRef.current = null;
       volumeSeriesRef.current = null;
@@ -571,22 +757,6 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       !isComparisonMode && showTargetBuy && targetBuyPrice ? `tb:${targetBuyPrice}` : "tb0",
       isIntradaySeries ? "intra" : "daily",
     ].join("|");
-
-    const buildDividendMarkers = (): SeriesMarker<Time>[] => {
-      const list: SeriesMarker<Time>[] = [];
-      for (const p of sortedPoints) {
-        if (p.dividend && p.dividend > 0) {
-          list.push({
-            time: p.time as Time,
-            position: "aboveBar",
-            color: "#F59E0B",
-            shape: "circle",
-            size: 1,
-          });
-        }
-      }
-      return list;
-    };
 
     // FAST PATH: Saat background poll (60s/180s) masuk pada ticker & konfigurasi yang sama,
     // update data in-place tanpa membongkar instance chart dan tanpa mereset zoom/pan pengguna!
@@ -672,16 +842,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         );
       }
 
-      const nextMarkers = buildDividendMarkers();
-      if (markersApiRef.current) {
-        markersApiRef.current.setMarkers(nextMarkers);
-      } else if (nextMarkers.length > 0) {
-        markersApiRef.current = createSeriesMarkers(mainSeriesRef.current, nextMarkers);
-      }
-
       if (prevLogical) {
         chartRef.current.timeScale().setVisibleLogicalRange(prevLogical);
       }
+      scheduleDrawVolumeProfile();
       return;
     }
 
@@ -1010,12 +1174,9 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       });
     }
 
-    // Pasang penanda dividen (markers) titik oranye tanpa teks di atas grafik
+    // Pasang penanda event (Dividen/Katalis/Berita) diatur oleh useEffect imperatif terpisah
     if (!isComparisonMode) {
-      const dividendMarkers = buildDividendMarkers();
-      if (dividendMarkers.length > 0) {
-        markersApiRef.current = createSeriesMarkers(series, dividendMarkers);
-      }
+      markersApiRef.current = createSeriesMarkers(series, []);
     }
 
     // Sub-pane indikator RSI (14) & MACD (12, 26, 9) pada pane bawaan lightweight-charts v5
@@ -1167,6 +1328,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
         viewKey,
         range: nextRange ? { from: nextRange.from, to: nextRange.to } : null,
       };
+      scheduleDrawVolumeProfile();
     });
 
     // Subscribe ke perpindahan crosshair untuk tooltip interaktif (O(1) lookup via Map)
@@ -1237,11 +1399,13 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       const newHeight = Math.round(entries[0].contentRect.height);
       if (newWidth > 0 && newHeight > 0 && chartRef.current) {
         chartRef.current.applyOptions({ width: newWidth, height: newHeight });
+        scheduleDrawVolumeProfile();
       }
     });
 
     resizeObserver.observe(container);
     resizeObserverRef.current = resizeObserver;
+    scheduleDrawVolumeProfile();
   }, [
     ticker,
     sortedPoints,
@@ -1269,6 +1433,51 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     priceConsistency.isConsistent,
     isComparisonMode,
     normalizedOverlaySeries,
+    scheduleDrawVolumeProfile,
+  ]);
+
+  // Sinkronkan marker Dividen, Katalis & Berita secara imperatif tanpa membongkar chart
+  useEffect(() => {
+    if (isComparisonMode || !mainSeriesRef.current) return;
+    const mapped: SeriesMarker<Time>[] = chartEventMarkers.map((m) => ({
+      time: m.time as Time,
+      position: m.position,
+      color: m.color,
+      shape: m.shape,
+      size: m.text ? 1.15 : 1,
+      ...(m.text ? { text: m.text } : {}),
+    }));
+    if (markersApiRef.current) {
+      markersApiRef.current.setMarkers(mapped);
+    } else {
+      markersApiRef.current = createSeriesMarkers(mainSeriesRef.current, mapped);
+    }
+  }, [
+    chartEventMarkers,
+    isComparisonMode,
+    ticker,
+    timeframe,
+    chartType,
+    points.length,
+    showVolume,
+    showMa20,
+    showMa50,
+    showEma20,
+    showBollinger,
+    showRsi,
+    showMacd,
+    showFairValue,
+    showTargetBuy,
+  ]);
+
+  // Sinkronkan gambar Volume Profile (Canvas 2D) secara imperatif saat toggle berubah
+  useEffect(() => {
+    scheduleDrawVolumeProfile();
+  }, [
+    showVolumeProfile,
+    isComparisonMode,
+    sortedPoints,
+    scheduleDrawVolumeProfile,
   ]);
 
   // Sinkronkan tick harga quote terbaru ke candle/line berjalan tanpa membuat ulang instance chart
@@ -1632,6 +1841,40 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
 
             <button
               type="button"
+              disabled={isComparisonMode}
+              onClick={() => updateChartPreferencesStorage({ showCatalystMarkers: !showCatalystMarkers })}
+              className={`px-2 py-1 rounded text-[11px] font-mono border transition ${
+                isComparisonMode
+                  ? "bg-[#080B10] border-[#1B2230] text-slate-600 cursor-not-allowed"
+                  : showCatalystMarkers
+                  ? "bg-[#F59E0B]/15 border-[#F59E0B]/55 text-[#FCD34D]"
+                  : "bg-[#080B10] border-[#1E2736] text-slate-400 hover:text-slate-200"
+              }`}
+              title="Tampilkan pin Dividen (D), Laba (E), RUPS (R), dan Berita (N) pada grafik"
+            >
+              Event (D/E/N)
+            </button>
+
+            {hasValidVolume && (
+              <button
+                type="button"
+                disabled={isComparisonMode}
+                onClick={() => updateChartPreferencesStorage({ showVolumeProfile: !showVolumeProfile })}
+                className={`px-2 py-1 rounded text-[11px] font-mono border transition ${
+                  isComparisonMode
+                    ? "bg-[#080B10] border-[#1B2230] text-slate-600 cursor-not-allowed"
+                    : showVolumeProfile
+                    ? "bg-[#1E7B85]/25 border-[#2DD4BF]/55 text-[#2DD4BF]"
+                    : "bg-[#080B10] border-[#1E2736] text-slate-400 hover:text-slate-200"
+                }`}
+                title="Overlay Volume Profile horizontal (POC & Value Area 70%) pada rentang candle terlihat"
+              >
+                Vol Profile
+              </button>
+            )}
+
+            <button
+              type="button"
               disabled={!canCompareOverlay}
               onClick={() => setIsOverlayStripOpen((prev) => !prev)}
               className={`px-2 py-1 rounded text-[11px] font-sans border transition inline-flex items-center gap-1 ${
@@ -1820,6 +2063,20 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                 Dividen: {formatRupiah(activeBar.dividend)} per lembar
               </span>
             )}
+            {showCatalystMarkers &&
+              markerMapByTime.get(String(activeBar.time))?.events
+                .filter((ev) => !(ev.kind === "DIVIDEND" && activeBar.dividend))
+                .slice(0, 2)
+                .map((ev, idx) => (
+                  <span
+                    key={`${ev.kind}-${idx}`}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#161E2B] border border-[#2DD4BF]/35 text-[10.5px] font-sans text-slate-200 max-w-[260px] truncate"
+                    title={ev.title}
+                  >
+                    <span className="font-mono font-bold text-[#2DD4BF]">{ev.shortCode}</span>
+                    <span className="truncate">{ev.title}</span>
+                  </span>
+                ))}
           </div>
         ) : (
           <div className="flex items-center space-x-2 text-slate-400 text-[11px] font-sans">
@@ -2103,10 +2360,29 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
             )}
           </div>
         ) : (
-          <div
-            ref={containerRef}
-            className={`w-full h-full ${drawMode !== "none" ? "cursor-crosshair" : ""}`}
-          />
+          <div className="relative w-full h-full">
+            <div
+              ref={containerRef}
+              className={`w-full h-full ${drawMode !== "none" ? "cursor-crosshair" : ""}`}
+            />
+            <canvas
+              ref={vpCanvasRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full z-10"
+            />
+            {showVolumeProfile && vpSummary && !isComparisonMode && (
+              <div className="pointer-events-none absolute top-2 left-2.5 z-20 inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[#080A0F]/85 border border-white/[0.08] text-[10px] font-mono tnum text-slate-300 backdrop-blur-xs">
+                <span className="text-[#F59E0B] font-semibold">
+                  POC {formatNumber(Math.round(vpSummary.pocPrice))}
+                </span>
+                <span className="text-slate-500">·</span>
+                <span>
+                  VA {formatNumber(Math.round(vpSummary.valPrice))}–
+                  {formatNumber(Math.round(vpSummary.vahPrice))}
+                </span>
+              </div>
+            )}
+          </div>
         )}
       </div>
 

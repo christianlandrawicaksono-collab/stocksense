@@ -44,6 +44,8 @@ describe("chart-prefs & history range helpers", () => {
       showMacd: true,
       showFairValue: true,
       showTargetBuy: false,
+      showCatalystMarkers: false,
+      showVolumeProfile: true,
       timeframe: "6Bl",
     });
 
@@ -58,6 +60,8 @@ describe("chart-prefs & history range helpers", () => {
       showMacd: true,
       showFairValue: true,
       showTargetBuy: false,
+      showCatalystMarkers: false,
+      showVolumeProfile: true,
       timeframe: "6Bl",
     });
 

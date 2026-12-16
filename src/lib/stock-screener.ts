@@ -4,7 +4,11 @@
  */
 
 import { evaluateQuantScorecard, type QuantGrade } from "@/lib/quant-scoring";
-import type { IdxUniverseId } from "@/lib/idx-universe";
+import {
+  getThematicBasketTickers,
+  type IdxThematicBasketId,
+  type IdxUniverseId,
+} from "@/lib/idx-universe";
 
 export type ScreenerPresetId =
   | "all"
@@ -61,6 +65,7 @@ export interface ScreenerStockRow {
 export interface ScreenerFilters {
   query: string;
   sector: string; // "ALL" atau nama sektor
+  thematicBasket: IdxThematicBasketId | "ALL";
   preset: ScreenerPresetId;
   maxPe: number | null;
   maxPbv: number | null;
@@ -121,6 +126,7 @@ export interface ScreenerApiResponse {
 export const DEFAULT_SCREENER_FILTERS: ScreenerFilters = {
   query: "",
   sector: "ALL",
+  thematicBasket: "ALL",
   preset: "all",
   maxPe: null,
   maxPbv: null,
@@ -231,6 +237,7 @@ export function applyScreenerPreset(
   const preset = SCREENER_PRESETS.find((p) => p.id === presetId) ?? SCREENER_PRESETS[0];
   return {
     ...current,
+    thematicBasket: "ALL",
     ...preset.patch,
     preset: preset.id,
   };
@@ -354,8 +361,13 @@ export function filterAndSortScreenerRows(
   filters: ScreenerFilters
 ): ScreenerStockRow[] {
   const q = filters.query.trim().toLowerCase();
+  const basketTickers = getThematicBasketTickers(filters.thematicBasket ?? "ALL");
 
   const filtered = rows.filter((row) => {
+    if (basketTickers && !basketTickers.has(row.ticker)) {
+      return false;
+    }
+
     if (q) {
       const matchesText =
         row.ticker.toLowerCase().includes(q) ||

@@ -13,6 +13,8 @@ export interface ChartPreferences {
   showMacd: boolean;
   showFairValue: boolean;
   showTargetBuy: boolean;
+  showCatalystMarkers: boolean;
+  showVolumeProfile: boolean;
   timeframe: HistoryRange | null;
 }
 
@@ -29,6 +31,8 @@ export const DEFAULT_CHART_PREFS: ChartPreferences = {
   showMacd: false,
   showFairValue: false,
   showTargetBuy: true,
+  showCatalystMarkers: true,
+  showVolumeProfile: false,
   timeframe: null,
 };
 
@@ -54,6 +58,14 @@ export function sanitizeChartPreferences(raw: unknown): ChartPreferences {
     typeof obj.showFairValue === "boolean" ? obj.showFairValue : DEFAULT_CHART_PREFS.showFairValue;
   const showTargetBuy =
     typeof obj.showTargetBuy === "boolean" ? obj.showTargetBuy : DEFAULT_CHART_PREFS.showTargetBuy;
+  const showCatalystMarkers =
+    typeof obj.showCatalystMarkers === "boolean"
+      ? obj.showCatalystMarkers
+      : DEFAULT_CHART_PREFS.showCatalystMarkers;
+  const showVolumeProfile =
+    typeof obj.showVolumeProfile === "boolean"
+      ? obj.showVolumeProfile
+      : DEFAULT_CHART_PREFS.showVolumeProfile;
   const rawTf = typeof obj.timeframe === "string" ? obj.timeframe : null;
   const timeframe = rawTf ? normalizeHistoryRange(rawTf, "3Bl") : null;
 
@@ -68,6 +80,8 @@ export function sanitizeChartPreferences(raw: unknown): ChartPreferences {
     showMacd,
     showFairValue,
     showTargetBuy,
+    showCatalystMarkers,
+    showVolumeProfile,
     timeframe:
       rawTf && timeframe === rawTf ? timeframe : null,
   };
