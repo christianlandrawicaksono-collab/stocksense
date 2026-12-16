@@ -87,6 +87,37 @@ export interface YahooFinancialPeriodItem {
   netMarginPct: number;
 }
 
+export interface YahooAnnualStatementSnapshot {
+  fiscalYear: number;
+  endDate: string;
+  totalRevenue?: number;
+  grossProfit?: number;
+  netIncome?: number;
+  totalAssets?: number;
+  currentAssets?: number;
+  currentLiabilities?: number;
+  longTermDebt?: number;
+  totalDebt?: number;
+  cashAndCashEquivalents?: number;
+  shares?: number;
+  operatingCashFlow?: number;
+  freeCashFlow?: number;
+}
+
+export interface YahooCashFlowBalanceMetrics {
+  operatingCashFlow?: number;
+  freeCashFlow?: number;
+  totalCash?: number;
+  totalDebt?: number;
+  netCash?: number;
+  currentRatio?: number;
+  evToEbitda?: number;
+  enterpriseValue?: number;
+  grossMarginPct?: number;
+  operatingMarginPct?: number;
+  returnOnAssetsPct?: number;
+}
+
 export interface YahooAnalystConsensus {
   targetLow?: number;
   targetMean?: number;
@@ -116,6 +147,8 @@ export interface YahooProfileCachedResult {
   financialCurrency?: string;
   financialHistoryAnnual?: YahooFinancialPeriodItem[];
   financialHistoryQuarterly?: YahooFinancialPeriodItem[];
+  cashFlowBalance?: YahooCashFlowBalanceMetrics;
+  annualStatements?: YahooAnnualStatementSnapshot[];
   analystConsensus?: YahooAnalystConsensus;
   calendarEvents?: YahooCalendarEventsData;
 }
@@ -129,6 +162,80 @@ function toIsoDateOnly(raw: unknown): string | undefined {
   const d = raw instanceof Date ? raw : new Date(String(raw));
   if (Number.isNaN(d.getTime())) return undefined;
   return d.toISOString().slice(0, 10);
+}
+
+function parseAnnualFundamentalsTimeSeries(rawList: unknown): YahooAnnualStatementSnapshot[] {
+  if (!Array.isArray(rawList)) return [];
+  const byYear = new Map<number, YahooAnnualStatementSnapshot>();
+
+  for (const row of rawList) {
+    if (!row || typeof row !== "object") continue;
+    const rec = row as Record<string, unknown>;
+    const rawDate = rec.date;
+    const d = rawDate instanceof Date ? rawDate : rawDate ? new Date(String(rawDate)) : null;
+    if (!d || Number.isNaN(d.getTime())) continue;
+
+    const fiscalYear = d.getUTCFullYear();
+    const endDate = d.toISOString().slice(0, 10);
+    const existing = byYear.get(fiscalYear) ?? { fiscalYear, endDate };
+    if (endDate > existing.endDate) {
+      existing.endDate = endDate;
+    }
+
+    const totalRevenue = toFiniteNumber(rec.totalRevenue) ?? existing.totalRevenue;
+    const grossProfit = toFiniteNumber(rec.grossProfit) ?? existing.grossProfit;
+    const netIncome = toFiniteNumber(rec.netIncome) ?? existing.netIncome;
+    const totalAssets = toFiniteNumber(rec.totalAssets) ?? existing.totalAssets;
+    const currentAssets = toFiniteNumber(rec.currentAssets) ?? existing.currentAssets;
+    const currentLiabilities = toFiniteNumber(rec.currentLiabilities) ?? existing.currentLiabilities;
+    const longTermDebt =
+      toFiniteNumber(rec.longTermDebt) ??
+      toFiniteNumber(rec.longTermDebtAndCapitalLeaseObligation) ??
+      existing.longTermDebt;
+    const totalDebt = toFiniteNumber(rec.totalDebt) ?? existing.totalDebt;
+    const cashAndCashEquivalents =
+      toFiniteNumber(rec.cashAndCashEquivalents) ??
+      toFiniteNumber(rec.cashCashEquivalentsAndShortTermInvestments) ??
+      existing.cashAndCashEquivalents;
+    const shares =
+      toFiniteNumber(rec.ordinarySharesNumber) ??
+      toFiniteNumber(rec.dilutedAverageShares) ??
+      toFiniteNumber(rec.basicAverageShares) ??
+      existing.shares;
+    const operatingCashFlow =
+      toFiniteNumber(rec.operatingCashFlow) ??
+      toFiniteNumber(rec.cashFlowFromContinuingOperatingActivities) ??
+      existing.operatingCashFlow;
+    const freeCashFlow = toFiniteNumber(rec.freeCashFlow) ?? existing.freeCashFlow;
+
+    byYear.set(fiscalYear, {
+      fiscalYear,
+      endDate: existing.endDate,
+      ...(totalRevenue !== undefined ? { totalRevenue } : {}),
+      ...(grossProfit !== undefined ? { grossProfit } : {}),
+      ...(netIncome !== undefined ? { netIncome } : {}),
+      ...(totalAssets !== undefined ? { totalAssets } : {}),
+      ...(currentAssets !== undefined ? { currentAssets } : {}),
+      ...(currentLiabilities !== undefined ? { currentLiabilities } : {}),
+      ...(longTermDebt !== undefined ? { longTermDebt } : {}),
+      ...(totalDebt !== undefined ? { totalDebt } : {}),
+      ...(cashAndCashEquivalents !== undefined ? { cashAndCashEquivalents } : {}),
+      ...(shares !== undefined ? { shares } : {}),
+      ...(operatingCashFlow !== undefined ? { operatingCashFlow } : {}),
+      ...(freeCashFlow !== undefined ? { freeCashFlow } : {}),
+    });
+  }
+
+  return Array.from(byYear.values())
+    .filter(
+      (s) =>
+        s.totalRevenue !== undefined ||
+        s.netIncome !== undefined ||
+        s.totalAssets !== undefined ||
+        s.operatingCashFlow !== undefined
+    )
+    .sort((a, b) => a.fiscalYear - b.fiscalYear)
+    .slice(-4);
 }
 
 function parseIncomeStatements(
@@ -175,25 +282,43 @@ export async function fetchYahooProfileCached(symbol: string): Promise<YahooProf
   "use cache";
   cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
 
-  let qs: Record<string, unknown> | null = null;
-  try {
-    qs = (await yf.quoteSummary(symbol, {
-      modules: [
-        "assetProfile",
-        "financialData",
-        "summaryDetail",
-        "incomeStatementHistory",
-        "incomeStatementHistoryQuarterly",
-        "recommendationTrend",
-        "calendarEvents",
-      ],
-    })) as unknown as Record<string, unknown>;
-  } catch {
-    // Fallback defensif ke 3 modul inti apabila salah satu modul tambahan tidak didukung emiten tertentu
-    qs = (await yf.quoteSummary(symbol, {
-      modules: ["assetProfile", "financialData", "summaryDetail"],
-    })) as unknown as Record<string, unknown>;
-  }
+  const quoteSummaryTask = (async () => {
+    try {
+      return (await yf.quoteSummary(symbol, {
+        modules: [
+          "assetProfile",
+          "financialData",
+          "summaryDetail",
+          "defaultKeyStatistics",
+          "incomeStatementHistory",
+          "incomeStatementHistoryQuarterly",
+          "recommendationTrend",
+          "calendarEvents",
+        ],
+      })) as unknown as Record<string, unknown>;
+    } catch {
+      // Fallback defensif ke 3 modul inti apabila salah satu modul tambahan tidak didukung emiten tertentu
+      return (await yf.quoteSummary(symbol, {
+        modules: ["assetProfile", "financialData", "summaryDetail"],
+      })) as unknown as Record<string, unknown>;
+    }
+  })();
+
+  const timeSeriesTask = (async (): Promise<YahooAnnualStatementSnapshot[]> => {
+    try {
+      const rawSeries = await yf.fundamentalsTimeSeries(symbol, {
+        period1: "2021-01-01",
+        type: "annual",
+        module: "all",
+      });
+      return parseAnnualFundamentalsTimeSeries(rawSeries);
+    } catch {
+      // Tetap lanjut dengan data quoteSummary bila time-series tahunan tidak tersedia / rate-limited
+      return [];
+    }
+  })();
+
+  const [qs, annualStatements] = await Promise.all([quoteSummaryTask, timeSeriesTask]);
 
   if (!qs) {
     throw new Error(`No profile returned for ${symbol}`);
@@ -202,6 +327,8 @@ export async function fetchYahooProfileCached(symbol: string): Promise<YahooProf
   const assetProfile = (qs.assetProfile as Record<string, unknown> | undefined) ?? {};
   const financialData = (qs.financialData as Record<string, unknown> | undefined) ?? {};
   const summaryDetail = (qs.summaryDetail as Record<string, unknown> | undefined) ?? {};
+  const defaultKeyStatistics =
+    (qs.defaultKeyStatistics as Record<string, unknown> | undefined) ?? {};
 
   const rawRoe = toFiniteNumber(financialData.returnOnEquity);
   const rawDer = toFiniteNumber(financialData.debtToEquity);
@@ -211,12 +338,75 @@ export async function fetchYahooProfileCached(symbol: string): Promise<YahooProf
       ? financialData.financialCurrency
       : undefined;
 
+  const operatingCashFlow = toFiniteNumber(financialData.operatingCashflow);
+  const freeCashFlow = toFiniteNumber(financialData.freeCashflow);
+  const totalCash = toFiniteNumber(financialData.totalCash);
+  const totalDebt = toFiniteNumber(financialData.totalDebt);
+  const netCash =
+    totalCash !== undefined && totalDebt !== undefined ? totalCash - totalDebt : undefined;
+  const currentRatio = toFiniteNumber(financialData.currentRatio);
+  const enterpriseValue = toFiniteNumber(defaultKeyStatistics.enterpriseValue);
+  const rawEvToEbitda = toFiniteNumber(defaultKeyStatistics.enterpriseToEbitda);
+  const evToEbitda =
+    rawEvToEbitda !== undefined && rawEvToEbitda !== 0
+      ? Number(rawEvToEbitda.toFixed(2))
+      : undefined;
+  const rawGrossProfits = toFiniteNumber(financialData.grossProfits);
+  const rawGrossMargins = toFiniteNumber(financialData.grossMargins);
+  const grossMarginPct =
+    rawGrossMargins !== undefined && !(rawGrossMargins === 0 && rawGrossProfits === undefined)
+      ? Number((rawGrossMargins * 100).toFixed(2))
+      : undefined;
+  const rawOpMargins = toFiniteNumber(financialData.operatingMargins);
+  const operatingMarginPct =
+    rawOpMargins !== undefined ? Number((rawOpMargins * 100).toFixed(2)) : undefined;
+  const rawRoa = toFiniteNumber(financialData.returnOnAssets);
+  const returnOnAssetsPct =
+    rawRoa !== undefined ? Number((rawRoa * 100).toFixed(2)) : undefined;
+
+  const cashFlowBalance: YahooCashFlowBalanceMetrics | undefined =
+    operatingCashFlow !== undefined ||
+    freeCashFlow !== undefined ||
+    netCash !== undefined ||
+    currentRatio !== undefined ||
+    evToEbitda !== undefined ||
+    grossMarginPct !== undefined ||
+    returnOnAssetsPct !== undefined
+      ? {
+          ...(operatingCashFlow !== undefined ? { operatingCashFlow } : {}),
+          ...(freeCashFlow !== undefined ? { freeCashFlow } : {}),
+          ...(totalCash !== undefined ? { totalCash } : {}),
+          ...(totalDebt !== undefined ? { totalDebt } : {}),
+          ...(netCash !== undefined ? { netCash } : {}),
+          ...(currentRatio !== undefined ? { currentRatio: Number(currentRatio.toFixed(2)) } : {}),
+          ...(evToEbitda !== undefined ? { evToEbitda } : {}),
+          ...(enterpriseValue !== undefined ? { enterpriseValue } : {}),
+          ...(grossMarginPct !== undefined ? { grossMarginPct } : {}),
+          ...(operatingMarginPct !== undefined ? { operatingMarginPct } : {}),
+          ...(returnOnAssetsPct !== undefined ? { returnOnAssetsPct } : {}),
+        }
+      : undefined;
+
   const annualWrapper = qs.incomeStatementHistory as Record<string, unknown> | undefined;
   const quarterlyWrapper = qs.incomeStatementHistoryQuarterly as Record<string, unknown> | undefined;
-  const financialHistoryAnnual = parseIncomeStatements(
-    annualWrapper?.incomeStatementHistory,
-    "annual"
-  );
+  const rawAnnualHistory = parseIncomeStatements(annualWrapper?.incomeStatementHistory, "annual");
+  const financialHistoryAnnual =
+    rawAnnualHistory.length > 0
+      ? rawAnnualHistory
+      : annualStatements
+          .filter(
+            (s): s is YahooAnnualStatementSnapshot & { totalRevenue: number; netIncome: number } =>
+              typeof s.totalRevenue === "number" &&
+              s.totalRevenue > 0 &&
+              typeof s.netIncome === "number"
+          )
+          .slice(-4)
+          .map((s) => ({
+            periodLabel: `FY${s.fiscalYear}`,
+            revenue: s.totalRevenue,
+            netIncome: s.netIncome,
+            netMarginPct: Number(((s.netIncome / s.totalRevenue) * 100).toFixed(1)),
+          }));
   const financialHistoryQuarterly = parseIncomeStatements(
     quarterlyWrapper?.incomeStatementHistory,
     "quarterly"
@@ -298,6 +488,8 @@ export async function fetchYahooProfileCached(symbol: string): Promise<YahooProf
     financialCurrency,
     ...(financialHistoryAnnual.length > 0 ? { financialHistoryAnnual } : {}),
     ...(financialHistoryQuarterly.length > 0 ? { financialHistoryQuarterly } : {}),
+    ...(cashFlowBalance ? { cashFlowBalance } : {}),
+    ...(annualStatements.length > 0 ? { annualStatements } : {}),
     ...(analystConsensus ? { analystConsensus } : {}),
     ...(calendarEvents ? { calendarEvents } : {}),
   };

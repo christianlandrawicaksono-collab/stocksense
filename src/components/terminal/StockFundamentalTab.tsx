@@ -1,7 +1,19 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { AlertCircle, BarChart3, Calendar, Info, Target, Users } from "lucide-react";
+import {
+  AlertCircle,
+  BarChart3,
+  Calendar,
+  CheckCircle2,
+  Info,
+  MinusCircle,
+  ShieldCheck,
+  Target,
+  Users,
+  Wallet,
+  XCircle,
+} from "lucide-react";
 import { createEpistemicMeta } from "@/lib/epistemic";
 import { formatDesimal, formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
 import {
@@ -10,12 +22,17 @@ import {
   type StockCalendarEvents,
   type StockFinancialPeriodItem,
 } from "@/lib/market-data";
-import type { QuantScorecardResult } from "@/lib/quant-scoring";
+import type {
+  PiotroskiCategory,
+  PiotroskiFScoreResult,
+  QuantScorecardResult,
+} from "@/lib/quant-scoring";
 import { EpistemicBadge } from "./EpistemicBadge";
 import { StockQuantScorecard } from "./StockQuantScorecard";
 
 export interface StockFundamentalProfile {
   ticker?: string;
+  sector?: string;
   description: string;
   roe?: number;
   der?: number;
@@ -29,6 +46,17 @@ export interface StockFundamentalProfile {
   financialCurrency?: string;
   financialHistoryAnnual?: StockFinancialPeriodItem[];
   financialHistoryQuarterly?: StockFinancialPeriodItem[];
+  operatingCashFlow?: number;
+  freeCashFlow?: number;
+  netCash?: number;
+  currentRatio?: number;
+  evToEbitda?: number;
+  grossMarginPct?: number;
+  operatingMarginPct?: number;
+  returnOnAssetsPct?: number;
+  fcfYieldPct?: number;
+  accrualRatio?: number;
+  piotroski?: PiotroskiFScoreResult;
   analystConsensus?: StockAnalystConsensus;
   calendarEvents?: StockCalendarEvents;
 }
@@ -42,6 +70,7 @@ interface StockFundamentalTabProps {
   activeDivYield: number;
   quantScorecard: QuantScorecardResult;
   riskFreeRatePct: number;
+  defaultRiskFreeRatePct?: number;
   onChangeRiskFreeRatePct: (next: number) => void;
 }
 
@@ -120,6 +149,7 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
   activeDivYield,
   quantScorecard,
   riskFreeRatePct,
+  defaultRiskFreeRatePct,
   onChangeRiskFreeRatePct,
 }) => {
   const hasAnnual = Boolean(stock.financialHistoryAnnual && stock.financialHistoryAnnual.length > 0);
@@ -127,6 +157,7 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
     stock.financialHistoryQuarterly && stock.financialHistoryQuarterly.length > 0
   );
   const [finPeriodMode, setFinPeriodMode] = useState<"annual" | "quarterly">("annual");
+  const [viewMode, setViewMode] = useState<"ringkas" | "institusi">("ringkas");
 
   const effectivePeriodMode: "annual" | "quarterly" =
     finPeriodMode === "quarterly" && hasQuarterly
@@ -197,6 +228,14 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
         dividendYield: activeDivYield,
         payoutRatio: stock.payoutRatio,
         hasLivePayout: stock.hasLivePayout,
+        operatingCashFlow: stock.operatingCashFlow,
+        freeCashFlow: stock.freeCashFlow,
+        netCash: stock.netCash,
+        currentRatio: stock.currentRatio,
+        evToEbitda: stock.evToEbitda,
+        grossMarginPct: stock.grossMarginPct,
+        fcfYieldPct: stock.fcfYieldPct,
+        piotroski: stock.piotroski,
         hasFinancialHistory: hasAnnual || hasQuarterly,
         hasAnalystConsensus: Boolean(consensus),
         hasCalendarEvents: hasCalendar,
@@ -210,15 +249,37 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
       hasCuratedBands,
       hasQuarterly,
       isLiveValuation,
+      stock.currentRatio,
       stock.der,
+      stock.evToEbitda,
+      stock.fcfYieldPct,
+      stock.freeCashFlow,
+      stock.grossMarginPct,
       stock.hasLiveDer,
       stock.hasLivePayout,
       stock.hasLiveRoe,
+      stock.netCash,
+      stock.operatingCashFlow,
       stock.payoutRatio,
+      stock.piotroski,
       stock.roe,
       stock.ticker,
     ]
   );
+
+  const piotroskiPillars = useMemo(() => {
+    const categories: PiotroskiCategory[] = [
+      "Profitabilitas",
+      "Leverage & Likuiditas",
+      "Efisiensi Operasi",
+    ];
+    return categories.map((category) => {
+      const items = (stock.piotroski?.criteria ?? []).filter((c) => c.category === category);
+      const passed = items.filter((c) => c.status === "pass").length;
+      const observable = items.filter((c) => c.status !== "not_observable").length;
+      return { category, passed, observable, total: items.length };
+    });
+  }, [stock.piotroski]);
 
   const marketCapEpistemic = useMemo(
     () =>
@@ -264,21 +325,77 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
         reason: epistemicMap.payoutRatio.unobservableReason || "Belum tersedia.",
       });
     }
+    if (
+      epistemicMap.operatingCashFlow.tier === "not_observable" &&
+      epistemicMap.piotroski.tier === "not_observable"
+    ) {
+      missing.push({
+        label: "Arus Kas & Piotroski F-Score",
+        reason:
+          epistemicMap.piotroski.unobservableReason ||
+          "Laporan arus kas & neraca tahunan belum terobservasi.",
+      });
+    }
     return missing;
   }, [epistemicMap, hasCuratedBands]);
 
+  const piotroski = stock.piotroski;
+  const piotroskiBadgeTone =
+    piotroski?.band === "Kuat"
+      ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
+      : piotroski?.band === "Moderat"
+      ? "bg-[#1E7B85]/20 border-[#2DD4BF]/40 text-[#2DD4BF]"
+      : piotroski?.band === "Lemah"
+      ? "bg-rose-500/15 border-rose-500/40 text-rose-300"
+      : "bg-white/[0.05] border-white/[0.12] text-slate-300";
+
   return (
     <div className="p-4 md:p-5 space-y-4">
-      {/* Notice data profil */}
-      <div className="bg-[#0C1017] border border-[#1E2736] rounded-lg p-2.5 flex items-start space-x-2 text-xs text-slate-400">
-        <Info className="w-3.5 h-3.5 text-[#1E7B85] shrink-0 mt-0.5" />
-        <div>
-          <span className="text-slate-300 font-medium">Catatan data profil: </span>
-          {!hasCuratedBands
-            ? "Emiten kustom bursa: ringkasan bisnis, PBV, ROE, DER, laporan keuangan, dan konsensus analis diambil langsung dari Yahoo Finance."
-            : isLiveValuation
-              ? "PBV, Dividend Yield, ROE, DER, dan Payout Ratio diperbarui dari Yahoo Finance (fallback ke acuan riset bila tidak tersedia), dilengkapi profil bisnis kurasi."
-              : "Profil bisnis, keunggulan kompetitif, dan rasio fundamental menggunakan data analitis ilustrasi (ringkasan contoh riset, belum diverifikasi bursa)."}
+      {/* Notice data profil & Progressive Disclosure Mode Toggle (Fey-inspired) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-[#0C1017] border border-[#1E2736] rounded-lg p-2.5 text-xs text-slate-400">
+        <div className="flex items-start space-x-2 min-w-0">
+          <Info className="w-3.5 h-3.5 text-[#1E7B85] shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <span className="text-slate-300 font-medium">Catatan data profil: </span>
+            {!hasCuratedBands
+              ? "Emiten kustom bursa: ringkasan bisnis, PBV, ROE, DER, arus kas, Piotroski, dan konsensus analis diambil langsung dari Yahoo Finance."
+              : isLiveValuation
+                ? "PBV, Dividend Yield, ROE, DER, arus kas, dan Piotroski F-Score diperbarui dari Yahoo Finance (fallback ke acuan riset bila tidak tersedia), dilengkapi profil bisnis kurasi."
+                : "Profil bisnis, keunggulan kompetitif, dan rasio fundamental menggunakan data analitis ilustrasi (ringkasan contoh riset, belum diverifikasi bursa)."}
+          </div>
+        </div>
+
+        <div
+          className="inline-flex shrink-0 self-start sm:self-center bg-[#080A0F] p-0.5 rounded-lg border border-white/[0.08] text-[11px]"
+          role="tablist"
+          aria-label="Kedalaman tampilan riset fundamental"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "ringkas"}
+            onClick={() => setViewMode("ringkas")}
+            className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+              viewMode === "ringkas"
+                ? "bg-[#1E7B85] text-white font-semibold"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Ringkas
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "institusi"}
+            onClick={() => setViewMode("institusi")}
+            className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+              viewMode === "institusi"
+                ? "bg-[#1E7B85] text-white font-semibold"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Detail Institusi
+          </button>
         </div>
       </div>
 
@@ -352,13 +469,284 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
         </div>
       </div>
 
+      {/* Kualitas Arus Kas & Struktur Neraca (CFO, FCF Yield, EV/EBITDA, Net Cash) */}
+      <section aria-label="Kualitas arus kas dan neraca" className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+            <Wallet className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
+            <span>Kualitas Arus Kas &amp; Neraca ({currency})</span>
+          </div>
+          <span className="text-[10px] text-slate-500 font-mono">
+            {stock.returnOnAssetsPct !== undefined
+              ? `ROA TTM: ${formatPersen(stock.returnOnAssetsPct, 2)}`
+              : "Disiplin Epistemic N/A"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+          {/* Card 1: CFO & Accrual */}
+          <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736] space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-400 text-[11px]">Operating Cash Flow</span>
+              <EpistemicBadge meta={epistemicMap.operatingCashFlow} compact />
+            </div>
+            <span
+              className={`font-mono tnum font-semibold block ${
+                stock.operatingCashFlow === undefined
+                  ? "text-slate-500"
+                  : stock.operatingCashFlow >= 0
+                  ? "text-[#22C55E]"
+                  : "text-rose-400"
+              }`}
+            >
+              {stock.operatingCashFlow !== undefined
+                ? formatCompactMoney(stock.operatingCashFlow, currency)
+                : "N/A"}
+            </span>
+            <span className="text-[10px] font-mono tnum text-slate-500 block">
+              {stock.accrualRatio !== undefined
+                ? `CFO / Laba: ${formatMultiple(stock.accrualRatio, 2)}`
+                : "Rasio konversi kas belum tersedia"}
+            </span>
+          </div>
+
+          {/* Card 2: FCF & FCF Yield */}
+          <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736] space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-400 text-[11px]">Free Cash Flow</span>
+              <EpistemicBadge meta={epistemicMap.freeCashFlow} compact />
+            </div>
+            <span
+              className={`font-mono tnum font-semibold block ${
+                stock.freeCashFlow === undefined
+                  ? "text-slate-500"
+                  : stock.freeCashFlow >= 0
+                  ? "text-slate-100"
+                  : "text-rose-400"
+              }`}
+            >
+              {stock.freeCashFlow !== undefined
+                ? formatCompactMoney(stock.freeCashFlow, currency)
+                : "N/A"}
+            </span>
+            <span className="text-[10px] font-mono tnum text-slate-400 block">
+              {stock.fcfYieldPct !== undefined
+                ? `FCF Yield: ${formatPersen(stock.fcfYieldPct, 2)}`
+                : "FCF Yield: N/A"}
+            </span>
+          </div>
+
+          {/* Card 3: EV/EBITDA & Margin */}
+          <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736] space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-400 text-[11px]">EV / EBITDA</span>
+              <EpistemicBadge meta={epistemicMap.evToEbitda} compact />
+            </div>
+            <span className="font-mono tnum text-slate-100 font-semibold block">
+              {stock.evToEbitda !== undefined ? formatMultiple(stock.evToEbitda, 2) : "N/A"}
+            </span>
+            <span className="text-[10px] font-mono tnum text-slate-500 block">
+              {stock.grossMarginPct !== undefined
+                ? `Gross Margin: ${formatPersen(stock.grossMarginPct, 1)}`
+                : stock.operatingMarginPct !== undefined
+                ? `Op. Margin: ${formatPersen(stock.operatingMarginPct, 1)}`
+                : "Gross Margin: N/A"}
+            </span>
+          </div>
+
+          {/* Card 4: Net Cash / Debt & Current Ratio */}
+          <div className="p-2.5 bg-[#0C1017] rounded-lg border border-[#1E2736] space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-400 text-[11px]">
+                {stock.netCash !== undefined && stock.netCash < 0
+                  ? "Utang Bersih"
+                  : "Kas Bersih (Net Cash)"}
+              </span>
+              <EpistemicBadge meta={epistemicMap.netCash} compact />
+            </div>
+            <span
+              className={`font-mono tnum font-semibold block ${
+                stock.netCash === undefined
+                  ? "text-slate-500"
+                  : stock.netCash >= 0
+                  ? "text-[#2DD4BF]"
+                  : "text-amber-300"
+              }`}
+            >
+              {stock.netCash !== undefined
+                ? formatCompactMoney(stock.netCash, currency)
+                : "N/A"}
+            </span>
+            <span className="text-[10px] font-mono tnum text-slate-500 block">
+              {stock.currentRatio !== undefined
+                ? `Current Ratio: ${formatMultiple(stock.currentRatio, 2)}`
+                : "Current Ratio: N/A"}
+            </span>
+          </div>
+        </div>
+      </section>
+
       {/* Institutional Multi-Factor Quant Scorecard + Interactive SUN 10Y Slider */}
       <StockQuantScorecard
         scorecard={quantScorecard}
         isLiveData={isLiveValuation}
         riskFreeRatePct={riskFreeRatePct}
+        defaultRiskFreeRatePct={defaultRiskFreeRatePct}
         onChangeRiskFreeRatePct={onChangeRiskFreeRatePct}
       />
+
+      {/* Panel Piotroski F-Score (0–9 Kriteria) */}
+      <section
+        aria-label="Piotroski F-Score 0 hingga 9"
+        className="rounded-xl bg-[#0B0E15] border border-[#1E2736] overflow-hidden"
+      >
+        <div className="px-3.5 py-2.5 border-b border-white/[0.06] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
+            <h4 className="text-xs font-semibold text-slate-100">Piotroski F-Score (0–9)</h4>
+            <EpistemicBadge meta={epistemicMap.piotroski} compact />
+            {piotroski?.isFinancialSector && (
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-500/30 text-[9.5px] font-mono text-sky-300">
+                Sektor Keuangan (Non-COGS N/A)
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {piotroski && piotroski.observableCount > 0 ? (
+              <span
+                className={`px-2 py-0.5 rounded border font-mono tnum text-[11px] font-bold ${piotroskiBadgeTone}`}
+              >
+                {piotroski.score}/{piotroski.observableCount} · {piotroski.band}
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 rounded border border-dashed border-white/[0.15] font-mono text-[10px] text-slate-400">
+                N/A
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                setViewMode((prev) => (prev === "institusi" ? "ringkas" : "institusi"))
+              }
+              className="px-2 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[10.5px] text-slate-300 transition cursor-pointer"
+            >
+              {viewMode === "institusi" ? "Mode Ringkas" : "Lihat 9 Kriteria"}
+            </button>
+          </div>
+        </div>
+
+        <div className="p-3.5 space-y-3 text-xs">
+          {piotroski ? (
+            <>
+              <p className="text-[11px] text-slate-300 leading-relaxed">{piotroski.summaryText}</p>
+
+              {/* 3 Pillars Bar */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {piotroskiPillars.map((pillar) => {
+                  const pct =
+                    pillar.observable > 0
+                      ? Math.round((pillar.passed / pillar.observable) * 100)
+                      : 0;
+                  return (
+                    <div
+                      key={pillar.category}
+                      className="p-2 rounded-lg bg-[#080A0F] border border-white/[0.06] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                        <span className="text-slate-400">{pillar.category}</span>
+                        <span className="font-mono tnum font-semibold text-slate-200">
+                          {pillar.observable > 0
+                            ? `${pillar.passed}/${pillar.observable}`
+                            : "N/A"}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#161C29] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#2DD4BF] transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* 9-Criteria Checklist (Detail Institusi View) */}
+              {viewMode === "institusi" && (
+                <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
+                  {piotroski.criteria.map((c) => (
+                    <div
+                      key={c.id}
+                      className="p-2 rounded-lg bg-[#080A0F] border border-white/[0.05] flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {c.status === "pass" ? (
+                            <CheckCircle2
+                              className="w-3.5 h-3.5 text-[#22C55E] shrink-0"
+                              aria-hidden="true"
+                            />
+                          ) : c.status === "fail" ? (
+                            <XCircle
+                              className="w-3.5 h-3.5 text-rose-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <MinusCircle
+                              className="w-3.5 h-3.5 text-slate-500 shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="font-medium text-slate-200 text-[11px]">
+                            {c.label}
+                          </span>
+                          <span className="font-mono text-[9.5px] text-slate-500">
+                            ({c.formulaHint})
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-400 leading-snug pl-5">
+                          {c.detailNote}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 pl-5 sm:pl-0 font-mono tnum text-[10px]">
+                        <span className="text-slate-500">
+                          {c.priorValueLabel} →{" "}
+                          <span className="text-slate-200 font-semibold">
+                            {c.currentValueLabel}
+                          </span>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold uppercase ${
+                            c.status === "pass"
+                              ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[#22C55E]"
+                              : c.status === "fail"
+                              ? "bg-rose-500/15 border-rose-500/35 text-rose-300"
+                              : "bg-white/[0.03] border-dashed border-white/[0.15] text-slate-400"
+                          }`}
+                        >
+                          {c.status === "pass"
+                            ? "Pass"
+                            : c.status === "fail"
+                            ? "Fail"
+                            : "N/A"}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="p-2.5 rounded-lg bg-[#080A0F] border border-dashed border-white/[0.1] text-[11px] text-slate-400">
+              {epistemicMap.piotroski.unobservableReason ||
+                "Checklist Piotroski F-Score (0–9) membutuhkan laporan arus kas & neraca tahunan pada mode live Yahoo Finance."}
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* Deep Yahoo Fundamental Row: Financial Trend Bar Chart + Analyst Consensus & Calendar */}
       {(hasAnnual || hasQuarterly || consensus || hasCalendar) && (
@@ -423,7 +811,12 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end pt-2">
-                  {activeFinancials.map((item) => {
+                  {activeFinancials.map((item, idx) => {
+                    const prevItem = idx > 0 ? activeFinancials[idx - 1] : null;
+                    const revYoYPct =
+                      effectivePeriodMode === "annual" && prevItem && prevItem.revenue > 0
+                        ? ((item.revenue - prevItem.revenue) / Math.abs(prevItem.revenue)) * 100
+                        : null;
                     const revHeightPct = Math.max(
                       12,
                       Math.round((Math.abs(item.revenue) / maxFinancialBarValue) * 100)
@@ -451,6 +844,18 @@ export const StockFundamentalTab: React.FC<StockFundamentalTabProps> = ({
                             {formatPersen(item.netMarginPct, 1)}
                           </span>
                         </div>
+                        {revYoYPct !== null && (
+                          <div className="flex items-center justify-between text-[9.5px] font-mono tnum">
+                            <span className="text-slate-500">YoY Rev</span>
+                            <span
+                              className={
+                                revYoYPct >= 0 ? "text-[#2DD4BF]" : "text-rose-400"
+                              }
+                            >
+                              {formatPersen(revYoYPct, 1, true)}
+                            </span>
+                          </div>
+                        )}
 
                         <div className="h-[92px] flex items-end justify-center gap-2 px-2 pt-1">
                           <div className="flex-1 h-full flex items-end">

@@ -16,6 +16,7 @@ interface StockQuantScorecardProps {
   scorecard: QuantScorecardResult;
   isLiveData: boolean;
   riskFreeRatePct?: number;
+  defaultRiskFreeRatePct?: number;
   onChangeRiskFreeRatePct?: (next: number) => void;
 }
 
@@ -59,6 +60,7 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
   scorecard,
   isLiveData,
   riskFreeRatePct = INDONESIA_RISK_FREE_RATE_PCT,
+  defaultRiskFreeRatePct = INDONESIA_RISK_FREE_RATE_PCT,
   onChangeRiskFreeRatePct,
 }) => {
   const shouldReduceMotion = useReducedMotion();
@@ -153,7 +155,7 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
         {/* Interactive SUN 10Y Risk-Free Rate Calibration Bar */}
         {onChangeRiskFreeRatePct && (
           <div className="px-3 py-2 rounded-lg bg-[#080A0F] border border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5 text-[11px]">
-            <div className="flex items-center gap-1.5 text-slate-300">
+            <div className="flex items-center gap-1.5 text-slate-300 flex-wrap">
               <SlidersHorizontal className="w-3.5 h-3.5 text-[#2DD4BF] shrink-0" aria-hidden="true" />
               <label htmlFor="quant-sun10y-slider" className="font-medium">
                 Asumsi SUN 10Y (Risk-Free):
@@ -163,6 +165,17 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
               </span>
               <span className="text-[10px] text-slate-500 hidden sm:inline">
                 (Ke {formatPersen(riskFreeRatePct + 5.25, 2)})
+              </span>
+              <span
+                className={`px-1.5 py-0 rounded border font-mono text-[9px] ${
+                  Math.abs(riskFreeRatePct - defaultRiskFreeRatePct) > 0.01
+                    ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                    : "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]"
+                }`}
+              >
+                {Math.abs(riskFreeRatePct - defaultRiskFreeRatePct) > 0.01
+                  ? "Manual"
+                  : "Acuan SUN 10Y"}
               </span>
             </div>
 
@@ -179,15 +192,15 @@ export const StockQuantScorecard: React.FC<StockQuantScorecardProps> = ({
                 aria-label="Atur asumsi imbal hasil SUN 10 tahun"
                 className="w-28 sm:w-36 accent-[#2DD4BF] cursor-pointer"
               />
-              {Math.abs(riskFreeRatePct - INDONESIA_RISK_FREE_RATE_PCT) > 0.01 && (
+              {Math.abs(riskFreeRatePct - defaultRiskFreeRatePct) > 0.01 && (
                 <button
                   type="button"
-                  onClick={() => onChangeRiskFreeRatePct(INDONESIA_RISK_FREE_RATE_PCT)}
-                  title="Kembalikan ke acuan standar 6,75%"
+                  onClick={() => onChangeRiskFreeRatePct(defaultRiskFreeRatePct)}
+                  title={`Kembalikan ke acuan SUN 10Y (${formatPersen(defaultRiskFreeRatePct, 2)})`}
                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10px] text-slate-300 transition"
                 >
                   <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
-                  <span>6,75%</span>
+                  <span>{formatPersen(defaultRiskFreeRatePct, 2)}</span>
                 </button>
               )}
             </div>

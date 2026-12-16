@@ -29,11 +29,16 @@ interface MarketTickerProps {
 function getSymbolAccentDot(symbol: string): string {
   const s = symbol.toUpperCase();
   if (s.includes("IHSG")) return "bg-[#2DD4BF]";
+  if (s.includes("EIDO")) return "bg-teal-400";
   if (s.includes("S&P") || s.includes("SP500")) return "bg-[#38BDF8]";
+  if (s.includes("SUN-UST")) return "bg-amber-300";
+  if (s.includes("SUN 10Y") || s.includes("BI-RATE")) return "bg-sky-400";
   if (s.includes("US 10Y") || s.includes("TNX")) return "bg-cyan-400";
   if (s.includes("DXY")) return "bg-indigo-400";
   if (s.includes("VIX")) return "bg-rose-400";
   if (s.includes("GOLD")) return "bg-amber-400";
+  if (s.includes("COPPER")) return "bg-orange-300";
+  if (s.includes("SOYOIL")) return "bg-lime-400";
   if (s.includes("BRENT") || s.includes("OIL")) return "bg-orange-400";
   if (s.includes("COAL")) return "bg-emerald-400";
   if (s.includes("USD")) return "bg-violet-400";
@@ -110,9 +115,13 @@ const TickerChipGroup: React.FC<TickerChipGroupProps> = ({
           </>
         );
 
+        const isItemLive = isYahooLive && !ticker.isFallback;
+        const sourceNote =
+          ticker.epistemic?.sourceLabel ??
+          (isItemLive ? "Yahoo Live" : isYahooLive ? "Acuan Domestik" : "Data Ilustrasi");
         const title = onSelectSymbol
-          ? `${ticker.name}${isYahooLive ? " (Yahoo Live)" : " (Acuan)"} — Klik untuk sorot di 3D Globe`
-          : `${ticker.name}${isYahooLive ? " (Yahoo Finance)" : " (Data Ilustrasi)"}`;
+          ? `${ticker.name} (${sourceNote}) — Klik untuk sorot di 3D Globe`
+          : `${ticker.name} (${sourceNote})`;
 
         if (onSelectSymbol && !isClone) {
           return (

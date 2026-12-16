@@ -10,7 +10,9 @@ vi.mock("@/lib/yahoo-cache", () => ({
 import { localizeYahooSector } from "@/lib/market-data";
 import {
   getBatchQuotesServer,
+  getMacroTickersServer,
   getScreenerUniverseServer,
+  getStockProfileServer,
   normalizeYahooDividendYield,
   resetMarketServerCachesForTest,
 } from "@/lib/market-server";
@@ -213,5 +215,115 @@ describe("market-server sector localization & custom quote enrichment", () => {
     expect(quotes.INCO.eps).toBeCloseTo(200, 2);
     expect(quotes.INCO.peRatio).toBeCloseTo(20.0, 2);
     expect(quotes.INCO.bvps).toBeCloseTo(4000, 2);
+  });
+
+  it("hydrates USD-aligned FCF Yield, cash-flow metrics, and Piotroski F-Score in getStockProfileServer", async () => {
+    resetMarketServerCachesForTest();
+    vi.mocked(fetchYahooQuotesCached).mockResolvedValueOnce([
+      {
+        symbol: "IDR=X",
+        regularMarketPrice: 16_000,
+      },
+      {
+        symbol: "ADRO.JK",
+        shortName: "Alamtri Resources Indonesia Tbk",
+        regularMarketPrice: 2400,
+        regularMarketChange: 40,
+        regularMarketChangePercent: 1.69,
+        regularMarketPreviousClose: 2360,
+        trailingPE: 6.2,
+        priceToBook: 0.9,
+        marketCap: 80_000_000_000_000,
+        financialCurrency: "USD",
+      },
+    ]);
+
+    vi.mocked(fetchYahooProfileCached).mockResolvedValueOnce({
+      sector: "Energy",
+      roe: 19.5,
+      der: 0.25,
+      financialCurrency: "USD",
+      cashFlowBalance: {
+        operatingCashFlow: 650_000_000,
+        freeCashFlow: 500_000_000, // $500M * 16,000 = Rp8T / Rp80T = 10%
+        totalCash: 1_200_000_000,
+        totalDebt: 400_000_000,
+        netCash: 800_000_000,
+        currentRatio: 2.35,
+        evToEbitda: 3.8,
+        grossMarginPct: 38.5,
+        returnOnAssetsPct: 12.1,
+      },
+      annualStatements: [
+        {
+          fiscalYear: 2024,
+          endDate: "2024-12-31",
+          totalRevenue: 4_800_000_000,
+          grossProfit: 1_728_000_000,
+          netIncome: 520_000_000,
+          totalAssets: 5_000_000_000,
+          currentAssets: 2_100_000_000,
+          currentLiabilities: 1_000_000_000,
+          longTermDebt: 500_000_000,
+          shares: 30_758_000_000,
+          operatingCashFlow: 600_000_000,
+        },
+        {
+          fiscalYear: 2025,
+          endDate: "2025-12-31",
+          totalRevenue: 5_200_000_000,
+          grossProfit: 2_002_000_000,
+          netIncome: 610_000_000,
+          totalAssets: 5_100_000_000,
+          currentAssets: 2_350_000_000,
+          currentLiabilities: 1_000_000_000,
+          longTermDebt: 380_000_000,
+          shares: 30_758_000_000,
+          operatingCashFlow: 650_000_000,
+        },
+      ],
+    });
+
+    const profile = await getStockProfileServer("ADRO", "yahoo");
+    expect(profile).not.toBeNull();
+    expect(profile!.operatingCashFlow).toBe(650_000_000);
+    expect(profile!.freeCashFlow).toBe(500_000_000);
+    expect(profile!.netCash).toBe(800_000_000);
+    expect(profile!.evToEbitda).toBe(3.8);
+    expect(profile!.fcfYieldPct).toBeCloseTo(10.0, 2);
+    expect(profile!.accrualRatio).toBeCloseTo(650 / 610, 2);
+    expect(profile!.piotroski?.score).toBe(9);
+    expect(profile!.piotroski?.observableCount).toBe(9);
+  });
+
+  it("includes live commodity proxies and configured BI-RATE, SUN 10Y, & live SUN-UST spread in getMacroTickersServer", async () => {
+    resetMarketServerCachesForTest();
+    vi.mocked(fetchYahooQuotesCached).mockResolvedValueOnce([
+      { symbol: "^JKSE", regularMarketPrice: 7350, regularMarketChangePercent: 0.45 },
+      { symbol: "IDR=X", regularMarketPrice: 16_000, regularMarketChangePercent: -0.2 },
+      { symbol: "^TNX", regularMarketPrice: 4.25, regularMarketChangePercent: 0.5 },
+      { symbol: "HG=F", regularMarketPrice: 4.42, regularMarketChangePercent: 1.1 },
+      { symbol: "ZL=F", regularMarketPrice: 45.6, regularMarketChangePercent: -0.6 },
+      { symbol: "EIDO", regularMarketPrice: 21.85, regularMarketChangePercent: 0.85 },
+    ]);
+
+    const res = await getMacroTickersServer();
+    expect(res.isFallback).toBe(false);
+
+    const copper = res.tickers.find((t) => t.symbol === "COPPER");
+    const eido = res.tickers.find((t) => t.symbol === "EIDO");
+    const soyoil = res.tickers.find((t) => t.symbol === "SOYOIL");
+    const biRate = res.tickers.find((t) => t.symbol === "BI-RATE");
+    const sun10y = res.tickers.find((t) => t.symbol === "SUN 10Y");
+    const spread = res.tickers.find((t) => t.symbol === "SUN-UST");
+
+    expect(copper?.isFallback).toBe(false);
+    expect(eido?.isFallback).toBe(false);
+    expect(soyoil?.isFallback).toBe(false);
+    expect(biRate?.isFallback).toBe(true);
+    expect(sun10y?.isFallback).toBe(true);
+    expect(sun10y?.value).toBe("6,75%");
+    expect(spread?.value).toBe("+250 bps");
+    expect(spread?.epistemic?.tier).toBe("model_estimate");
   });
 });

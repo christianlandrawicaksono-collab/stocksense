@@ -386,6 +386,20 @@ export function useStockAnalysisData({
         financialCurrency: liveProfileForTicker?.financialCurrency ?? quote?.financialCurrency,
         financialHistoryAnnual: liveProfileForTicker?.financialHistoryAnnual,
         financialHistoryQuarterly: liveProfileForTicker?.financialHistoryQuarterly,
+        operatingCashFlow:
+          provider === "yahoo" ? liveProfileForTicker?.operatingCashFlow : undefined,
+        freeCashFlow: provider === "yahoo" ? liveProfileForTicker?.freeCashFlow : undefined,
+        netCash: provider === "yahoo" ? liveProfileForTicker?.netCash : undefined,
+        currentRatio: provider === "yahoo" ? liveProfileForTicker?.currentRatio : undefined,
+        evToEbitda: provider === "yahoo" ? liveProfileForTicker?.evToEbitda : undefined,
+        grossMarginPct: provider === "yahoo" ? liveProfileForTicker?.grossMarginPct : undefined,
+        operatingMarginPct:
+          provider === "yahoo" ? liveProfileForTicker?.operatingMarginPct : undefined,
+        returnOnAssetsPct:
+          provider === "yahoo" ? liveProfileForTicker?.returnOnAssetsPct : undefined,
+        fcfYieldPct: provider === "yahoo" ? liveProfileForTicker?.fcfYieldPct : undefined,
+        accrualRatio: provider === "yahoo" ? liveProfileForTicker?.accrualRatio : undefined,
+        piotroski: provider === "yahoo" ? liveProfileForTicker?.piotroski : undefined,
         analystConsensus: liveProfileForTicker?.analystConsensus,
         calendarEvents: liveProfileForTicker?.calendarEvents,
       };
@@ -443,6 +457,17 @@ export function useStockAnalysisData({
       financialCurrency: customProfile?.financialCurrency ?? quote?.financialCurrency,
       financialHistoryAnnual: customProfile?.financialHistoryAnnual,
       financialHistoryQuarterly: customProfile?.financialHistoryQuarterly,
+      operatingCashFlow: customProfile?.operatingCashFlow,
+      freeCashFlow: customProfile?.freeCashFlow,
+      netCash: customProfile?.netCash,
+      currentRatio: customProfile?.currentRatio,
+      evToEbitda: customProfile?.evToEbitda,
+      grossMarginPct: customProfile?.grossMarginPct,
+      operatingMarginPct: customProfile?.operatingMarginPct,
+      returnOnAssetsPct: customProfile?.returnOnAssetsPct,
+      fcfYieldPct: customProfile?.fcfYieldPct,
+      accrualRatio: customProfile?.accrualRatio,
+      piotroski: customProfile?.piotroski,
       analystConsensus: customProfile?.analystConsensus,
       calendarEvents: customProfile?.calendarEvents,
       description:

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeAccrualRatio,
   computeEarningsYieldSpread,
+  computeFcfYieldPct,
   computeGrahamValuation,
   computeJustifiedPbv,
+  computePiotroskiFScore,
   evaluateQuantScorecard,
   isFinancialIdxSector,
 } from "../quant-scoring";
@@ -152,5 +155,135 @@ describe("quant-scoring institutional engine", () => {
     expect(lowRate.earningsYieldSpread!.spreadPct).toBeGreaterThan(
       highRate.earningsYieldSpread!.spreadPct
     );
+  });
+
+  it("computes full 9/9 Piotroski F-Score for improving non-financial corporates and handles weak cases", () => {
+    const strong = computePiotroskiFScore({
+      ticker: "ASII",
+      sector: "Consumer Cyclical",
+      isLive: true,
+      current: {
+        fiscalYear: 2025,
+        totalRevenue: 330_000_000_000_000,
+        grossProfit: 79_200_000_000_000, // 24%
+        netIncome: 34_000_000_000_000,
+        totalAssets: 450_000_000_000_000, // ROA 7.56%, turn 0.733
+        currentAssets: 190_000_000_000_000,
+        currentLiabilities: 120_000_000_000_000, // CR 1.58x
+        longTermDebt: 40_000_000_000_000, // 8.89%
+        shares: 40_480_000_000,
+        operatingCashFlow: 42_000_000_000_000,
+      },
+      prior: {
+        fiscalYear: 2024,
+        totalRevenue: 310_000_000_000_000,
+        grossProfit: 68_200_000_000_000, // 22%
+        netIncome: 30_000_000_000_000,
+        totalAssets: 440_000_000_000_000, // ROA 6.82%, turn 0.705
+        currentAssets: 170_000_000_000_000,
+        currentLiabilities: 125_000_000_000_000, // CR 1.36x
+        longTermDebt: 52_000_000_000_000, // 11.82%
+        shares: 40_480_000_000,
+        operatingCashFlow: 31_000_000_000_000,
+      },
+    });
+
+    expect(strong.score).toBe(9);
+    expect(strong.observableCount).toBe(9);
+    expect(strong.normalizedScorePct).toBe(100);
+    expect(strong.band).toBe("Kuat");
+    expect(strong.criteria.every((c) => c.status === "pass")).toBe(true);
+
+    const weak = computePiotroskiFScore({
+      ticker: "WEAK",
+      sector: "Industrials",
+      current: {
+        totalRevenue: 80_000,
+        grossProfit: 12_000, // 15%
+        netIncome: -5_000,
+        totalAssets: 200_000, // ROA -2.5%, turn 0.4
+        currentAssets: 50_000,
+        currentLiabilities: 60_000, // CR 0.83
+        longTermDebt: 80_000, // 40%
+        shares: 1_200_000,
+        operatingCashFlow: -8_000,
+      },
+      prior: {
+        totalRevenue: 100_000,
+        grossProfit: 22_000, // 22%
+        netIncome: 6_000,
+        totalAssets: 180_000, // ROA 3.33%, turn 0.556
+        currentAssets: 60_000,
+        currentLiabilities: 50_000, // CR 1.2
+        longTermDebt: 50_000, // 27.8%
+        shares: 1_000_000,
+        operatingCashFlow: 9_000,
+      },
+    });
+
+    expect(weak.score).toBe(0);
+    expect(weak.observableCount).toBe(9);
+    expect(weak.band).toBe("Lemah");
+  });
+
+  it("marks Current Ratio and Gross Margin criteria as not_observable for IDX banks without false penalties", () => {
+    const bank = computePiotroskiFScore({
+      ticker: "BBCA",
+      sector: "Financials",
+      isLive: true,
+      current: {
+        totalRevenue: 105_000_000_000_000,
+        netIncome: 54_000_000_000_000,
+        totalAssets: 1_450_000_000_000_000,
+        longTermDebt: 0,
+        shares: 123_275_000_000,
+        operatingCashFlow: 62_000_000_000_000,
+      },
+      prior: {
+        totalRevenue: 96_000_000_000_000,
+        netIncome: 48_000_000_000_000,
+        totalAssets: 1_380_000_000_000_000,
+        longTermDebt: 0,
+        shares: 123_275_000_000,
+        operatingCashFlow: 51_000_000_000_000,
+      },
+    });
+
+    expect(bank.isFinancialSector).toBe(true);
+    expect(bank.observableCount).toBe(7);
+    expect(bank.score).toBe(7);
+    expect(bank.band).toBe("Kuat");
+    expect(bank.criteria.find((c) => c.id === "F_DELTA_LIQUID")?.status).toBe("not_observable");
+    expect(bank.criteria.find((c) => c.id === "F_DELTA_MARGIN")?.status).toBe("not_observable");
+
+    const empty = computePiotroskiFScore({ ticker: "UNOB", sector: "Energy" });
+    expect(empty.observableCount).toBe(0);
+    expect(empty.normalizedScorePct).toBeNull();
+    expect(empty.band).toBe("Parsial");
+    expect(empty.epistemic.tier).toBe("not_observable");
+  });
+
+  it("aligns USD-denominated Free Cash Flow via USD/IDR rate before computing FCF Yield and guards Accrual Ratio", () => {
+    // $200M * Rp16,000 = Rp3.2T / Rp40T = 8.00%
+    expect(
+      computeFcfYieldPct({
+        freeCashFlow: 200_000_000,
+        financialCurrency: "USD",
+        usdIdrRate: 16_000,
+        marketCapTrillionIdr: 40,
+      })
+    ).toBeCloseTo(8.0, 2);
+
+    // Must not mix USD FCF with IDR Market Cap when FX rate is absent
+    expect(
+      computeFcfYieldPct({
+        freeCashFlow: 200_000_000,
+        financialCurrency: "USD",
+        marketCapTrillionIdr: 40,
+      })
+    ).toBeNull();
+
+    expect(computeAccrualRatio(120, 100)).toBeCloseTo(1.2, 2);
+    expect(computeAccrualRatio(120, -20)).toBeNull();
   });
 });
