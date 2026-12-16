@@ -35,8 +35,10 @@ import {
   type GlobeNewsPin,
 } from "@/lib/global-news";
 import type { PhysicalFeedsSnapshot } from "@/lib/corridor-trackers";
+import { selectRegionalPulseBars } from "@/lib/news-intelligence";
+import { formatPersen } from "@/lib/format";
 import type { GlobeVisualTheme } from "@/components/terminal/WorldGlobe3D";
-import type { LiveMarketNewsItem, SentimentType } from "@/types/market";
+import type { LiveMarketNewsItem, MarketTickerItem, SentimentType } from "@/types/market";
 
 const WorldGlobe3D = dynamic(
   () => import("@/components/terminal/WorldGlobe3D").then((m) => m.WorldGlobe3D),
@@ -63,6 +65,7 @@ export interface NewsChapterJumpRequest {
 interface NewsWorldScrollytellingProps {
   globalItems: GlobalNewsItem[];
   domesticItems: LiveMarketNewsItem[];
+  macroTickers?: readonly MarketTickerItem[];
   corridorSnapshot?: PhysicalFeedsSnapshot | null;
   isLoading: boolean;
   isFallback: boolean;
@@ -107,6 +110,7 @@ function getEditorialSentimentMeta(sentiment: SentimentType) {
 
 interface ChapterStoryCardProps {
   chapter: GlobalNewsChapterData;
+  macroTickers: readonly MarketTickerItem[];
   isActive: boolean;
   reducedMotion: boolean;
   onBecomeActive: (chapterId: GlobalNewsChapterId) => void;
@@ -124,6 +128,7 @@ interface ChapterStoryCardProps {
  */
 const ChapterStoryCard: React.FC<ChapterStoryCardProps> = ({
   chapter,
+  macroTickers,
   isActive,
   reducedMotion,
   onBecomeActive,
@@ -156,6 +161,10 @@ const ChapterStoryCard: React.FC<ChapterStoryCardProps> = ({
   const watermarkY = useTransform(cardScroll, [0, 1], reducedMotion ? [0, 0] : [-22, 22]);
   const sentiment = getEditorialSentimentMeta(chapter.dominantSentiment);
   const SentimentIcon = sentiment.Icon;
+  const pulseBars = useMemo(
+    () => selectRegionalPulseBars(chapter.id, macroTickers),
+    [chapter.id, macroTickers]
+  );
 
   return (
     <section
@@ -273,6 +282,46 @@ const ChapterStoryCard: React.FC<ChapterStoryCardProps> = ({
             </button>
           ))}
         </div>
+
+        {/* Regional Market Pulse Micro-Bars (FT Visual Vocabulary) */}
+        {pulseBars.length > 0 && (
+          <div className="pt-2.5 mt-2 border-t border-[#ECE8DF]">
+            <div className="flex items-center justify-between text-[9.5px] font-mono uppercase tracking-[0.11em] text-[#787F8D] mb-1.5">
+              <span>Denyut Kawasan · FT Pulse</span>
+              <span className="text-[#848B99]">Perubahan 1D</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {pulseBars.map((bar) => (
+                <div
+                  key={`${chapter.id}-pulse-${bar.symbol}`}
+                  className="bg-[#F4F2EC]/80 border border-[#E5E0D5] px-2 py-1.5 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-1 text-[10px] font-mono tnum">
+                    <span className="font-bold text-[#1D1F23] truncate">{bar.symbol}</span>
+                    <span
+                      className={`font-semibold ${
+                        bar.change >= 0 ? "text-[#0D6343]" : "text-[#990F3D]"
+                      }`}
+                    >
+                      {formatPersen(bar.change, 2, true)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono tnum text-[#5A6068]">
+                    <span>{bar.value}</span>
+                  </div>
+                  <div className="h-[3px] w-full bg-[#E5E1D8] overflow-hidden">
+                    <div
+                      className={`h-full ${
+                        bar.change >= 0 ? "bg-[#0D6343]" : "bg-[#990F3D]"
+                      }`}
+                      style={{ width: `${bar.barWidthPct}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Daftar Berita Kawasan — Hairline Broadsheet Stream (ZERO Nested Boxes!) */}
@@ -388,6 +437,7 @@ const ChapterStoryCard: React.FC<ChapterStoryCardProps> = ({
 export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = ({
   globalItems,
   domesticItems,
+  macroTickers = [],
   corridorSnapshot = null,
   isLoading,
   isFallback,
@@ -886,6 +936,7 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
               <ChapterStoryCard
                 key={chapter.id}
                 chapter={chapter}
+                macroTickers={macroTickers}
                 isActive={chapter.id === activeChapterId}
                 reducedMotion={prefersReducedMotion}
                 onBecomeActive={handleScrollChapterBecomeActive}

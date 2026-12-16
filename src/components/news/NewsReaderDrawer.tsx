@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -12,9 +12,13 @@ import {
   Check,
   Copy,
   Network,
+  Pause,
   Pin,
+  Play,
   Sparkles,
+  Square,
   Star,
+  Volume2,
   X,
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
@@ -26,9 +30,16 @@ import {
   mergeAndSortCatalysts,
   type IdxCatalystEvent,
 } from "@/lib/catalyst-ledger";
+import {
+  buildArticleAudioScript,
+  computeStoryTickerDispersion,
+  estimateReadingMinutes,
+  resolveStoryTransmissionHint,
+} from "@/lib/news-intelligence";
 import { formatNewsCategoryLabel, formatNewsTimestamp, formatPersen, formatRupiah } from "@/lib/format";
 import { isNewsFromToday } from "@/lib/news-brief";
-import { EASE_DRAWER, EASE_PREMIUM, MagneticButton } from "./newsMotion";
+import { AudioEqualizerBars, EASE_DRAWER, EASE_PREMIUM, MagneticButton } from "./newsMotion";
+import { useSpeechSynthesisPlayer } from "./useSpeechSynthesisPlayer";
 
 interface NewsReaderDrawerProps {
   story: LiveMarketNewsItem | null;
@@ -103,6 +114,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusedRef = useRef<HTMLElement | null>(null);
   const { pinNewsToCanvas } = useUserCloudData();
+  const speech = useSpeechSynthesisPlayer();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
@@ -114,6 +126,31 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   const storyId = story?.id ?? "";
   const storyTickersKey = story ? story.tickers.slice(0, 5).join(",") : "";
   const isCatalystsLoading = Boolean(story && storyTickersKey && catalystState.key !== storyTickersKey);
+
+  const handleCloseDrawer = useCallback(() => {
+    speech.stop();
+    onClose();
+  }, [speech, onClose]);
+
+  const handleNavigateStory = useCallback(
+    (direction: "prev" | "next") => {
+      speech.stop();
+      onNavigateStory(direction);
+    },
+    [speech, onNavigateStory]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // Abaikan error Audio API saat unmount / pindah berita
+        }
+      }
+    };
+  }, [storyId]);
 
   useEffect(() => {
     if (!storyId || !storyTickersKey) return;
@@ -203,10 +240,10 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
 
       if (event.key === "ArrowLeft" && storyIndex > 0) {
         event.preventDefault();
-        onNavigateStory("prev");
+        handleNavigateStory("prev");
       } else if (event.key === "ArrowRight" && storyIndex >= 0 && storyIndex < totalStories - 1) {
         event.preventDefault();
-        onNavigateStory("next");
+        handleNavigateStory("next");
       }
     };
 
@@ -219,7 +256,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
         previousFocusedRef.current.focus();
       }
     };
-  }, [storyId, storyIndex, totalStories, onClose, onNavigateStory]);
+  }, [storyId, storyIndex, totalStories, onClose, handleNavigateStory]);
 
   const handlePinToCanvas = () => {
     if (!story) return;
@@ -256,6 +293,25 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   const hasNext = storyIndex >= 0 && storyIndex < totalStories - 1;
   const canShowImage = Boolean(story?.imageUrl && failedImageUrl !== story.imageUrl);
 
+  const storyDispersion = useMemo(
+    () => (story ? computeStoryTickerDispersion(story.tickers, quotes) : null),
+    [story, quotes]
+  );
+  const storyTransmission = useMemo(
+    () => (story ? resolveStoryTransmissionHint(story) : null),
+    [story]
+  );
+  const readingEstimate = useMemo(
+    () => (story ? estimateReadingMinutes(story.title, story.summary) : null),
+    [story]
+  );
+  const articleAudioScript = useMemo(
+    () => (story ? buildArticleAudioScript(story) : ""),
+    [story]
+  );
+  const isAudioPlaying = Boolean(story && speech.activeKey === story.id && speech.status === "playing");
+  const isAudioPaused = Boolean(story && speech.activeKey === story.id && speech.status === "paused");
+
   const drawerContent = (
     <AnimatePresence>
       {story && sentimentVisual && (
@@ -272,7 +328,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25, ease: "easeOut" }}
-            onClick={onClose}
+            onClick={handleCloseDrawer}
             className="fixed inset-0 bg-[#1D1F23]/40 backdrop-blur-[3px]"
           />
 
@@ -303,15 +359,57 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                 )}
               </div>
 
-              <button
-                ref={closeButtonRef}
-                type="button"
-                onClick={onClose}
-                aria-label="Tutup panel pratinjau berita"
-                className="w-8 h-8 inline-flex items-center justify-center border border-[#D5D7DC] bg-[#FBFBFA] hover:border-[#1D1F23] hover:bg-[#1D1F23] hover:text-white text-[#1D1F23] transition"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-2">
+                {speech.isSupported && (
+                  isAudioPlaying || isAudioPaused ? (
+                    <div className="inline-flex items-center gap-1 px-2 py-1 border border-[#0D7680]/45 bg-[#FBFBFA] text-[10.5px] font-medium text-[#1D1F23]">
+                      <AudioEqualizerBars active={isAudioPlaying} />
+                      <button
+                        type="button"
+                        onClick={isAudioPlaying ? speech.pause : speech.resume}
+                        aria-label={isAudioPlaying ? "Jeda audio berita" : "Lanjutkan audio berita"}
+                        className="inline-flex items-center gap-1 text-[#0D7680] hover:text-[#1D1F23] font-semibold transition"
+                      >
+                        {isAudioPlaying ? (
+                          <Pause className="w-3 h-3" aria-hidden="true" />
+                        ) : (
+                          <Play className="w-3 h-3" aria-hidden="true" />
+                        )}
+                        <span>{isAudioPlaying ? "Jeda" : "Lanjut"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={speech.stop}
+                        aria-label="Hentikan audio berita"
+                        className="p-0.5 text-[#676E7E] hover:text-[#990F3D] transition"
+                      >
+                        <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => speech.play(articleAudioScript, story.id)}
+                      aria-label="Putar audio ringkasan berita"
+                      className="inline-flex items-center gap-1 px-2 py-1 border border-[#D5D7DC] bg-[#FBFBFA] hover:border-[#0D7680] hover:text-[#0D7680] text-[#4E5563] text-[10.5px] font-semibold transition"
+                      title="Dengarkan ringkasan artikel (TTS id-ID)"
+                    >
+                      <Volume2 className="w-3 h-3" aria-hidden="true" />
+                      <span className="hidden sm:inline">Audio</span>
+                    </button>
+                  )
+                )}
+
+                <button
+                  ref={closeButtonRef}
+                  type="button"
+                  onClick={handleCloseDrawer}
+                  aria-label="Tutup panel pratinjau berita"
+                  className="w-8 h-8 inline-flex items-center justify-center border border-[#D5D7DC] bg-[#FBFBFA] hover:border-[#1D1F23] hover:bg-[#1D1F23] hover:text-white text-[#1D1F23] transition"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             {/* Baris 2: Strip Utilitas Sumber & Waktu */}
@@ -403,49 +501,76 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                     </p>
                   )}
 
-                  {/* Kartu Intelijen Terstruktur 3-Sel ala 05 / AI Concierge NewMinds */}
-                  <div className="border border-[#D5D7DC] bg-[#F4F3EE]">
-                    <div className="px-3.5 py-2 border-b border-[#E5E5DC] flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.12em] text-[#676E7E]">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#1D1F23]">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#1E7B85]" aria-hidden="true" />
-                        Sinyal Intelijen Berita
-                      </span>
-                      <span>Sintesis Otomatis</span>
-                    </div>
-
-                    <div className="grid grid-cols-3 divide-x divide-[#E5E5DC] bg-[#FBFBFA]">
-                      <div className="p-3 space-y-1">
-                        <span className="block font-mono text-[10px] uppercase tracking-wider text-[#848B99]">
-                          Sentimen
+                  {/* Editorial Impact Strip (FT Visual Journalism: Dispersi 1D, Transmisi Kausal, & Epistemic) */}
+                  {storyDispersion && storyTransmission && readingEstimate && (
+                    <div className="border border-[#D5D7DC] bg-[#F4F3EE]">
+                      <div className="px-3.5 py-2 border-b border-[#E5E5DC] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-[0.12em] text-[#676E7E]">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#1D1F23]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#1E7B85]" aria-hidden="true" />
+                          <span>Editorial Impact Strip</span>
                         </span>
-                        <span className={`block text-xs font-bold ${sentimentVisual.textClass}`}>
-                          {sentimentVisual.label}
+                        <span className="px-1.5 py-0.2 border border-[#D5D7DC] bg-[#FBFBFA] text-[#4E5563]">
+                          Sinyal Media RSS
                         </span>
                       </div>
 
-                      <div className="p-3 space-y-1">
-                        <span className="block font-mono text-[10px] uppercase tracking-wider text-[#848B99]">
-                          Sektor / Kanal
-                        </span>
-                        <span className="block text-xs font-semibold text-[#1D1F23] truncate">
-                          {formatNewsCategoryLabel(story.category)}
-                        </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E5E5DC] bg-[#FBFBFA]">
+                        <div className="p-3 space-y-1">
+                          <span className="block font-mono text-[10px] uppercase tracking-wider text-[#848B99]">
+                            Dispersi 1D Emiten
+                          </span>
+                          <span
+                            className={`block font-mono tnum text-xs font-bold ${
+                              storyDispersion.avgChangePct === null
+                                ? "text-[#4E5563]"
+                                : storyDispersion.avgChangePct > 0.05
+                                  ? "text-[#0D6343]"
+                                  : storyDispersion.avgChangePct < -0.05
+                                    ? "text-[#990F3D]"
+                                    : "text-[#4E5563]"
+                            }`}
+                          >
+                            {storyDispersion.summaryLabel}
+                          </span>
+                          {storyDispersion.topMover && (
+                            <span className="block font-mono tnum text-[10px] text-[#676E7E]">
+                              Penggerak: {storyDispersion.topMover.ticker}{" "}
+                              {formatPersen(storyDispersion.topMover.changePercent, 1, true)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-3 space-y-1">
+                          <span className="block font-mono text-[10px] uppercase tracking-wider text-[#848B99]">
+                            Kanal Transmisi BEI
+                          </span>
+                          <span className="block text-xs font-bold text-[#1D1F23] leading-snug">
+                            {storyTransmission.channelLabel}
+                          </span>
+                          <span className="block text-[10px] text-[#676E7E] truncate">
+                            {storyTransmission.impactedSectors.join(" · ")}
+                          </span>
+                        </div>
+
+                        <div className="p-3 space-y-1">
+                          <span className="block font-mono text-[10px] uppercase tracking-wider text-[#848B99]">
+                            Waktu Baca &amp; Nada
+                          </span>
+                          <span className="block font-mono tnum text-xs font-bold text-[#1D1F23]">
+                            {readingEstimate.label}
+                          </span>
+                          <span className={`block text-[10px] font-semibold ${sentimentVisual.textClass}`}>
+                            Nada: {sentimentVisual.label} ({readingEstimate.words} kata)
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="p-3 space-y-1">
-                        <span className="block font-mono text-[10px] uppercase tracking-wider text-[#848B99]">
-                          Emiten Terdeteksi
-                        </span>
-                        <span className="block font-mono text-xs font-semibold text-[#1D1F23] tnum">
-                          {story.tickers.length > 0 ? `${story.tickers.length} saham` : "Makro / Umum"}
-                        </span>
+                      <div className="px-3.5 py-2.5 border-t border-[#E5E5DC] text-xs text-[#4E5563] leading-relaxed space-y-1">
+                        <p>{storyTransmission.mechanismSummary}</p>
+                        <p className="text-[11px] text-[#676E7E]">{sentimentVisual.note}</p>
                       </div>
                     </div>
-
-                    <div className="px-3.5 py-2.5 border-t border-[#E5E5DC] text-xs text-[#4E5563] leading-relaxed">
-                      {sentimentVisual.note}
-                    </div>
-                  </div>
+                  )}
 
                   {/* Emiten Terkait -> Langsung ke Terminal */}
                   {story.tickers.length > 0 && (
@@ -688,7 +813,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
               <button
                 type="button"
                 disabled={!hasPrev}
-                onClick={() => onNavigateStory("prev")}
+                onClick={() => handleNavigateStory("prev")}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-[#D5D7DC] text-[#1D1F23] hover:border-[#1E7B85] hover:text-[#1E7B85] disabled:opacity-35 disabled:pointer-events-none font-medium transition"
               >
                 <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -702,7 +827,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
               <button
                 type="button"
                 disabled={!hasNext}
-                onClick={() => onNavigateStory("next")}
+                onClick={() => handleNavigateStory("next")}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-[#D5D7DC] text-[#1D1F23] hover:border-[#1E7B85] hover:text-[#1E7B85] disabled:opacity-35 disabled:pointer-events-none font-medium transition"
               >
                 <span>Berikutnya</span>
