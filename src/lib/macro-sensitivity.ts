@@ -766,3 +766,61 @@ export function simulatePortfolioMacroShock(
     bestHedgeTicker: best && best.estimatedImpactPct > 0.15 ? best.ticker : null,
   };
 }
+
+export interface SunUstSpreadSummary {
+  sun10yPct: number;
+  us10yPct: number;
+  spreadPct: number;
+  spreadBps: number;
+  bpsLabel: string;
+  regimeLabel: string;
+}
+
+/**
+ * Menghitung selisih imbal hasil Obligasi Negara RI 10Y (SUN) terhadap US Treasury 10Y.
+ */
+export function computeSunUstSpread(
+  sun10yPct: number,
+  us10yPct: number
+): SunUstSpreadSummary | null {
+  if (
+    !Number.isFinite(sun10yPct) ||
+    !Number.isFinite(us10yPct) ||
+    sun10yPct <= 0 ||
+    us10yPct <= 0
+  ) {
+    return null;
+  }
+
+  const spreadPct = Number((sun10yPct - us10yPct).toFixed(2));
+  const spreadBps = Math.round(spreadPct * 100);
+  const bpsLabel = `${spreadBps >= 0 ? "+" : ""}${spreadBps} bps`;
+  const regimeLabel =
+    spreadBps >= 200
+      ? "Selisih imbal hasil SUN-UST lebar (penyangga kuat terhadap arus modal asing & stabilitas Rupiah)."
+      : spreadBps >= 100
+      ? "Selisih imbal hasil SUN-UST moderat; sensitif terhadap arah suku bunga The Fed & DXY."
+      : "Selisih imbal hasil SUN-UST ketat (<100 bps); tingkatkan kewaspadaan terhadap tekanan nilai tukar & outflow.";
+
+  return {
+    sun10yPct,
+    us10yPct,
+    spreadPct,
+    spreadBps,
+    bpsLabel,
+    regimeLabel,
+  };
+}
+
+/**
+ * Mengekstrak nilai numerik acuan SUN 10Y (%) dari daftar MarketTickerItem bila tersedia.
+ */
+export function parseSun10yRateFromTickers(
+  tickers: readonly Pick<MarketTickerItem, "symbol" | "value">[]
+): number | null {
+  const item = tickers.find((t) => t.symbol.toUpperCase() === "SUN 10Y");
+  if (!item?.value) return null;
+  const cleaned = item.value.replace(/[^0-9,.-]/g, "").replace(",", ".");
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) && parsed > 0 && parsed < 30 ? Number(parsed.toFixed(2)) : null;
+}

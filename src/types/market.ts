@@ -1,3 +1,5 @@
+import type { EpistemicMeta } from "@/lib/epistemic";
+
 export interface MarketTickerItem {
   symbol: string;
   name: string;
@@ -5,6 +7,7 @@ export interface MarketTickerItem {
   change: number;
   isPositive: boolean;
   isFallback?: boolean;
+  epistemic?: EpistemicMeta;
 }
 
 export type MacroCategory = 

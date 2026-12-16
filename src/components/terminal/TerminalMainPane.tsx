@@ -11,6 +11,7 @@ import type {
   MarketQuote,
 } from "@/lib/market-data";
 import type { MarketStatus } from "@/lib/market-hours";
+import { parseSun10yRateFromTickers } from "@/lib/macro-sensitivity";
 import { INDONESIA_RISK_FREE_RATE_PCT } from "@/lib/quant-scoring";
 import { buildStockResearchMarkdown } from "@/lib/research-export";
 import type { StockHealthPillar } from "@/lib/stock-health";
@@ -133,7 +134,18 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   macroTickers = [],
   onOpenCanvas,
 }) => {
-  const [riskFreeRatePct, setRiskFreeRatePct] = useState<number>(INDONESIA_RISK_FREE_RATE_PCT);
+  const macroSun10yPct = useMemo(
+    () => parseSun10yRateFromTickers(macroTickers) ?? INDONESIA_RISK_FREE_RATE_PCT,
+    [macroTickers]
+  );
+  const [manualRiskFreeRatePct, setManualRiskFreeRatePct] = useState<number | null>(null);
+  const riskFreeRatePct = manualRiskFreeRatePct ?? macroSun10yPct;
+  const handleChangeRiskFreeRatePct = useCallback(
+    (next: number) => {
+      setManualRiskFreeRatePct(Math.abs(next - macroSun10yPct) < 0.005 ? null : next);
+    },
+    [macroSun10yPct]
+  );
   const [manualTabState, setManualTabState] = useState<{
     tab: TerminalTab;
     forJumpSeq: number;
@@ -626,7 +638,8 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                 activeDivYield={activeDivYield}
                 quantScorecard={quantScorecard}
                 riskFreeRatePct={riskFreeRatePct}
-                onChangeRiskFreeRatePct={setRiskFreeRatePct}
+                defaultRiskFreeRatePct={macroSun10yPct}
+                onChangeRiskFreeRatePct={handleChangeRiskFreeRatePct}
               />
             )}
 

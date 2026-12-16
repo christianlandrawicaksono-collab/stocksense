@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   MACRO_SHOCK_PRESETS,
+  computeSunUstSpread,
   evaluateMacroSectorMatrix,
   evaluateMacroShockScenario,
   getSectorMacroContext,
+  parseSun10yRateFromTickers,
   simulatePortfolioMacroShock,
 } from "../macro-sensitivity";
 import type { MarketTickerItem } from "@/types/market";
@@ -87,5 +89,22 @@ describe("macro-to-sector transmission model", () => {
     const emptyRes = simulatePortfolioMacroShock(matrix, [], "watchlist");
     expect(emptyRes.holdings).toHaveLength(0);
     expect(emptyRes.estimatedPortfolioImpactPct).toBe(0);
+  });
+
+  it("computes SUN 10Y vs US 10Y yield spread and parses SUN 10Y rate from macro tickers", () => {
+    const spread = computeSunUstSpread(6.75, 4.25);
+    expect(spread).not.toBeNull();
+    expect(spread!.spreadPct).toBeCloseTo(2.5, 2);
+    expect(spread!.spreadBps).toBe(250);
+    expect(spread!.bpsLabel).toBe("+250 bps");
+
+    expect(computeSunUstSpread(0, 4.25)).toBeNull();
+    expect(
+      parseSun10yRateFromTickers([
+        { symbol: "US 10Y", value: "4,25%" },
+        { symbol: "SUN 10Y", value: "6,82%" },
+      ])
+    ).toBeCloseTo(6.82, 2);
+    expect(parseSun10yRateFromTickers([{ symbol: "US 10Y", value: "4,25%" }])).toBeNull();
   });
 });

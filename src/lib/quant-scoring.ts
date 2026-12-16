@@ -769,3 +769,562 @@ export function evaluateQuantScorecard(input: QuantScoreInput): QuantScorecardRe
     anchorsEpistemic,
   };
 }
+
+export type PiotroskiCriterionStatus = "pass" | "fail" | "not_observable";
+
+export type PiotroskiCriterionId =
+  | "F_ROA"
+  | "F_CFO"
+  | "F_DELTA_ROA"
+  | "F_ACCRUAL"
+  | "F_DELTA_LEVER"
+  | "F_DELTA_LIQUID"
+  | "F_EQ_OFFER"
+  | "F_DELTA_MARGIN"
+  | "F_DELTA_TURN";
+
+export type PiotroskiCategory = "Profitabilitas" | "Leverage & Likuiditas" | "Efisiensi Operasi";
+
+export interface PiotroskiCriterionResult {
+  id: PiotroskiCriterionId;
+  category: PiotroskiCategory;
+  label: string;
+  formulaHint: string;
+  status: PiotroskiCriterionStatus;
+  currentValueLabel: string;
+  priorValueLabel: string;
+  detailNote: string;
+}
+
+export interface PiotroskiPeriodStatement {
+  fiscalYear?: number;
+  totalRevenue?: number;
+  grossProfit?: number;
+  netIncome?: number;
+  totalAssets?: number;
+  currentAssets?: number;
+  currentLiabilities?: number;
+  longTermDebt?: number;
+  totalDebt?: number;
+  shares?: number;
+  operatingCashFlow?: number;
+  freeCashFlow?: number;
+}
+
+export interface PiotroskiInput {
+  ticker: string;
+  sector?: string;
+  isLive?: boolean;
+  ttmRoaPct?: number;
+  ttmOperatingCashFlow?: number;
+  ttmNetIncome?: number;
+  current?: PiotroskiPeriodStatement;
+  prior?: PiotroskiPeriodStatement;
+}
+
+export interface PiotroskiFScoreResult {
+  ticker: string;
+  isFinancialSector: boolean;
+  score: number;
+  maxScore: number;
+  observableCount: number;
+  normalizedScorePct: number | null;
+  band: "Kuat" | "Moderat" | "Lemah" | "Parsial";
+  summaryText: string;
+  criteria: PiotroskiCriterionResult[];
+  epistemic: EpistemicMeta;
+}
+
+function isFiniteNumber(val: number | undefined | null): val is number {
+  return typeof val === "number" && Number.isFinite(val);
+}
+
+function formatRatioPct(val: number | undefined): string {
+  return val !== undefined && Number.isFinite(val) ? formatPersen(val, 2, true) : "N/A";
+}
+
+function formatRatioMultiple(val: number | undefined, suffix = "x"): string {
+  return val !== undefined && Number.isFinite(val) ? `${formatMultiple(val).replace("x", "")}${suffix}` : "N/A";
+}
+
+function formatStatementSign(val: number | undefined): string {
+  if (val === undefined || !Number.isFinite(val)) return "N/A";
+  const abs = Math.abs(val);
+  const sign = val < 0 ? "-" : val > 0 ? "+" : "";
+  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2).replace(".", ",")} T`;
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2).replace(".", ",")} M`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(1).replace(".", ",")} Jt`;
+  return `${sign}${abs.toLocaleString("id-ID")}`;
+}
+
+/**
+ * Menghitung FCF Yield (%) dengan penyelarasan mata uang terhadap kapitalisasi pasar IDR.
+ * Mengembalikan null bila mata uang non-IDR tidak memiliki kurs konversi yang valid.
+ */
+export function computeFcfYieldPct(params: {
+  freeCashFlow?: number;
+  financialCurrency?: string;
+  usdIdrRate?: number;
+  marketCapTrillionIdr?: number;
+}): number | null {
+  const { freeCashFlow, financialCurrency, usdIdrRate, marketCapTrillionIdr } = params;
+  if (!isFiniteNumber(freeCashFlow) || !isPositiveFinite(marketCapTrillionIdr)) {
+    return null;
+  }
+
+  const currency = (financialCurrency || "IDR").toUpperCase();
+  let fcfIdr = freeCashFlow;
+  if (currency !== "IDR") {
+    if (currency === "USD" && isPositiveFinite(usdIdrRate)) {
+      fcfIdr = freeCashFlow * usdIdrRate;
+    } else {
+      return null;
+    }
+  }
+
+  const marketCapIdr = marketCapTrillionIdr * 1_000_000_000_000;
+  const yieldPct = (fcfIdr / marketCapIdr) * 100;
+  return Number.isFinite(yieldPct) ? Number(yieldPct.toFixed(2)) : null;
+}
+
+/**
+ * Rasio konversi kas laba (CFO / Laba Bersih). Mengembalikan null bila laba <= 0 atau data kosong.
+ */
+export function computeAccrualRatio(
+  operatingCashFlow?: number,
+  netIncome?: number
+): number | null {
+  if (!isFiniteNumber(operatingCashFlow) || !isPositiveFinite(netIncome)) {
+    return null;
+  }
+  const ratio = operatingCashFlow / netIncome;
+  return Number.isFinite(ratio) ? Number(ratio.toFixed(2)) : null;
+}
+
+/**
+ * Piotroski F-Score (0–9 kriteria) berbasis profitabilitas kas, kesehatan neraca, & efisiensi.
+ * Menangani sektor Keuangan/Bank secara jujur (Current Ratio & Gross Margin ditandai N/A tanpa penalti palsu).
+ */
+export function computePiotroskiFScore(input: PiotroskiInput): PiotroskiFScoreResult {
+  const nowIso = new Date().toISOString();
+  const isFinancial = isFinancialIdxSector(input.sector);
+  const curr = input.current;
+  const prior = input.prior;
+
+  const currAnnualRoa =
+    isFiniteNumber(curr?.netIncome) && isPositiveFinite(curr?.totalAssets)
+      ? (curr.netIncome / curr.totalAssets) * 100
+      : undefined;
+  const priorAnnualRoa =
+    isFiniteNumber(prior?.netIncome) && isPositiveFinite(prior?.totalAssets)
+      ? (prior.netIncome / prior.totalAssets) * 100
+      : undefined;
+
+  const roaNow = currAnnualRoa ?? (isFiniteNumber(input.ttmRoaPct) ? input.ttmRoaPct : undefined);
+  const cfoNow = isFiniteNumber(curr?.operatingCashFlow)
+    ? curr.operatingCashFlow
+    : isFiniteNumber(input.ttmOperatingCashFlow)
+    ? input.ttmOperatingCashFlow
+    : undefined;
+  const netIncomeNow = isFiniteNumber(curr?.netIncome)
+    ? curr.netIncome
+    : isFiniteNumber(input.ttmNetIncome)
+    ? input.ttmNetIncome
+    : undefined;
+
+  // 1. F_ROA: Return on Assets positif
+  const fRoa: PiotroskiCriterionResult =
+    roaNow !== undefined
+      ? {
+          id: "F_ROA",
+          category: "Profitabilitas",
+          label: "ROA Positif",
+          formulaHint: "Laba Bersih / Total Aset > 0",
+          status: roaNow > 0 ? "pass" : "fail",
+          currentValueLabel: formatRatioPct(roaNow),
+          priorValueLabel: formatRatioPct(priorAnnualRoa),
+          detailNote:
+            roaNow > 0
+              ? "Aset menghasilkan laba bersih positif."
+              : "Return on Assets masih nol atau negatif.",
+        }
+      : {
+          id: "F_ROA",
+          category: "Profitabilitas",
+          label: "ROA Positif",
+          formulaHint: "Laba Bersih / Total Aset > 0",
+          status: "not_observable",
+          currentValueLabel: "N/A",
+          priorValueLabel: formatRatioPct(priorAnnualRoa),
+          detailNote: "ROA dan total aset belum terobservasi.",
+        };
+
+  // 2. F_CFO: Arus Kas Operasi positif
+  const fCfo: PiotroskiCriterionResult =
+    cfoNow !== undefined
+      ? {
+          id: "F_CFO",
+          category: "Profitabilitas",
+          label: "Arus Kas Operasi (CFO) Positif",
+          formulaHint: "Operating Cash Flow > 0",
+          status: cfoNow > 0 ? "pass" : "fail",
+          currentValueLabel: formatStatementSign(cfoNow),
+          priorValueLabel: formatStatementSign(prior?.operatingCashFlow),
+          detailNote:
+            cfoNow > 0
+              ? "Operasional inti menghasilkan arus kas tunai positif."
+              : "Operasional inti membukukan arus kas negatif.",
+        }
+      : {
+          id: "F_CFO",
+          category: "Profitabilitas",
+          label: "Arus Kas Operasi (CFO) Positif",
+          formulaHint: "Operating Cash Flow > 0",
+          status: "not_observable",
+          currentValueLabel: "N/A",
+          priorValueLabel: formatStatementSign(prior?.operatingCashFlow),
+          detailNote: "Operating Cash Flow belum terobservasi.",
+        };
+
+  // 3. F_DELTA_ROA: Perubahan ROA YoY membaik
+  const fDeltaRoa: PiotroskiCriterionResult =
+    currAnnualRoa !== undefined && priorAnnualRoa !== undefined
+      ? {
+          id: "F_DELTA_ROA",
+          category: "Profitabilitas",
+          label: "Peningkatan ROA (YoY)",
+          formulaHint: "ROA Tahun Ini > ROA Tahun Lalu",
+          status: currAnnualRoa > priorAnnualRoa ? "pass" : "fail",
+          currentValueLabel: formatRatioPct(currAnnualRoa),
+          priorValueLabel: formatRatioPct(priorAnnualRoa),
+          detailNote:
+            currAnnualRoa > priorAnnualRoa
+              ? `ROA naik ${formatPersen(currAnnualRoa - priorAnnualRoa, 2, true)} dibanding tahun sebelumnya.`
+              : `ROA turun atau stagnan (${formatPersen(currAnnualRoa - priorAnnualRoa, 2, true)}).`,
+        }
+      : {
+          id: "F_DELTA_ROA",
+          category: "Profitabilitas",
+          label: "Peningkatan ROA (YoY)",
+          formulaHint: "ROA Tahun Ini > ROA Tahun Lalu",
+          status: "not_observable",
+          currentValueLabel: formatRatioPct(currAnnualRoa),
+          priorValueLabel: formatRatioPct(priorAnnualRoa),
+          detailNote: "Butuh laporan tahunan 2 periode (laba & total aset).",
+        };
+
+  // 4. F_ACCRUAL: Kualitas laba (CFO > Laba Bersih)
+  const fAccrual: PiotroskiCriterionResult =
+    cfoNow !== undefined && netIncomeNow !== undefined
+      ? {
+          id: "F_ACCRUAL",
+          category: "Profitabilitas",
+          label: "Kualitas Laba Tunai (Accrual)",
+          formulaHint: "CFO > Laba Bersih",
+          status: cfoNow > netIncomeNow ? "pass" : "fail",
+          currentValueLabel: formatStatementSign(cfoNow),
+          priorValueLabel: formatStatementSign(netIncomeNow),
+          detailNote:
+            cfoNow > netIncomeNow
+              ? isFinancial
+                ? "Arus kas operasi melampaui laba akuntansi (catatan: kas bank dipengaruhi perubahan DPK/kredit)."
+                : "Laba bersih didukung penuh oleh kas riil tanpa agresi akrual."
+              : "Arus kas operasi lebih rendah dari laba bersih akuntansi.",
+        }
+      : {
+          id: "F_ACCRUAL",
+          category: "Profitabilitas",
+          label: "Kualitas Laba Tunai (Accrual)",
+          formulaHint: "CFO > Laba Bersih",
+          status: "not_observable",
+          currentValueLabel: formatStatementSign(cfoNow),
+          priorValueLabel: formatStatementSign(netIncomeNow),
+          detailNote: "Butuh nilai CFO dan laba bersih pada periode setara.",
+        };
+
+  // 5. F_DELTA_LEVER: Rasio Utang Jangka Panjang / Total Aset turun (atau 0 terjaga)
+  const hasConsistentLtDebt =
+    isNonNegativeFinite(curr?.longTermDebt) && isNonNegativeFinite(prior?.longTermDebt);
+  const hasConsistentTotalDebt =
+    isNonNegativeFinite(curr?.totalDebt) && isNonNegativeFinite(prior?.totalDebt);
+  const currDebtVal = hasConsistentLtDebt
+    ? curr?.longTermDebt
+    : hasConsistentTotalDebt
+    ? curr?.totalDebt
+    : undefined;
+  const priorDebtVal = hasConsistentLtDebt
+    ? prior?.longTermDebt
+    : hasConsistentTotalDebt
+    ? prior?.totalDebt
+    : undefined;
+
+  const leverCurr =
+    currDebtVal !== undefined && isPositiveFinite(curr?.totalAssets)
+      ? currDebtVal / curr.totalAssets
+      : undefined;
+  const leverPrior =
+    priorDebtVal !== undefined && isPositiveFinite(prior?.totalAssets)
+      ? priorDebtVal / prior.totalAssets
+      : undefined;
+
+  const fDeltaLever: PiotroskiCriterionResult =
+    leverCurr !== undefined && leverPrior !== undefined
+      ? {
+          id: "F_DELTA_LEVER",
+          category: "Leverage & Likuiditas",
+          label: "Penurunan Leverage (YoY)",
+          formulaHint: "Utang JP/Aset ≤ Tahun Lalu",
+          status:
+            leverCurr < leverPrior || (leverCurr === 0 && leverPrior === 0) ? "pass" : "fail",
+          currentValueLabel: formatRatioPct(leverCurr * 100),
+          priorValueLabel: formatRatioPct(leverPrior * 100),
+          detailNote:
+            leverCurr === 0 && leverPrior === 0
+              ? "Emiten menjaga struktur tanpa utang jangka panjang."
+              : leverCurr < leverPrior
+              ? "Rasio utang terhadap total aset menurun."
+              : "Rasio utang terhadap total aset meningkat atau tetap.",
+        }
+      : {
+          id: "F_DELTA_LEVER",
+          category: "Leverage & Likuiditas",
+          label: "Penurunan Leverage (YoY)",
+          formulaHint: "Utang JP/Aset ≤ Tahun Lalu",
+          status: "not_observable",
+          currentValueLabel: formatRatioPct(leverCurr !== undefined ? leverCurr * 100 : undefined),
+          priorValueLabel: formatRatioPct(leverPrior !== undefined ? leverPrior * 100 : undefined),
+          detailNote: "Data utang & total aset 2 tahun belum tersedia.",
+        };
+
+  // 6. F_DELTA_LIQUID: Current Ratio meningkat YoY (khusus non-keuangan)
+  const crCurr =
+    !isFinancial && isPositiveFinite(curr?.currentAssets) && isPositiveFinite(curr?.currentLiabilities)
+      ? curr.currentAssets / curr.currentLiabilities
+      : undefined;
+  const crPrior =
+    !isFinancial &&
+    isPositiveFinite(prior?.currentAssets) &&
+    isPositiveFinite(prior?.currentLiabilities)
+      ? prior.currentAssets / prior.currentLiabilities
+      : undefined;
+
+  const fDeltaLiquid: PiotroskiCriterionResult = isFinancial
+    ? {
+        id: "F_DELTA_LIQUID",
+        category: "Leverage & Likuiditas",
+        label: "Peningkatan Current Ratio",
+        formulaHint: "Current Ratio_t > Current Ratio_t-1",
+        status: "not_observable",
+        currentValueLabel: "N/A",
+        priorValueLabel: "N/A",
+        detailNote: "Struktur neraca perbankan/keuangan tidak memakai Current Ratio.",
+      }
+    : crCurr !== undefined && crPrior !== undefined
+    ? {
+        id: "F_DELTA_LIQUID",
+        category: "Leverage & Likuiditas",
+        label: "Peningkatan Current Ratio",
+        formulaHint: "Current Ratio_t > Current Ratio_t-1",
+        status: crCurr > crPrior ? "pass" : "fail",
+        currentValueLabel: formatRatioMultiple(crCurr),
+        priorValueLabel: formatRatioMultiple(crPrior),
+        detailNote:
+          crCurr > crPrior
+            ? "Penyangga likuiditas jangka pendek meningkat dibanding tahun lalu."
+            : "Current Ratio melemah atau stagnan dibanding tahun lalu.",
+      }
+    : {
+        id: "F_DELTA_LIQUID",
+        category: "Leverage & Likuiditas",
+        label: "Peningkatan Current Ratio",
+        formulaHint: "Current Ratio_t > Current Ratio_t-1",
+        status: "not_observable",
+        currentValueLabel: formatRatioMultiple(crCurr),
+        priorValueLabel: formatRatioMultiple(crPrior),
+        detailNote: "Butuh data Aset Lancar & Liabilitas Lancar 2 tahun.",
+      };
+
+  // 7. F_EQ_OFFER: Tidak ada dilusi saham baru yang signifikan (<= +0.5%)
+  const sharesCurr = isPositiveFinite(curr?.shares) ? curr.shares : undefined;
+  const sharesPrior = isPositiveFinite(prior?.shares) ? prior.shares : undefined;
+  const dilutionPct =
+    sharesCurr !== undefined && sharesPrior !== undefined
+      ? ((sharesCurr - sharesPrior) / sharesPrior) * 100
+      : undefined;
+
+  const fEqOffer: PiotroskiCriterionResult =
+    sharesCurr !== undefined && sharesPrior !== undefined && dilutionPct !== undefined
+      ? {
+          id: "F_EQ_OFFER",
+          category: "Leverage & Likuiditas",
+          label: "Bebas Dilusi Saham Baru",
+          formulaHint: "Jumlah Saham_t ≤ Saham_t-1",
+          status: sharesCurr <= sharesPrior * 1.005 ? "pass" : "fail",
+          currentValueLabel: formatRatioPct(dilutionPct),
+          priorValueLabel: "Batas ≤ +0,5%",
+          detailNote:
+            sharesCurr <= sharesPrior * 1.005
+              ? "Tidak ada rights issue/private placement yang mendilusi pemegang saham."
+              : `Jumlah saham beredar bertambah ${formatPersen(dilutionPct, 2, true)}.`,
+        }
+      : {
+          id: "F_EQ_OFFER",
+          category: "Leverage & Likuiditas",
+          label: "Bebas Dilusi Saham Baru",
+          formulaHint: "Jumlah Saham_t ≤ Saham_t-1",
+          status: "not_observable",
+          currentValueLabel: "N/A",
+          priorValueLabel: "N/A",
+          detailNote: "Jumlah saham beredar historis belum tersedia.",
+        };
+
+  // 8. F_DELTA_MARGIN: Gross Margin membaik YoY (khusus non-keuangan)
+  const gmCurr =
+    !isFinancial && isFiniteNumber(curr?.grossProfit) && isPositiveFinite(curr?.totalRevenue)
+      ? (curr.grossProfit / curr.totalRevenue) * 100
+      : undefined;
+  const gmPrior =
+    !isFinancial && isFiniteNumber(prior?.grossProfit) && isPositiveFinite(prior?.totalRevenue)
+      ? (prior.grossProfit / prior.totalRevenue) * 100
+      : undefined;
+
+  const fDeltaMargin: PiotroskiCriterionResult = isFinancial
+    ? {
+        id: "F_DELTA_MARGIN",
+        category: "Efisiensi Operasi",
+        label: "Ekspansi Gross Margin (YoY)",
+        formulaHint: "Gross Margin_t > Gross Margin_t-1",
+        status: "not_observable",
+        currentValueLabel: "N/A",
+        priorValueLabel: "N/A",
+        detailNote: "Perbankan menggunakan Net Interest Margin (NIM), bukan Gross Margin COGS.",
+      }
+    : gmCurr !== undefined && gmPrior !== undefined
+    ? {
+        id: "F_DELTA_MARGIN",
+        category: "Efisiensi Operasi",
+        label: "Ekspansi Gross Margin (YoY)",
+        formulaHint: "Gross Margin_t > Gross Margin_t-1",
+        status: gmCurr > gmPrior ? "pass" : "fail",
+        currentValueLabel: formatRatioPct(gmCurr),
+        priorValueLabel: formatRatioPct(gmPrior),
+        detailNote:
+          gmCurr > gmPrior
+            ? "Margin laba kotor membaik (pricing power / efisiensi COGS meningkat)."
+            : "Margin laba kotor menyempit atau stagnan YoY.",
+      }
+    : {
+        id: "F_DELTA_MARGIN",
+        category: "Efisiensi Operasi",
+        label: "Ekspansi Gross Margin (YoY)",
+        formulaHint: "Gross Margin_t > Gross Margin_t-1",
+        status: "not_observable",
+        currentValueLabel: formatRatioPct(gmCurr),
+        priorValueLabel: formatRatioPct(gmPrior),
+        detailNote: "Laba kotor & pendapatan 2 tahun belum tersedia.",
+      };
+
+  // 9. F_DELTA_TURN: Asset Turnover (Pendapatan / Total Aset) meningkat YoY
+  const turnCurr =
+    isFiniteNumber(curr?.totalRevenue) && isPositiveFinite(curr?.totalAssets)
+      ? curr.totalRevenue / curr.totalAssets
+      : undefined;
+  const turnPrior =
+    isFiniteNumber(prior?.totalRevenue) && isPositiveFinite(prior?.totalAssets)
+      ? prior.totalRevenue / prior.totalAssets
+      : undefined;
+
+  const fDeltaTurn: PiotroskiCriterionResult =
+    turnCurr !== undefined && turnPrior !== undefined
+      ? {
+          id: "F_DELTA_TURN",
+          category: "Efisiensi Operasi",
+          label: "Peningkatan Asset Turnover",
+          formulaHint: "(Pendapatan/Aset)_t > Tahun Lalu",
+          status: turnCurr > turnPrior ? "pass" : "fail",
+          currentValueLabel: formatRatioMultiple(turnCurr),
+          priorValueLabel: formatRatioMultiple(turnPrior),
+          detailNote:
+            turnCurr > turnPrior
+              ? "Produktivitas aset mencetak pendapatan meningkat YoY."
+              : "Perputaran aset melambat dibanding tahun sebelumnya.",
+        }
+      : {
+          id: "F_DELTA_TURN",
+          category: "Efisiensi Operasi",
+          label: "Peningkatan Asset Turnover",
+          formulaHint: "(Pendapatan/Aset)_t > Tahun Lalu",
+          status: "not_observable",
+          currentValueLabel: formatRatioMultiple(turnCurr),
+          priorValueLabel: formatRatioMultiple(turnPrior),
+          detailNote: "Data pendapatan & total aset 2 tahun belum tersedia.",
+        };
+
+  const criteria: PiotroskiCriterionResult[] = [
+    fRoa,
+    fCfo,
+    fDeltaRoa,
+    fAccrual,
+    fDeltaLever,
+    fDeltaLiquid,
+    fEqOffer,
+    fDeltaMargin,
+    fDeltaTurn,
+  ];
+
+  const score = criteria.filter((c) => c.status === "pass").length;
+  const observableCount = criteria.filter((c) => c.status !== "not_observable").length;
+  const normalizedScorePct =
+    observableCount > 0 ? Math.round((score / observableCount) * 100) : null;
+
+  let band: PiotroskiFScoreResult["band"] = "Parsial";
+  if (observableCount >= 4 && normalizedScorePct !== null) {
+    if (normalizedScorePct >= 75) band = "Kuat";
+    else if (normalizedScorePct >= 45) band = "Moderat";
+    else band = "Lemah";
+  }
+
+  let summaryText = "Data historis laporan tahunan masih terbatas untuk evaluasi Piotroski penuh.";
+  if (observableCount === 0) {
+    summaryText = "Belum ada metrik Piotroski yang dapat diobservasi dari sumber data saat ini.";
+  } else if (band === "Kuat") {
+    summaryText = `Kesehatan kas & efisiensi fundamental solid (${score}/${observableCount} kriteria terobservasi terpenuhi).`;
+  } else if (band === "Moderat") {
+    summaryText = `Fundamental berada di zona moderat (${score}/${observableCount} kriteria terobservasi terpenuhi); pantau tren leverage & kas.`;
+  } else if (band === "Lemah") {
+    summaryText = `Sinyal kehati-hatian fundamental (${score}/${observableCount} kriteria terpenuhi); periksa kualitas kas & margin.`;
+  }
+
+  const epistemic = createEpistemicMeta({
+    tier:
+      observableCount === 0
+        ? "not_observable"
+        : input.isLive && observableCount >= 7
+        ? "verified_live"
+        : "model_estimate",
+    asOf: nowIso,
+    sourceLabel: input.isLive
+      ? "Yahoo Finance Fundamentals + Piotroski Engine"
+      : "Acuan Riset StocksSense",
+    methodNote: isFinancial
+      ? `Sektor Keuangan dievaluasi tanpa Current Ratio & Gross Margin COGS (${observableCount}/9 kriteria aktif).`
+      : `Evaluasi ${observableCount}/9 kriteria Piotroski F-Score berbasis laporan tahunan & TTM.`,
+    unobservableReason:
+      observableCount === 0
+        ? "Data laporan keuangan tahunan maupun arus kas TTM tidak tersedia."
+        : undefined,
+  });
+
+  return {
+    ticker: input.ticker,
+    isFinancialSector: isFinancial,
+    score,
+    maxScore: 9,
+    observableCount,
+    normalizedScorePct,
+    band,
+    summaryText,
+    criteria,
+    epistemic,
+  };
+}

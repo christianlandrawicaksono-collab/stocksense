@@ -18,6 +18,7 @@ import {
   type EpistemicMeta,
   type EvidenceTier,
 } from "./epistemic";
+import type { PiotroskiFScoreResult } from "./quant-scoring";
 import type { IdxUniverseId } from "./idx-universe";
 import type { LiveMarketBrief } from "./news-brief";
 import type { ScreenerApiResponse } from "./stock-screener";
@@ -214,6 +215,17 @@ export interface StockProfileData {
   risks: string[];
   financialHistoryAnnual?: StockFinancialPeriodItem[];
   financialHistoryQuarterly?: StockFinancialPeriodItem[];
+  operatingCashFlow?: number;
+  freeCashFlow?: number;
+  netCash?: number;
+  currentRatio?: number;
+  evToEbitda?: number;
+  grossMarginPct?: number;
+  operatingMarginPct?: number;
+  returnOnAssetsPct?: number;
+  fcfYieldPct?: number;
+  accrualRatio?: number;
+  piotroski?: PiotroskiFScoreResult;
   analystConsensus?: StockAnalystConsensus;
   calendarEvents?: StockCalendarEvents;
   epistemic?: EpistemicMeta;
@@ -690,6 +702,14 @@ export interface StockFundamentalEpistemicMap {
   dividendYield: EpistemicMeta;
   payoutRatio: EpistemicMeta;
   peRatio: EpistemicMeta;
+  operatingCashFlow: EpistemicMeta;
+  freeCashFlow: EpistemicMeta;
+  netCash: EpistemicMeta;
+  currentRatio: EpistemicMeta;
+  evToEbitda: EpistemicMeta;
+  grossMarginPct: EpistemicMeta;
+  fcfYieldPct: EpistemicMeta;
+  piotroski: EpistemicMeta;
   financialHistory: EpistemicMeta;
   analystConsensus: EpistemicMeta;
   calendarEvents: EpistemicMeta;
@@ -712,6 +732,14 @@ export function resolveStockFundamentalEpistemic(params: {
   payoutRatio?: number;
   hasLivePayout?: boolean;
   peRatio?: number;
+  operatingCashFlow?: number;
+  freeCashFlow?: number;
+  netCash?: number;
+  currentRatio?: number;
+  evToEbitda?: number;
+  grossMarginPct?: number;
+  fcfYieldPct?: number;
+  piotroski?: PiotroskiFScoreResult;
   hasFinancialHistory?: boolean;
   hasAnalystConsensus?: boolean;
   hasCalendarEvents?: boolean;
@@ -797,6 +825,66 @@ export function resolveStockFundamentalEpistemic(params: {
       missingReason: "P/E ratio tidak terobservasi karena EPS TTM negatif atau belum tersedia.",
       fallbackNote: "P/E live belum tersedia; menggunakan acuan riset kurasi.",
     }),
+    operatingCashFlow: resolveMetric({
+      hasValue: typeof params.operatingCashFlow === "number" && Number.isFinite(params.operatingCashFlow),
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: false,
+      missingReason: "Operating Cash Flow hanya terobservasi pada mode live Yahoo Finance untuk emiten dengan laporan arus kas aktif.",
+      fallbackNote: "Data arus kas operasi belum tersedia pada mode ilustrasi.",
+    }),
+    freeCashFlow: resolveMetric({
+      hasValue: typeof params.freeCashFlow === "number" && Number.isFinite(params.freeCashFlow),
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: false,
+      missingReason: "Free Cash Flow belum dirilis atau tidak berlaku (mis. sektor perbankan/asuransi).",
+      fallbackNote: "Data Free Cash Flow hanya terobservasi pada mode live Yahoo Finance.",
+    }),
+    netCash: resolveMetric({
+      hasValue: typeof params.netCash === "number" && Number.isFinite(params.netCash),
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: false,
+      missingReason: "Posisi Kas Bersih (Kas - Total Utang) belum terobservasi dari neraca Yahoo Finance.",
+      fallbackNote: "Posisi kas bersih hanya tersedia pada mode live Yahoo Finance.",
+    }),
+    currentRatio: resolveMetric({
+      hasValue: typeof params.currentRatio === "number" && Number.isFinite(params.currentRatio),
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: false,
+      missingReason: "Current Ratio tidak terobservasi atau tidak relevan pada struktur neraca sektor perbankan.",
+      fallbackNote: "Current Ratio hanya tersedia pada mode live Yahoo Finance.",
+    }),
+    evToEbitda: resolveMetric({
+      hasValue: typeof params.evToEbitda === "number" && Number.isFinite(params.evToEbitda),
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: false,
+      missingReason: "EV/EBITDA tidak terobservasi (Enterprise Value atau EBITDA tidak dilaporkan, lazim pada emiten bank).",
+      fallbackNote: "EV/EBITDA hanya tersedia pada mode live Yahoo Finance.",
+    }),
+    grossMarginPct: resolveMetric({
+      hasValue: typeof params.grossMarginPct === "number" && Number.isFinite(params.grossMarginPct),
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: false,
+      missingReason: "Gross Margin tidak dilaporkan atau tidak memakai HPP/COGS (lazim pada sektor Keuangan/Bank).",
+      fallbackNote: "Gross Margin hanya tersedia pada mode live Yahoo Finance.",
+    }),
+    fcfYieldPct: resolveMetric({
+      hasValue: typeof params.fcfYieldPct === "number" && Number.isFinite(params.fcfYieldPct),
+      isLiveField: isYahoo,
+      curatedFallbackAvailable: false,
+      missingReason: "FCF Yield tidak terobservasi karena Free Cash Flow, kurs USD/IDR, atau Market Cap belum lengkap.",
+      fallbackNote: "FCF Yield hanya terobservasi pada mode live Yahoo Finance.",
+    }),
+    piotroski:
+      params.piotroski && params.piotroski.observableCount > 0
+        ? params.piotroski.epistemic
+        : createEpistemicMeta({
+            tier: "not_observable",
+            asOf,
+            sourceLabel: isYahoo ? "Yahoo Finance Fundamentals" : "Mode Ilustrasi",
+            unobservableReason: isYahoo
+              ? "Kriteria Piotroski F-Score belum terobservasi karena laporan arus kas & neraca tahunan belum tersedia."
+              : "Evaluasi Piotroski F-Score (0–9) hanya aktif pada mode data live Yahoo Finance.",
+          }),
     financialHistory: params.hasFinancialHistory
       ? createEpistemicMeta({
           tier: "verified_live",

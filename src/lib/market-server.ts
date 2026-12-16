@@ -22,7 +22,17 @@ import {
   type YahooAnalystConsensus,
   type YahooCalendarEventsData,
   type YahooFinancialPeriodItem,
+  type YahooProfileCachedResult,
 } from "./yahoo-cache";
+import {
+  computeAccrualRatio,
+  computeFcfYieldPct,
+  computePiotroskiFScore,
+  INDONESIA_RISK_FREE_RATE_PCT,
+  isFinancialIdxSector,
+  type PiotroskiFScoreResult,
+} from "./quant-scoring";
+import { computeSunUstSpread } from "./macro-sensitivity";
 import {
   getIdxUniverseEntries,
   type IdxUniverseId,
@@ -138,6 +148,17 @@ export interface ServerStockProfile {
   hasLivePayout?: boolean;
   financialHistoryAnnual?: YahooFinancialPeriodItem[];
   financialHistoryQuarterly?: YahooFinancialPeriodItem[];
+  operatingCashFlow?: number;
+  freeCashFlow?: number;
+  netCash?: number;
+  currentRatio?: number;
+  evToEbitda?: number;
+  grossMarginPct?: number;
+  operatingMarginPct?: number;
+  returnOnAssetsPct?: number;
+  fcfYieldPct?: number;
+  accrualRatio?: number;
+  piotroski?: PiotroskiFScoreResult;
   analystConsensus?: YahooAnalystConsensus;
   calendarEvents?: YahooCalendarEventsData;
   epistemic?: EpistemicMeta;
@@ -610,6 +631,9 @@ const MACRO_SYMBOL_DEFS = [
   { yahooSymbol: "BZ=F", displaySymbol: "BRENT", name: "Minyak Mentah Brent (USD/bbl)", format: "usd2_bbl" },
   { yahooSymbol: "MTF=F", displaySymbol: "COAL", name: "Batu Bara API2 (USD/t)", format: "usd2_ton" },
   { yahooSymbol: "GC=F", displaySymbol: "GOLD", name: "Emas Dunia COMEX (USD/oz)", format: "usd2_oz" },
+  { yahooSymbol: "HG=F", displaySymbol: "COPPER", name: "Tembaga COMEX (USD/lb)", format: "usd2_lb" },
+  { yahooSymbol: "ZL=F", displaySymbol: "SOYOIL", name: "Soyoil CBOT (Proxy Minyak Nabati)", format: "usd2_c" },
+  { yahooSymbol: "EIDO", displaySymbol: "EIDO", name: "MSCI Indonesia ETF (Proksi Arus Asing)", format: "usd2" },
   { yahooSymbol: "^GSPC", displaySymbol: "S&P 500", name: "Indeks S&P 500 Amerika Serikat", format: "decimal2" },
 ] as const;
 
@@ -625,10 +649,83 @@ function formatMacroValue(price: number, formatType: (typeof MACRO_SYMBOL_DEFS)[
       return `$${formatDesimal(price, 2)}/t`;
     case "usd2_oz":
       return `$${formatDesimal(price, 2)}/oz`;
+    case "usd2_lb":
+      return `$${formatDesimal(price, 2)}/lb`;
+    case "usd2_c":
+      return `${formatDesimal(price, 2)}¢/lb`;
+    case "usd2":
+      return `$${formatDesimal(price, 2)}`;
     case "decimal2":
     default:
       return formatDesimal(price, 2);
   }
+}
+
+function parseConfiguredRatePct(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback;
+  const parsed = Number(raw.trim());
+  return Number.isFinite(parsed) && parsed > 0 && parsed < 40 ? parsed : fallback;
+}
+
+function readDomesticMacroAnchors(us10yYield?: number, asOf?: string): MarketTickerItem[] {
+  const biRatePct = parseConfiguredRatePct(process.env.IDX_BI_RATE_PCT, 6.0);
+  const sun10yPct = parseConfiguredRatePct(
+    process.env.IDX_SUN_10Y_YIELD_PCT,
+    INDONESIA_RISK_FREE_RATE_PCT
+  );
+
+  const items: MarketTickerItem[] = [
+    {
+      symbol: "BI-RATE",
+      name: "Suku Bunga Acuan BI (Konfigurasi)",
+      value: `${formatDesimal(biRatePct, 2)}%`,
+      change: 0,
+      isPositive: true,
+      isFallback: true,
+      epistemic: createEpistemicMeta({
+        tier: "model_estimate",
+        asOf,
+        sourceLabel: "Acuan Domestik StocksSense",
+        methodNote: "Benchmark suku bunga BI-Rate terkonfigurasi server (IDX_BI_RATE_PCT).",
+      }),
+    },
+    {
+      symbol: "SUN 10Y",
+      name: "Obligasi Negara RI 10Y (Acuan)",
+      value: `${formatDesimal(sun10yPct, 2)}%`,
+      change: 0,
+      isPositive: true,
+      isFallback: true,
+      epistemic: createEpistemicMeta({
+        tier: "model_estimate",
+        asOf,
+        sourceLabel: "Acuan Domestik StocksSense",
+        methodNote: "Benchmark yield SUN 10Y RI terkonfigurasi server (IDX_SUN_10Y_YIELD_PCT).",
+      }),
+    },
+  ];
+
+  if (us10yYield !== undefined && Number.isFinite(us10yYield) && us10yYield > 0) {
+    const spread = computeSunUstSpread(sun10yPct, us10yYield);
+    if (spread) {
+      items.push({
+        symbol: "SUN-UST",
+        name: "Spread Imbal Hasil SUN 10Y RI vs US Treasury 10Y",
+        value: spread.bpsLabel,
+        change: 0,
+        isPositive: spread.spreadPct >= 0.5,
+        isFallback: true,
+        epistemic: createEpistemicMeta({
+          tier: "model_estimate",
+          asOf,
+          sourceLabel: "SUN 10Y (Acuan) − US 10Y (Yahoo)",
+          methodNote: spread.regimeLabel,
+        }),
+      });
+    }
+  }
+
+  return items;
 }
 
 /**
@@ -663,6 +760,9 @@ export async function getMacroTickersServer(): Promise<{
     }
 
     const items: MarketTickerItem[] = [];
+    const asOfIso = new Date(now).toISOString();
+    let us10yYield: number | undefined;
+
     for (const def of MACRO_SYMBOL_DEFS) {
       const qRec = bySymbol.get(def.yahooSymbol);
       if (!qRec) continue;
@@ -672,6 +772,8 @@ export async function getMacroTickersServer(): Promise<{
 
       if (def.yahooSymbol === "IDR=X") {
         usdIdrCache = { data: price, cachedAt: now };
+      } else if (def.yahooSymbol === "^TNX") {
+        us10yYield = price;
       }
 
       const change = readNum(qRec, "regularMarketChangePercent") ?? 0;
@@ -682,6 +784,11 @@ export async function getMacroTickersServer(): Promise<{
         change,
         isPositive: change >= 0,
         isFallback: false,
+        epistemic: createEpistemicMeta({
+          tier: "verified_live",
+          asOf: asOfIso,
+          sourceLabel: "Yahoo Finance Macro",
+        }),
       });
     }
 
@@ -689,8 +796,11 @@ export async function getMacroTickersServer(): Promise<{
       throw new Error("No macro quotes parsed from Yahoo Finance");
     }
 
-    macroCache = { data: items, cachedAt: now };
-    return { tickers: items, isFallback: false };
+    const domesticAnchors = readDomesticMacroAnchors(us10yYield, asOfIso);
+    const enrichedItems = [...items, ...domesticAnchors];
+
+    macroCache = { data: enrichedItems, cachedAt: now };
+    return { tickers: enrichedItems, isFallback: false };
   } catch (error) {
     console.error("[MarketServer] Failed to fetch macro tickers from Yahoo Finance:", error);
     return { tickers: [], isFallback: true };
@@ -940,6 +1050,93 @@ export async function searchIdxStocksServer(
   return combined.slice(0, 12);
 }
 
+function buildDeepFundamentalExtension(params: {
+  ticker: string;
+  sector: string;
+  isLive: boolean;
+  liveProfile?: YahooProfileCachedResult;
+  financialCurrency?: string;
+  marketCapTrillion?: number;
+  usdIdrRate?: number;
+}) {
+  const cf = params.liveProfile?.cashFlowBalance;
+  const annuals = params.liveProfile?.annualStatements ?? [];
+  const latestAnnual = annuals.length > 0 ? annuals[annuals.length - 1] : undefined;
+  const priorAnnual = annuals.length > 1 ? annuals[annuals.length - 2] : undefined;
+  const isFinancial = isFinancialIdxSector(params.sector);
+
+  const operatingCashFlow = cf?.operatingCashFlow ?? latestAnnual?.operatingCashFlow;
+  const freeCashFlow = cf?.freeCashFlow ?? latestAnnual?.freeCashFlow;
+  const netCash =
+    cf?.netCash ??
+    (latestAnnual?.cashAndCashEquivalents !== undefined && latestAnnual?.totalDebt !== undefined
+      ? latestAnnual.cashAndCashEquivalents - latestAnnual.totalDebt
+      : undefined);
+
+  const currentRatio = isFinancial
+    ? undefined
+    : cf?.currentRatio ??
+      (latestAnnual?.currentAssets !== undefined &&
+      latestAnnual?.currentLiabilities !== undefined &&
+      latestAnnual.currentLiabilities > 0
+        ? Number((latestAnnual.currentAssets / latestAnnual.currentLiabilities).toFixed(2))
+        : undefined);
+
+  const grossMarginPct = isFinancial
+    ? undefined
+    : cf?.grossMarginPct ??
+      (latestAnnual?.grossProfit !== undefined &&
+      latestAnnual?.totalRevenue !== undefined &&
+      latestAnnual.totalRevenue > 0
+        ? Number(((latestAnnual.grossProfit / latestAnnual.totalRevenue) * 100).toFixed(2))
+        : undefined);
+
+  const fcfYieldRaw = computeFcfYieldPct({
+    freeCashFlow,
+    financialCurrency: params.financialCurrency,
+    usdIdrRate: params.usdIdrRate,
+    marketCapTrillionIdr: params.marketCapTrillion,
+  });
+  const fcfYieldPct = fcfYieldRaw !== null ? fcfYieldRaw : undefined;
+
+  const fallbackAnnualNetIncome =
+    latestAnnual?.netIncome ??
+    params.liveProfile?.financialHistoryAnnual?.[
+      (params.liveProfile.financialHistoryAnnual?.length ?? 0) - 1
+    ]?.netIncome;
+
+  const accrualRaw = computeAccrualRatio(operatingCashFlow, fallbackAnnualNetIncome);
+  const accrualRatio = accrualRaw !== null ? accrualRaw : undefined;
+
+  const piotroski =
+    cf || annuals.length > 0
+      ? computePiotroskiFScore({
+          ticker: params.ticker,
+          sector: params.sector,
+          isLive: params.isLive,
+          ttmRoaPct: cf?.returnOnAssetsPct,
+          ttmOperatingCashFlow: cf?.operatingCashFlow,
+          ttmNetIncome: fallbackAnnualNetIncome,
+          current: latestAnnual,
+          prior: priorAnnual,
+        })
+      : undefined;
+
+  return {
+    ...(operatingCashFlow !== undefined ? { operatingCashFlow } : {}),
+    ...(freeCashFlow !== undefined ? { freeCashFlow } : {}),
+    ...(netCash !== undefined ? { netCash } : {}),
+    ...(currentRatio !== undefined ? { currentRatio } : {}),
+    ...(cf?.evToEbitda !== undefined ? { evToEbitda: cf.evToEbitda } : {}),
+    ...(grossMarginPct !== undefined ? { grossMarginPct } : {}),
+    ...(cf?.operatingMarginPct !== undefined ? { operatingMarginPct: cf.operatingMarginPct } : {}),
+    ...(cf?.returnOnAssetsPct !== undefined ? { returnOnAssetsPct: cf.returnOnAssetsPct } : {}),
+    ...(fcfYieldPct !== undefined ? { fcfYieldPct } : {}),
+    ...(accrualRatio !== undefined ? { accrualRatio } : {}),
+    ...(piotroski ? { piotroski } : {}),
+  };
+}
+
 /**
  * Mengambil profil & metrik emiten untuk 9 saham kurasi maupun saham IDX kustom.
  */
@@ -995,6 +1192,18 @@ export async function getStockProfileServer(
     const liveProfile = profileRes.status === "fulfilled" ? profileRes.value : undefined;
     const q = quotes[ticker];
     const isLive = Boolean(q && !q.isFallback);
+    const resolvedCurrency = liveProfile?.financialCurrency ?? q?.financialCurrency ?? "IDR";
+    const resolvedMarketCap =
+      isLive && q?.marketCapTrillion ? q.marketCapTrillion : curated.marketCapTrillion;
+    const deepMetrics = buildDeepFundamentalExtension({
+      ticker: curated.ticker,
+      sector: curated.sector,
+      isLive,
+      liveProfile,
+      financialCurrency: resolvedCurrency,
+      marketCapTrillion: resolvedMarketCap,
+      usdIdrRate: usdIdrCache?.data,
+    });
 
     return {
       ticker: curated.ticker,
@@ -1011,9 +1220,8 @@ export async function getStockProfileServer(
       bvps: isLive && q?.bvps ? q.bvps : curated.currentPrice / curated.pbvRatio,
       dividendYield:
         isLive && q?.dividendYield !== undefined ? q.dividendYield : curated.dividendYield,
-      marketCapTrillion:
-        isLive && q?.marketCapTrillion ? q.marketCapTrillion : curated.marketCapTrillion,
-      financialCurrency: liveProfile?.financialCurrency ?? q?.financialCurrency ?? "IDR",
+      marketCapTrillion: resolvedMarketCap,
+      financialCurrency: resolvedCurrency,
       roe: isLive && liveProfile?.roe !== undefined ? liveProfile.roe : isLive && q?.roe !== undefined ? q.roe : curated.roe,
       der: isLive && liveProfile?.der !== undefined ? liveProfile.der : isLive && q?.der !== undefined ? q.der : curated.der,
       payoutRatio:
@@ -1033,6 +1241,7 @@ export async function getStockProfileServer(
       risks: curated.risks,
       financialHistoryAnnual: liveProfile?.financialHistoryAnnual,
       financialHistoryQuarterly: liveProfile?.financialHistoryQuarterly,
+      ...deepMetrics,
       analystConsensus: liveProfile?.analystConsensus,
       calendarEvents: liveProfile?.calendarEvents,
       epistemic: createEpistemicMeta({
@@ -1061,12 +1270,24 @@ export async function getStockProfileServer(
     return null;
   }
 
-  const profileMeta = profileRes.status === "fulfilled" ? profileRes.value : {};
+  const profileMeta: YahooProfileCachedResult =
+    profileRes.status === "fulfilled" ? profileRes.value : {};
+  const localizedSector = localizeYahooSector(profileMeta.sector) || "Bursa Efek Indonesia";
+  const resolvedCurrency = profileMeta.financialCurrency ?? q.financialCurrency;
+  const deepMetrics = buildDeepFundamentalExtension({
+    ticker: q.ticker,
+    sector: localizedSector,
+    isLive: true,
+    liveProfile: profileMeta,
+    financialCurrency: resolvedCurrency,
+    marketCapTrillion: q.marketCapTrillion,
+    usdIdrRate: usdIdrCache?.data,
+  });
 
   return {
     ticker: q.ticker,
     name: q.name,
-    sector: localizeYahooSector(profileMeta.sector) || "Bursa Efek Indonesia",
+    sector: localizedSector,
     subsector: profileMeta.industry || "Saham Tercatat BEI",
     hasCuratedBands: false,
     isLive: true,
@@ -1078,7 +1299,7 @@ export async function getStockProfileServer(
     bvps: q.bvps,
     dividendYield: q.dividendYield,
     marketCapTrillion: q.marketCapTrillion,
-    financialCurrency: profileMeta.financialCurrency ?? q.financialCurrency,
+    financialCurrency: resolvedCurrency,
     roe: profileMeta.roe,
     der: profileMeta.der,
     payoutRatio: profileMeta.payoutRatio,
@@ -1092,6 +1313,7 @@ export async function getStockProfileServer(
     risks: [],
     financialHistoryAnnual: profileMeta.financialHistoryAnnual,
     financialHistoryQuarterly: profileMeta.financialHistoryQuarterly,
+    ...deepMetrics,
     analystConsensus: profileMeta.analystConsensus,
     calendarEvents: profileMeta.calendarEvents,
     epistemic: createEpistemicMeta({
