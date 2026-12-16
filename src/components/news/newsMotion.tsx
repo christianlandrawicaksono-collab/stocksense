@@ -385,3 +385,48 @@ export const ParallaxMediaFrame: React.FC<ParallaxMediaFrameProps> = ({
   );
 };
 
+/**
+ * Indikator equalizer audio 4-bar GPU-composited (transform: scaleY) patuh prefers-reduced-motion.
+ */
+const EQUALIZER_KEYFRAMES = [
+  [0.35, 0.95, 0.45, 0.85, 0.35],
+  [0.8, 0.3, 1.0, 0.4, 0.8],
+  [0.5, 0.9, 0.35, 0.95, 0.5],
+  [0.9, 0.4, 0.75, 0.3, 0.9],
+];
+
+export const AudioEqualizerBars: React.FC<{ active: boolean; className?: string }> = ({
+  active,
+  className = "",
+}) => {
+  const shouldReduceMotion = useReducedMotion();
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex items-end gap-[2px] h-3 shrink-0 ${className}`}
+    >
+      {EQUALIZER_KEYFRAMES.map((frames, idx) => (
+        <motion.span
+          key={idx}
+          animate={
+            active && !shouldReduceMotion
+              ? { scaleY: frames }
+              : { scaleY: active ? 0.8 : 0.4 }
+          }
+          transition={
+            active && !shouldReduceMotion
+              ? {
+                  duration: 0.78 + idx * 0.11,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                }
+              : { duration: 0.15 }
+          }
+          className="w-[2px] h-full origin-bottom rounded-[1px] bg-[#0D7680] will-change-transform"
+        />
+      ))}
+    </span>
+  );
+};
+

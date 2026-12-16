@@ -130,6 +130,7 @@ export const BeritaWorkspaceShell: React.FC<BeritaWorkspaceShellProps> = ({
         <NewsWorldScrollytelling
           globalItems={globalNews.items}
           domesticItems={liveNews.items}
+          macroTickers={macroTickers}
           corridorSnapshot={corridorSnapshot}
           isLoading={globalNews.isLoading}
           isFallback={globalNews.isFallback}

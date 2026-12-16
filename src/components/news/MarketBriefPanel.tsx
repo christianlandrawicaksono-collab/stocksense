@@ -2,18 +2,21 @@
 
 import React, { useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, Check, ChevronDown, Copy, Quote, Sparkles } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Copy, Pause, Play, Quote, Sparkles, Square, Volume2 } from "lucide-react";
 import type { LiveMarketNewsItem, LiveNewsCategory, MarketTickerItem } from "@/types/market";
 import type { LiveMarketBrief } from "@/lib/news-brief";
 import type { MorningIdxDigest } from "@/lib/morning-brief";
+import { buildMorningAudioScript } from "@/lib/news-intelligence";
 import { formatNewsCategoryLabel, formatNewsTimestamp, formatPersen, formatRupiah } from "@/lib/format";
 import {
+  AudioEqualizerBars,
   CountUpNumber,
   EASE_PREMIUM,
   MagneticButton,
   SPRING_INDICATOR,
   SpotlightSurface,
 } from "./newsMotion";
+import { useSpeechSynthesisPlayer } from "./useSpeechSynthesisPlayer";
 
 type BriefLensId = "ALL" | Extract<LiveNewsCategory, "CORPORATE" | "MONETARY_CURRENCY" | "COMMODITIES">;
 
@@ -68,6 +71,13 @@ export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
   const [activeLens, setActiveLens] = useState<BriefLensId>("ALL");
   const [activeSignalIdx, setActiveSignalIdx] = useState<number>(0);
   const [copiedBrief, setCopiedBrief] = useState<boolean>(false);
+  const speech = useSpeechSynthesisPlayer();
+  const audioScript = useMemo(
+    () => buildMorningAudioScript(activeBrief, morningDigest, macroTickers),
+    [activeBrief, morningDigest, macroTickers]
+  );
+  const isBriefPlaying = speech.activeKey === "morning-brief" && speech.status === "playing";
+  const isBriefPaused = speech.activeKey === "morning-brief" && speech.status === "paused";
 
   const totalSentiment =
     activeBrief.sentimentCounts.bullish +
@@ -145,6 +155,7 @@ export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
             <h2 className="font-serif font-bold text-sm sm:text-[15px] text-[#1D1F23]">
               {morningDigest ? morningDigest.editionLabel : "Ringkasan pasar hari ini"}
             </h2>
+
             {morningDigest && (
               <span
                 className={`px-2 py-0.5 text-[10px] font-mono font-semibold border ${
@@ -210,6 +221,46 @@ export const MarketBriefPanel: React.FC<MarketBriefPanelProps> = ({
                   );
                 })}
               </div>
+            )}
+
+            {speech.isSupported && (
+              isBriefPlaying || isBriefPaused ? (
+                <div className="inline-flex items-center gap-1 px-2 py-1 bg-[#FBFBFA] border border-[#0D7680]/45 text-[11px] font-medium text-[#1D1F23]">
+                  <AudioEqualizerBars active={isBriefPlaying} />
+                  <button
+                    type="button"
+                    onClick={isBriefPlaying ? speech.pause : speech.resume}
+                    className="inline-flex items-center gap-1 px-1 text-[#0D7680] hover:text-[#1D1F23] font-semibold transition"
+                    aria-label={isBriefPlaying ? "Jeda Audio Morning Desk" : "Lanjutkan Audio Morning Desk"}
+                  >
+                    {isBriefPlaying ? (
+                      <Pause className="w-3 h-3" aria-hidden="true" />
+                    ) : (
+                      <Play className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    <span>{isBriefPlaying ? "Jeda" : "Lanjut"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={speech.stop}
+                    aria-label="Hentikan Audio Morning Desk"
+                    className="p-0.5 text-[#676E7E] hover:text-[#990F3D] transition"
+                    title="Hentikan Audio"
+                  >
+                    <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => speech.play(audioScript, "morning-brief")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#FBFBFA] hover:bg-[#0D7680] text-[#0D7680] hover:text-white border border-[#D5D7DC] hover:border-[#0D7680] font-semibold text-[11px] transition"
+                  title="Dengarkan ringkasan Audio Morning Desk (id-ID lokal)"
+                >
+                  <Volume2 className="w-3 h-3" aria-hidden="true" />
+                  <span>Dengar Brief</span>
+                </button>
+              )
             )}
 
             {morningDigest && (
