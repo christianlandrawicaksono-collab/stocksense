@@ -47,23 +47,23 @@ export const NewsFloatingDock: React.FC<NewsFloatingDockProps> = ({
           animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
           exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.97 }}
           transition={{ duration: 0.24, ease: EASE_PREMIUM }}
-          className={`fixed bottom-4 left-0 right-0 z-30 flex justify-center pointer-events-none px-3 transition-[right] duration-200 ${
+          className={`fixed bottom-4 left-0 right-0 z-30 flex justify-center lg:justify-end pointer-events-none px-3 lg:px-6 transition-[right] duration-200 ${
             isAiModalOpen ? "xl:right-[440px]" : ""
           }`}
         >
           <nav
             aria-label="Aksi cepat berita"
-            className="pointer-events-auto max-w-full inline-flex items-center gap-1 p-1.5 rounded-full bg-[#1D1F23]/92 backdrop-blur-md text-white border border-white/15 shadow-xl text-[11px] overflow-x-auto scrollbar-none"
+            className="pointer-events-auto max-w-full inline-flex items-center gap-1 p-1 rounded-md bg-[#1D1F23]/95 backdrop-blur-md text-white border border-white/15 shadow-lg text-[11px] overflow-x-auto scrollbar-none"
           >
             <button
               type="button"
               onClick={onFocusSearch}
               title="Fokus pencarian berita (pintasan /)"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full hover:bg-white/10 text-white/90 hover:text-white font-medium transition"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded hover:bg-white/10 text-white/90 hover:text-white font-medium transition"
             >
               <Search className="w-3.5 h-3.5 text-[#5EEAD4]" aria-hidden="true" />
               <span className="hidden sm:inline">Cari</span>
-              <kbd className="hidden md:inline-block px-1 py-0.2 bg-white/10 text-[9px] font-mono text-white/75 rounded">
+              <kbd className="hidden md:inline-block px-1 py-[1px] bg-white/10 text-[9px] font-mono text-white/80 rounded">
                 /
               </kbd>
             </button>
@@ -75,7 +75,7 @@ export const NewsFloatingDock: React.FC<NewsFloatingDockProps> = ({
               aria-pressed={isTodayActive}
               onClick={onToggleToday}
               title="Saring berita hari ini (WIB)"
-              className={`whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full font-medium transition ${
+              className={`whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded font-medium transition ${
                 isTodayActive
                   ? "bg-[#1E7B85] text-white font-semibold"
                   : "hover:bg-white/10 text-white/85 hover:text-white"
@@ -88,7 +88,7 @@ export const NewsFloatingDock: React.FC<NewsFloatingDockProps> = ({
                 }`}
               />
               <span>Hari ini</span>
-              <span className="font-mono text-[10px] text-white/75 tnum">({todayCount})</span>
+              <span className="font-mono text-[10px] text-white/80 tnum">({todayCount})</span>
             </button>
 
             <button
@@ -96,7 +96,7 @@ export const NewsFloatingDock: React.FC<NewsFloatingDockProps> = ({
               aria-pressed={isSavedActive}
               onClick={onToggleSaved}
               title="Tampilkan berita tersimpan"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full font-medium transition ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded font-medium transition ${
                 isSavedActive
                   ? "bg-[#1E7B85] text-white font-semibold"
                   : "hover:bg-white/10 text-white/85 hover:text-white"
@@ -107,14 +107,14 @@ export const NewsFloatingDock: React.FC<NewsFloatingDockProps> = ({
                 aria-hidden="true"
               />
               <span className="hidden sm:inline">Tersimpan</span>
-              <span className="font-mono text-[10px] text-white/75 tnum">({savedCount})</span>
+              <span className="font-mono text-[10px] text-white/80 tnum">({savedCount})</span>
             </button>
 
             <button
               type="button"
               onClick={onJumpToBrief}
               title="Lompat ke Ringkasan Pasar Hari Ini"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full hover:bg-white/10 text-white/85 hover:text-white font-medium transition"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded hover:bg-white/10 text-white/85 hover:text-white font-medium transition"
             >
               <Quote className="w-3 h-3 text-[#5EEAD4]" aria-hidden="true" />
               <span>Ringkasan</span>
@@ -127,7 +127,7 @@ export const NewsFloatingDock: React.FC<NewsFloatingDockProps> = ({
               onClick={onScrollToTop}
               aria-label="Kembali ke atas"
               title="Kembali ke atas"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-[#1E7B85] text-white font-semibold transition"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white/10 hover:bg-[#1E7B85] text-white font-semibold transition"
             >
               <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Atas</span>
