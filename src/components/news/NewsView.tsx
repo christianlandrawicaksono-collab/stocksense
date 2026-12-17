@@ -837,7 +837,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
             </div>
           )}
 
-          <div ref={filterBarRef}>
+          <div ref={filterBarRef} className="relative z-30">
             <NewsFilterBar
               provider={provider}
               totalLiveNewsCount={liveNewsItems.length}
@@ -895,6 +895,8 @@ export const NewsView: React.FC<NewsViewProps> = ({
               activeBriefHeadline={activeBrief.headline}
               onClearTickerFilter={() => setSelectedTickerFilter(null)}
               onSelectStockFromNews={onSelectStockFromNews}
+              hasActiveFilters={hasActiveFilters}
+              onResetFilters={resetFilters}
             />
           </div>
 

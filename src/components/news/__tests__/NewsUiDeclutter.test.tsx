@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WatchlistCatalystDigestSummary } from "@/lib/morning-brief";
 import type { LiveMarketNewsItem } from "@/types/market";
@@ -204,7 +204,12 @@ describe("News Editorial Broadsheet De-clutter UI", () => {
     expect(onSelectStock).toHaveBeenCalledWith("SUPA", "", "Riset SUPA");
   });
 
-  it("renders NewsFilterBar with Berita Watchlist label, no keyboard hint, and unified Ink vs Teal active accents", () => {
+  it("renders simplified FT-style NewsFilterBar without count clutter or solid black blocks", async () => {
+    const onSelectPublisherGroup = vi.fn();
+    const onSelectSentiment = vi.fn();
+    const onResetFilters = vi.fn();
+    const onOpenTerminalWatchlist = vi.fn();
+
     const { rerender } = render(
       <NewsFilterBar
         provider="yahoo"
@@ -214,16 +219,16 @@ describe("News Editorial Broadsheet De-clutter UI", () => {
         publisherCounts={{ ALL: 10, CNBC: 4, ANTARA: 1, CNN: 2, KONTAN: 2, OTHER: 1 }}
         selectedCategory="ALL"
         onSelectCategory={vi.fn()}
-        selectedTimeRange="TODAY"
+        selectedTimeRange="ALL"
         onSelectTimeRange={vi.fn()}
         watchlistSize={3}
-        liveWatchlistCount={2}
+        liveWatchlistCount={0}
         onlyWatchlist={false}
         onToggleWatchlist={vi.fn()}
         selectedSentiment="ALL"
-        onSelectSentiment={vi.fn()}
+        onSelectSentiment={onSelectSentiment}
         selectedPublisherGroup="ALL"
-        onSelectPublisherGroup={vi.fn()}
+        onSelectPublisherGroup={onSelectPublisherGroup}
         onlyVideoView={false}
         onToggleVideoView={vi.fn()}
         onlyBookmarked={false}
@@ -234,17 +239,79 @@ describe("News Editorial Broadsheet De-clutter UI", () => {
         activeBriefHeadline="IHSG Menguat"
         onClearTickerFilter={vi.fn()}
         onSelectStockFromNews={vi.fn()}
+        hasActiveFilters={false}
+        onResetFilters={onResetFilters}
       />
     );
 
-    expect(screen.getByRole("button", { name: /Berita Watchlist \(2\)/i })).toBeInTheDocument();
-    expect(screen.queryByText("Navigasi")).not.toBeInTheDocument();
+    // Baris 1: Category tabs have clean labels without (count) soup
+    const corpTab = screen.getByRole("tab", { name: "Korporasi & bursa" });
+    expect(corpTab).toBeInTheDocument();
+    expect(corpTab).not.toHaveTextContent("(6)");
 
-    // Default sentiment "Semua" uses Ink background (#1D1F23), not Teal
-    const allSentimentBtn = screen.getByRole("button", { name: "Semua" });
-    const allPillIndicator = allSentimentBtn.querySelector("span[aria-hidden='true']");
-    expect(allPillIndicator).toHaveClass("bg-[#1D1F23]");
+    // Zero-state Tersimpan & Watchlist hide "(0)" visually while keeping accessible aria-label
+    const savedBtn = screen.getByRole("button", { name: "Tersimpan (0)" });
+    expect(savedBtn).not.toHaveTextContent("(0)");
+    const watchlistBtn = screen.getByRole("button", { name: "Berita Watchlist (0)" });
+    expect(watchlistBtn).toHaveTextContent("Watchlist");
+    expect(watchlistBtn).not.toHaveTextContent("(0)");
 
+    // Baris 2: Time switch avoids duplicate counts and heavy #1D1F23 black fill
+    const threeDaysBtn = screen.getByRole("button", { name: "3 Hari" });
+    expect(threeDaysBtn).toHaveAttribute("aria-pressed", "true");
+    expect(threeDaysBtn.querySelector("span[aria-hidden='true']")).toHaveClass("bg-[#FCFBF7]");
+    expect(threeDaysBtn.querySelector("span[aria-hidden='true']")).not.toHaveClass("bg-[#1D1F23]");
+
+    // Single summary count on the right
+    expect(screen.getByText(/Menampilkan/i).parentElement).toHaveTextContent("Menampilkan 10 berita");
+    expect(screen.queryByRole("button", { name: "Reset semua" })).not.toBeInTheDocument();
+
+    // Popovers start closed
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    // Open Media popover and choose CNBC
+    const mediaTrigger = screen.getByRole("button", { name: /Media:\s*Semua/i });
+    expect(mediaTrigger).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(mediaTrigger);
+
+    const mediaListbox = screen.getByRole("listbox", { name: "Filter sumber media" });
+    expect(mediaListbox).toBeInTheDocument();
+    const cnbcOption = screen.getByRole("option", { name: /CNBC/i });
+    expect(cnbcOption).toHaveTextContent("4");
+    fireEvent.click(cnbcOption);
+    expect(onSelectPublisherGroup).toHaveBeenCalledWith("CNBC");
+    expect(mediaTrigger).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    });
+
+    // Keyboard navigation + Escape close on Sentiment popover
+    const sentimentTrigger = screen.getByRole("button", { name: /Sentimen:\s*Semua/i });
+    fireEvent.click(sentimentTrigger);
+    const sentimentListbox = screen.getByRole("listbox", { name: "Filter sentimen berita" });
+    expect(sentimentListbox).toBeInTheDocument();
+    fireEvent.keyDown(sentimentListbox, { key: "ArrowDown" });
+    expect(document.activeElement).toHaveTextContent("Semua");
+    fireEvent.keyDown(sentimentListbox, { key: "End" });
+    expect(document.activeElement).toHaveTextContent("Negatif");
+    fireEvent.keyDown(sentimentListbox, { key: "Home" });
+    expect(document.activeElement).toHaveTextContent("Semua");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(sentimentTrigger).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    });
+
+    // Outside pointerdown closes open Sentiment popover
+    fireEvent.click(sentimentTrigger);
+    expect(screen.getByRole("listbox", { name: "Filter sentimen berita" })).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(sentimentTrigger).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    });
+
+    // Active state renders Teal highlight, count badge when > 0, 1-click clear X, and Reset button
     rerender(
       <NewsFilterBar
         provider="yahoo"
@@ -261,10 +328,64 @@ describe("News Editorial Broadsheet De-clutter UI", () => {
         onlyWatchlist={false}
         onToggleWatchlist={vi.fn()}
         selectedSentiment="BULLISH"
-        onSelectSentiment={vi.fn()}
-        selectedPublisherGroup="ALL"
-        onSelectPublisherGroup={vi.fn()}
+        onSelectSentiment={onSelectSentiment}
+        selectedPublisherGroup="CNBC"
+        onSelectPublisherGroup={onSelectPublisherGroup}
         onlyVideoView={false}
+        onToggleVideoView={vi.fn()}
+        onlyBookmarked={false}
+        bookmarkedCount={2}
+        onToggleBookmarkedView={vi.fn()}
+        selectedTickerFilter={null}
+        filteredLiveNewsCount={4}
+        activeBriefHeadline="IHSG Menguat"
+        onClearTickerFilter={vi.fn()}
+        onSelectStockFromNews={vi.fn()}
+        hasActiveFilters={true}
+        onResetFilters={onResetFilters}
+      />
+    );
+
+    const todayBtn = screen.getByRole("button", { name: "Hari ini" });
+    expect(todayBtn.querySelector("span.bg-\\[\\#1E7B85\\]")).toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: "Berita Watchlist (2)" })).toHaveTextContent("2");
+    expect(screen.getByRole("button", { name: "Tersimpan (2)" })).toHaveTextContent("2");
+
+    expect(screen.getByRole("button", { name: /Media:\s*CNBC/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Sentimen:\s*Positif/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hapus filter media" }));
+    expect(onSelectPublisherGroup).toHaveBeenCalledWith("ALL");
+
+    fireEvent.click(screen.getByRole("button", { name: "Hapus filter sentimen" }));
+    expect(onSelectSentiment).toHaveBeenCalledWith("ALL");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset semua" }));
+    expect(onResetFilters).toHaveBeenCalledTimes(1);
+
+    // Empty watchlist + Video archive mode
+    rerender(
+      <NewsFilterBar
+        provider="yahoo"
+        totalLiveNewsCount={10}
+        todayNewsCount={5}
+        categoryCounts={{ ALL: 10, CORPORATE: 6 }}
+        publisherCounts={{ ALL: 10, CNBC: 4, ANTARA: 1, CNN: 2, KONTAN: 2, OTHER: 1 }}
+        selectedCategory="ALL"
+        onSelectCategory={vi.fn()}
+        selectedTimeRange="ALL"
+        onSelectTimeRange={vi.fn()}
+        watchlistSize={0}
+        liveWatchlistCount={0}
+        onlyWatchlist={false}
+        onToggleWatchlist={vi.fn()}
+        onOpenTerminalWatchlist={onOpenTerminalWatchlist}
+        selectedSentiment="ALL"
+        onSelectSentiment={onSelectSentiment}
+        selectedPublisherGroup="ALL"
+        onSelectPublisherGroup={onSelectPublisherGroup}
+        onlyVideoView={true}
         onToggleVideoView={vi.fn()}
         onlyBookmarked={false}
         bookmarkedCount={0}
@@ -277,9 +398,9 @@ describe("News Editorial Broadsheet De-clutter UI", () => {
       />
     );
 
-    const posSentimentBtn = screen.getByRole("button", { name: "Positif" });
-    const posPillIndicator = posSentimentBtn.querySelector("span[aria-hidden='true']");
-    expect(posPillIndicator).toHaveClass("bg-[#1E7B85]");
+    expect(screen.getByText("Mode arsip video")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Atur Watchlist" }));
+    expect(onOpenTerminalWatchlist).toHaveBeenCalledTimes(1);
   });
 
   it("keeps NewsFloatingDock hidden while filter bar is visible, reveals it right-aligned on scroll past, and places keyboard hint in Kawat Pasar", () => {

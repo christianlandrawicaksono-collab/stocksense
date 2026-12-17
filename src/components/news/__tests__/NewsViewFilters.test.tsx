@@ -81,8 +81,8 @@ describe("NewsView filter persistence and reset", () => {
     const corporateTab = screen.getByRole("tab", { name: /Korporasi/i });
     fireEvent.click(corporateTab);
 
-    const positiveBtn = screen.getByRole("button", { name: "Positif" });
-    fireEvent.click(positiveBtn);
+    fireEvent.click(screen.getByRole("button", { name: /Sentimen:/i }));
+    fireEvent.click(screen.getByRole("option", { name: /Positif/i }));
 
     expect(window.location.search).toContain("ncat=CORPORATE");
     expect(window.location.search).toContain("nsent=BULLISH");
@@ -112,8 +112,17 @@ describe("NewsView filter persistence and reset", () => {
       "aria-selected",
       "true"
     );
-    expect(screen.getByRole("button", { name: "Positif" })).toHaveAttribute(
-      "aria-pressed",
+    const sentimentTriggerAfterReload = screen.getByRole("button", {
+      name: /Sentimen:\s*Positif/i,
+    });
+    expect(sentimentTriggerAfterReload).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Hapus filter sentimen" })
+    ).toBeInTheDocument();
+
+    fireEvent.click(sentimentTriggerAfterReload);
+    expect(screen.getByRole("option", { name: /Positif/i })).toHaveAttribute(
+      "aria-selected",
       "true"
     );
   });
@@ -129,7 +138,8 @@ describe("NewsView filter persistence and reset", () => {
     );
 
     fireEvent.click(screen.getByRole("tab", { name: /Korporasi/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Negatif" }));
+    fireEvent.click(screen.getByRole("button", { name: /Sentimen:/i }));
+    fireEvent.click(screen.getByRole("option", { name: /Negatif/i }));
 
     expect(
       screen.getByText(/Tidak ada berita terkini yang cocok dengan filter pencarian Anda/i)
