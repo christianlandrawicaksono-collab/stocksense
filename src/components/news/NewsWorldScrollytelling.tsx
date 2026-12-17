@@ -35,10 +35,12 @@ import {
   type GlobeNewsPin,
 } from "@/lib/global-news";
 import type { PhysicalFeedsSnapshot } from "@/lib/corridor-trackers";
+import type { PersonalDeskHeroData } from "@/lib/personal-desk";
 import { selectRegionalPulseBars } from "@/lib/news-intelligence";
 import { formatPersen } from "@/lib/format";
 import type { GlobeVisualTheme } from "@/components/terminal/WorldGlobe3D";
 import type { LiveMarketNewsItem, MarketTickerItem, SentimentType } from "@/types/market";
+import { LoggedInBriefHero } from "./LoggedInBriefHero";
 
 const WorldGlobe3D = dynamic(
   () => import("@/components/terminal/WorldGlobe3D").then((m) => m.WorldGlobe3D),
@@ -75,6 +77,9 @@ interface NewsWorldScrollytellingProps {
   onAskAiGlobalNews: (item: GlobalNewsItem, chapter: GlobalNewsChapterData) => void;
   onJumpToEditorial: () => void;
   jumpRequest?: NewsChapterJumpRequest | null;
+  personalDesk?: PersonalDeskHeroData | null;
+  onOpenCanvasBoard?: (boardId: string) => void;
+  onOpenTerminalWatchlist?: () => void;
 }
 
 function getEditorialSentimentMeta(sentiment: SentimentType) {
@@ -447,6 +452,9 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
   onAskAiGlobalNews,
   onJumpToEditorial,
   jumpRequest = null,
+  personalDesk = null,
+  onOpenCanvasBoard,
+  onOpenTerminalWatchlist,
 }) => {
   const prefersReducedMotion = useReducedMotion() ?? false;
   const { chapters, pins } = useMemo(
@@ -467,6 +475,7 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
   const stageRef = useRef<HTMLDivElement>(null);
   const scrollProgressRef = useRef<number>(0);
   const viewOffsetXRef = useRef<number>(0);
+  const viewOffsetYRef = useRef<number>(0.05);
 
   const { scrollYProgress: stageProgress } = useScroll({
     target: stageRef,
@@ -486,16 +495,28 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
     []
   );
 
+  const computeOffsetYFromProgress = useCallback(
+    (progress: number, explore: boolean): number => {
+      if (explore) return 0.025;
+      const t = Math.max(0, Math.min(1, (progress - 0.05) / 0.13));
+      const smoothStep = t * t * (3 - 2 * t);
+      return 0.05 + smoothStep * (0.025 - 0.05);
+    },
+    []
+  );
+
   useMotionValueEvent(stageProgress, "change", (latest) => {
     scrollProgressRef.current = latest;
     viewOffsetXRef.current = computeOffsetFromProgress(latest, isExploreMode);
+    viewOffsetYRef.current = computeOffsetYFromProgress(latest, isExploreMode);
     const pastHero = latest > 0.08;
     setIsPastOpeningHero((prev) => (prev === pastHero ? prev : pastHero));
   });
 
   useEffect(() => {
     viewOffsetXRef.current = computeOffsetFromProgress(scrollProgressRef.current, isExploreMode);
-  }, [isExploreMode, computeOffsetFromProgress]);
+    viewOffsetYRef.current = computeOffsetYFromProgress(scrollProgressRef.current, isExploreMode);
+  }, [isExploreMode, computeOffsetFromProgress, computeOffsetYFromProgress]);
 
   useEffect(() => {
     const updateDockVisibility = () => {
@@ -650,23 +671,24 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
           physicalEvents={corridorSnapshot?.events}
           corridorAlerts={corridorSnapshot?.activeCorridorAlerts}
           onSelectBeiStock={onSelectBeiStock}
-          cameraZoomBias={-0.16}
+          cameraZoomBias={0.34}
           scrollBehavior="scrollytelling"
           scrollProgressRef={scrollProgressRef}
           viewOffsetXRatioRef={viewOffsetXRef}
+          viewOffsetYRatioRef={viewOffsetYRef}
           visualTheme={globeStyle}
           seamless
           onToggleEditorialStyle={handleToggleGlobeStyle}
           isExploreMode={isExploreMode}
           onToggleExploreMode={handleToggleExploreMode}
           showFixedDock={isGlobeDockVisible}
-          avoidLeftRail={!isExploreMode}
+          avoidLeftRail={!isExploreMode && isPastOpeningHero}
           reducedMotion={prefersReducedMotion}
         />
 
-        {/* 1A: VERTICAL EDITORIAL TIMELINE RAIL (Sticky di Tepi Kiri dengan backing kaca tipis agar selalu kontras tajam) */}
+        {/* 1A: VERTICAL EDITORIAL TIMELINE RAIL (Muncul progresif saat masuk tur Bab 01–05, nol tabrakan di Stage 0) */}
         <AnimatePresence>
-          {!isExploreMode && (
+          {!isExploreMode && isPastOpeningHero && (
             <motion.aside
               key="vertical-timeline-rail"
               initial={{ opacity: 0, x: -10 }}
@@ -817,97 +839,114 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
           isExploreMode ? "opacity-0" : "opacity-100"
         }`}
       >
-        {/* STAGE 0: BORDERLESS OPENING HERO (100vh) — TANPA KOTAK PERSEGI & TANPA BAR PEMOTONG BUMI */}
+        {/* STAGE 0: KARTU EDITORIAL FT STAGE 0 (OPSI 4C: KONTRAST TAJAM DI ATAS TEPI KIRI GLOBE) */}
         <section
           aria-label="Global Market Pulse 3D Hero"
-          className="min-h-[calc(100dvh-3.5rem)] max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 flex flex-col justify-between"
+          className="min-h-[calc(100dvh-3.5rem)] max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-20 flex flex-col justify-between"
         >
-          {/* Kiri-Atas: Tipografi FT Murni Tanpa Kotak Kaku (feathered radial ivory wash halus di belakang teks) */}
-          <div
-            className="pointer-events-auto relative max-w-[410px] py-2 pr-4 space-y-2.5"
-            style={{
-              background:
-                "radial-gradient(ellipse 95% 95% at 30% 42%, rgba(251, 251, 250, 0.88) 42%, rgba(251, 251, 250, 0) 100%)",
-            }}
-          >
-            <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.13em] text-[#676E7E]">
-              <span className="inline-flex items-center gap-1.5 text-[#0D7680] font-bold">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#0D7680] animate-pulse" />
-                <span>Global Market Pulse</span>
-              </span>
-              <span>&bull;</span>
-              <span>5 Region · {totalStoriesTracked} berita</span>
-              {updatedAtWib && (
-                <span className="hidden sm:inline text-[#848B99]">
-                  &bull; {isFallback ? "Kurasi" : `Live ${updatedAtWib}`}
-                </span>
-              )}
-            </div>
+          {/* Kiri-Atas: Lembaran Editorial FT (Guest: Global Market Pulse | Logged-In: Personal Editorial Desk) */}
+          <div className="pointer-events-auto relative max-w-[450px] border-t-2 border-t-[#1D1F23] border-x border-b border-[#E3DFD5]/90 bg-[#FBFBFA]/92 backdrop-blur-md px-5 py-4 space-y-3 shadow-[0_14px_38px_rgba(29,31,35,0.07)]">
+            {personalDesk ? (
+              <LoggedInBriefHero
+                data={personalDesk}
+                isLoading={isLoading}
+                prefersReducedMotion={prefersReducedMotion}
+                onRefresh={onRefresh}
+                onJumpToEditorial={onJumpToEditorial}
+                onSelectBeiStock={onSelectBeiStock}
+                onJumpToChapter={(chapterId) => jumpToChapter(chapterId)}
+                onOpenCanvasBoard={onOpenCanvasBoard}
+                onOpenTerminalWatchlist={onOpenTerminalWatchlist}
+              />
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-[9.5px] sm:text-[10px] font-mono uppercase tracking-[0.09em] text-[#676E7E]">
+                  <span className="inline-flex items-center gap-1.5 text-[#0D7680] font-bold shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#0D7680] animate-pulse" />
+                    <span>Global Market Pulse</span>
+                  </span>
+                  <span aria-hidden="true">&bull;</span>
+                  <span className="shrink-0">5 Region &middot; {totalStoriesTracked} berita</span>
+                  {updatedAtWib && (
+                    <span className="hidden sm:inline text-[#848B99] truncate">
+                      &bull; {isFallback ? "Kurasi" : `Live ${updatedAtWib}`}
+                    </span>
+                  )}
+                </div>
 
-            <div className="overflow-hidden">
-              <motion.h1
-                initial={prefersReducedMotion ? false : { y: "105%", opacity: 0 }}
-                animate={{ y: "0%", opacity: 1 }}
-                transition={{ duration: 0.65, ease: EASE_CINEMATIC }}
-                className="text-[28px] sm:text-[36px] font-serif font-bold tracking-tight text-[#1D1F23] leading-[1.1]"
-              >
-                Global Market Pulse &amp; Dampaknya ke{" "}
-                <span className="italic text-[#0D7680]">IHSG</span>
-              </motion.h1>
-            </div>
+                <div className="overflow-hidden">
+                  <motion.h1
+                    initial={prefersReducedMotion ? false : { y: "105%", opacity: 0 }}
+                    animate={{ y: "0%", opacity: 1 }}
+                    transition={{ duration: 0.65, ease: EASE_CINEMATIC }}
+                    className="text-[26px] sm:text-[34px] font-serif font-bold tracking-tight text-[#1D1F23] leading-[1.1]"
+                  >
+                    Global Market Pulse &amp; Dampaknya ke{" "}
+                    <span className="italic text-[#0D7680]">IHSG</span>
+                  </motion.h1>
+                </div>
 
-            <p className="text-xs sm:text-[13px] text-[#4E5563] leading-relaxed max-w-[360px]">
-              Putar 3D Globe bebas di layar ini, atau scroll ke bawah buat cek isu global yang
-              gerakin saham BEI.
-            </p>
+                <p className="text-xs sm:text-[13px] text-[#4E5563] leading-relaxed max-w-[380px]">
+                  Putar 3D Globe bebas di layar ini, atau scroll ke bawah buat cek isu global yang
+                  gerakin saham BEI.
+                </p>
 
-            {/* Aksi Editorial Ringkas (tanpa duplikasi kontrol Atlas/Explore yg sudah di 2A Dock!) */}
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11.5px]">
-              <button
-                type="button"
-                onClick={onJumpToEditorial}
-                data-cursor-hint="Berita BEI"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1D1F23] hover:bg-[#0D7680] text-[#FBFBFA] font-semibold transition active:scale-[0.98]"
-              >
-                <span>Langsung ke Berita BEI</span>
-                <ArrowDown className="w-3 h-3" aria-hidden="true" />
-              </button>
+                {/* Aksi Editorial Ringkas (tanpa duplikasi kontrol Atlas/Explore yg sudah di 2A Dock!) */}
+                <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11.5px]">
+                  <button
+                    type="button"
+                    onClick={onJumpToEditorial}
+                    data-cursor-hint="Berita BEI"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1D1F23] hover:bg-[#0D7680] text-[#FBFBFA] font-semibold transition active:scale-[0.98]"
+                  >
+                    <span>Langsung ke Berita BEI</span>
+                    <ArrowDown className="w-3 h-3" aria-hidden="true" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isLoading}
-                data-cursor-hint="Muat Ulang"
-                className="inline-flex items-center gap-1 text-[#4E5563] hover:text-[#0D7680] font-medium transition disabled:opacity-50"
-                title="Muat ulang berita global RSS"
-              >
-                <RotateCcw
-                  className={`w-3 h-3 text-[#0D7680] ${isLoading ? "animate-spin" : ""}`}
-                  aria-hidden="true"
-                />
-                <span>Refresh</span>
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    disabled={isLoading}
+                    data-cursor-hint="Muat Ulang"
+                    className="inline-flex items-center gap-1 text-[#4E5563] hover:text-[#0D7680] font-medium transition disabled:opacity-50"
+                    title="Muat ulang berita global RSS"
+                  >
+                    <RotateCcw
+                      className={`w-3 h-3 text-[#0D7680] ${isLoading ? "animate-spin" : ""}`}
+                      aria-hidden="true"
+                    />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </>
+            )}
 
-            {/* Mobile-only Region Jump Strip (rapi tepat di bawah masthead, tidak memotong tengah Bumi!) */}
+            {/* Strip Lompat Cepat 5 Region (tampil rapi di desktop & mobile Stage 0, nol tabrakan dengan rail kiri) */}
             <nav
-              aria-label="Pilih Region Berita Global Mobile"
-              className="lg:hidden flex items-center gap-1.5 overflow-x-auto scrollbar-none pt-2"
+              aria-label="Pilih Region Berita Global"
+              className="pt-2.5 border-t border-[#E3DFD5] flex items-center gap-1 overflow-x-auto scrollbar-none sm:flex-wrap"
             >
               {chapters.map((chapter) => {
                 const isSel = chapter.id === activeChapterId;
                 return (
                   <button
-                    key={`mob-${chapter.id}`}
+                    key={`stage0-${chapter.id}`}
                     type="button"
                     onClick={() => jumpToChapter(chapter.id)}
-                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 text-[11px] border transition ${
+                    data-cursor-hint="Pindah Region"
+                    className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 text-[10.5px] border transition ${
                       isSel
-                        ? "bg-[#1D1F23] border-[#1D1F23] text-white font-semibold"
-                        : "bg-[#FBFBFA]/90 border-[#DCD7CC] text-[#4E5563]"
+                        ? "bg-[#1D1F23] border-[#1D1F23] text-[#FBFBFA] font-semibold"
+                        : "bg-[#F4F2EC]/80 border-[#DCD7CC] text-[#4E5563] hover:border-[#0D7680] hover:text-[#1D1F23]"
                     }`}
                   >
-                    <span className="font-mono text-[9.5px] opacity-80">{chapter.numberLabel}</span>
+                    <span
+                      className={`font-mono text-[9.5px] tnum ${
+                        isSel ? "text-[#5EEAD4]" : "text-[#848B99]"
+                      }`}
+                    >
+                      {chapter.numberLabel}
+                    </span>
                     <span>{chapter.shortLabel}</span>
                   </button>
                 );
