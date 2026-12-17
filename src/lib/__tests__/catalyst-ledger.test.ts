@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildYahooCalendarCatalysts,
+  classifyCatalystRecency,
   extractCatalystsFromNews,
   formatCatalystDateId,
   getIllustrativeCatalystFixtures,
@@ -110,5 +111,13 @@ describe("catalyst-ledger helpers", () => {
     for (let i = 1; i < merged.length; i += 1) {
       expect(merged[i - 1].dateIso <= merged[i].dateIso).toBe(true);
     }
+  });
+
+  it("classifies catalyst recency relative to todayWibKey with safe fallback", () => {
+    expect(classifyCatalystRecency("2026-10-01", "2026-12-17")).toBe("past");
+    expect(classifyCatalystRecency("2026-12-17", "2026-12-17")).toBe("today");
+    expect(classifyCatalystRecency("2026-12-24", "2026-12-17")).toBe("upcoming");
+    expect(classifyCatalystRecency("invalid-date", "2026-12-17")).toBe("upcoming");
+    expect(classifyCatalystRecency("", "2026-12-17")).toBe("upcoming");
   });
 });

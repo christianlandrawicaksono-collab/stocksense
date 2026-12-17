@@ -97,10 +97,29 @@ export function getCatalystKindMeta(kind: IdxCatalystKind): CatalystKindMeta {
   return KIND_META_MAP[kind];
 }
 
+export type CatalystRecency = "upcoming" | "today" | "past";
+
 export function isValidIsoDateOnly(dateStr: string | undefined): dateStr is string {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
   const d = new Date(`${dateStr}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === dateStr;
+}
+
+/**
+ * Mengklasifikasikan apakah tanggal katalis sudah berlalu, jatuh hari ini, atau masih mendatang (WIB).
+ */
+export function classifyCatalystRecency(
+  dateIso: string,
+  todayWibKey?: string
+): CatalystRecency {
+  if (!isValidIsoDateOnly(dateIso)) return "upcoming";
+  const effectiveToday = isValidIsoDateOnly(todayWibKey)
+    ? todayWibKey
+    : getJakartaDateKey(new Date());
+  if (!isValidIsoDateOnly(effectiveToday)) return "upcoming";
+  if (dateIso < effectiveToday) return "past";
+  if (dateIso === effectiveToday) return "today";
+  return "upcoming";
 }
 
 export function formatCatalystDateId(isoDate: string): string {

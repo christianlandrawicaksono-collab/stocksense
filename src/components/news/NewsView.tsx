@@ -203,6 +203,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
   const [todayWibKey] = useState<string>(() => getJakartaDateKey(new Date()));
 
   const newsRootRef = useRef<HTMLDivElement | null>(null);
+  const filterBarRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const briefSectionRef = useRef<HTMLDivElement | null>(null);
 
@@ -299,18 +300,32 @@ export const NewsView: React.FC<NewsViewProps> = ({
   );
 
   useEffect(() => {
-    const handleScroll = () => {
-      if (hideEmbeddedTicker && newsRootRef.current) {
-        const rect = newsRootRef.current.getBoundingClientRect();
-        setShowScrollTop(rect.top <= 140);
-      } else {
-        setShowScrollTop(window.scrollY > 460);
+    const el = filterBarRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      const handleFallbackScroll = () => {
+        setShowScrollTop(window.scrollY > 560);
+      };
+      window.addEventListener("scroll", handleFallbackScroll, { passive: true });
+      return () => window.removeEventListener("scroll", handleFallbackScroll);
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const passedAbove = !entry.isIntersecting && entry.boundingClientRect.bottom <= 72;
+        setShowScrollTop(passedAbove);
+      },
+      {
+        root: null,
+        rootMargin: "-64px 0px 0px 0px",
+        threshold: 0,
       }
-    };
-    handleScroll();
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, [hideEmbeddedTicker]);
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const handleScrollToTop = useCallback(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -822,64 +837,66 @@ export const NewsView: React.FC<NewsViewProps> = ({
             </div>
           )}
 
-          <NewsFilterBar
-            provider={provider}
-            totalLiveNewsCount={liveNewsItems.length}
-            todayNewsCount={todayNewsCount}
-            categoryCounts={categoryCounts}
-            publisherCounts={publisherCounts}
-            selectedCategory={selectedCategory}
-            onSelectCategory={(cat) => {
-              setSelectedCategory(cat);
-              setShowAllCompactStories(false);
-            }}
-            selectedTimeRange={selectedTimeRange}
-            onSelectTimeRange={(range) => {
-              setSelectedTimeRange(range);
-              setShowAllCompactStories(false);
-            }}
-            watchlistSize={watchlistSet.size}
-            liveWatchlistCount={liveWatchlistCount}
-            onlyWatchlist={onlyWatchlist}
-            onToggleWatchlist={() => {
-              setOnlyWatchlist((prev) => !prev);
-              setShowAllCompactStories(false);
-            }}
-            onOpenTerminalWatchlist={onOpenTerminalWatchlist}
-            selectedSentiment={selectedSentiment}
-            onSelectSentiment={(sentiment) => {
-              setSelectedSentiment(sentiment);
-              setShowAllCompactStories(false);
-              setFocusedWireIndex(null);
-            }}
-            selectedPublisherGroup={selectedPublisherGroup}
-            onSelectPublisherGroup={(group) => {
-              setSelectedPublisherGroup(group);
-              setOnlyVideoView(false);
-              setShowAllCompactStories(false);
-              setFocusedWireIndex(null);
-            }}
-            onlyVideoView={onlyVideoView}
-            onToggleVideoView={() => {
-              setOnlyVideoView((prev) => !prev);
-              setOnlyBookmarked(false);
-              setShowAllCompactStories(false);
-              setFocusedWireIndex(null);
-            }}
-            onlyBookmarked={onlyBookmarked}
-            bookmarkedCount={bookmarkedItems.length}
-            onToggleBookmarkedView={() => {
-              setOnlyBookmarked((prev) => !prev);
-              setOnlyVideoView(false);
-              setShowAllCompactStories(false);
-              setFocusedWireIndex(null);
-            }}
-            selectedTickerFilter={selectedTickerFilter}
-            filteredLiveNewsCount={filteredLiveNews.length}
-            activeBriefHeadline={activeBrief.headline}
-            onClearTickerFilter={() => setSelectedTickerFilter(null)}
-            onSelectStockFromNews={onSelectStockFromNews}
-          />
+          <div ref={filterBarRef}>
+            <NewsFilterBar
+              provider={provider}
+              totalLiveNewsCount={liveNewsItems.length}
+              todayNewsCount={todayNewsCount}
+              categoryCounts={categoryCounts}
+              publisherCounts={publisherCounts}
+              selectedCategory={selectedCategory}
+              onSelectCategory={(cat) => {
+                setSelectedCategory(cat);
+                setShowAllCompactStories(false);
+              }}
+              selectedTimeRange={selectedTimeRange}
+              onSelectTimeRange={(range) => {
+                setSelectedTimeRange(range);
+                setShowAllCompactStories(false);
+              }}
+              watchlistSize={watchlistSet.size}
+              liveWatchlistCount={liveWatchlistCount}
+              onlyWatchlist={onlyWatchlist}
+              onToggleWatchlist={() => {
+                setOnlyWatchlist((prev) => !prev);
+                setShowAllCompactStories(false);
+              }}
+              onOpenTerminalWatchlist={onOpenTerminalWatchlist}
+              selectedSentiment={selectedSentiment}
+              onSelectSentiment={(sentiment) => {
+                setSelectedSentiment(sentiment);
+                setShowAllCompactStories(false);
+                setFocusedWireIndex(null);
+              }}
+              selectedPublisherGroup={selectedPublisherGroup}
+              onSelectPublisherGroup={(group) => {
+                setSelectedPublisherGroup(group);
+                setOnlyVideoView(false);
+                setShowAllCompactStories(false);
+                setFocusedWireIndex(null);
+              }}
+              onlyVideoView={onlyVideoView}
+              onToggleVideoView={() => {
+                setOnlyVideoView((prev) => !prev);
+                setOnlyBookmarked(false);
+                setShowAllCompactStories(false);
+                setFocusedWireIndex(null);
+              }}
+              onlyBookmarked={onlyBookmarked}
+              bookmarkedCount={bookmarkedItems.length}
+              onToggleBookmarkedView={() => {
+                setOnlyBookmarked((prev) => !prev);
+                setOnlyVideoView(false);
+                setShowAllCompactStories(false);
+                setFocusedWireIndex(null);
+              }}
+              selectedTickerFilter={selectedTickerFilter}
+              filteredLiveNewsCount={filteredLiveNews.length}
+              activeBriefHeadline={activeBrief.headline}
+              onClearTickerFilter={() => setSelectedTickerFilter(null)}
+              onSelectStockFromNews={onSelectStockFromNews}
+            />
+          </div>
 
           {/* Radar Katalis & Berita Per Emiten Watchlist */}
           {!onlyBookmarked && !onlyVideoView && (
@@ -1150,7 +1167,27 @@ export const NewsView: React.FC<NewsViewProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="hidden xl:inline-flex items-center gap-1.5 font-mono text-[10px] text-[#5A6068]">
+                          <kbd className="px-1.5 py-0.5 bg-[#F4F3EE] border border-[#D5D7DC] text-[#1D1F23]">
+                            /
+                          </kbd>
+                          <span>Cari</span>
+                          <span className="text-[#9CA3AF]">&bull;</span>
+                          <kbd className="px-1.5 py-0.5 bg-[#F4F3EE] border border-[#D5D7DC] text-[#1D1F23]">
+                            J
+                          </kbd>
+                          <kbd className="px-1.5 py-0.5 bg-[#F4F3EE] border border-[#D5D7DC] text-[#1D1F23]">
+                            K
+                          </kbd>
+                          <span>Navigasi</span>
+                          <span className="text-[#9CA3AF]">&bull;</span>
+                          <kbd className="px-1.5 py-0.5 bg-[#F4F3EE] border border-[#D5D7DC] text-[#1D1F23]">
+                            Enter
+                          </kbd>
+                          <span>Baca</span>
+                        </span>
+
                         <button
                           type="button"
                           aria-pressed={onlyWithImagesInWire}

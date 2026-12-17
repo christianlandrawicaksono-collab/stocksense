@@ -10,8 +10,9 @@ interface TrailPoint {
   isPressed: boolean;
 }
 
-const TRAIL_LIFETIME_MS = 260;
-const MAX_TRAIL_POINTS = 22;
+const TRAIL_LIFETIME_MS = 180;
+const MAX_TRAIL_POINTS = 16;
+const IDLE_FADE_MS = 900;
 const RIPPLE_POOL_SIZE = 5;
 
 function isFinePointerDevice(): boolean {
@@ -54,6 +55,7 @@ export const EditorialCursorField: React.FC = () => {
     let width = window.innerWidth;
     let height = window.innerHeight;
     let rafId = 0;
+    let idleTimerId = 0;
     let isPressed = false;
     let rippleCursor = 0;
 
@@ -115,15 +117,15 @@ export const EditorialCursorField: React.FC = () => {
           const prevMidX = i > 1 ? (trail[i - 2].x + prev.x) * 0.5 : prev.x;
           const prevMidY = i > 1 ? (trail[i - 2].y + prev.y) * 0.5 : prev.y;
 
-          // Tapered calligraphic stroke (0.6px ekor → 3.1px kepala)
-          const strokeW = 0.6 + progress * progress * (curr.isPressed ? 3.2 : 2.4);
+          // Tapered calligraphic stroke lebih halus (0.45px ekor → ~2.2px kepala)
+          const strokeW = 0.45 + progress * progress * (curr.isPressed ? 2.4 : 1.75);
           ctx.beginPath();
           ctx.moveTo(prevMidX, prevMidY);
           ctx.quadraticCurveTo(prev.x, prev.y, midX, midY);
           ctx.lineWidth = strokeW;
           ctx.strokeStyle = curr.isPressed
-            ? `rgba(153, 15, 61, ${(alpha * 0.48).toFixed(3)})` // FT Claret saat drag/klik
-            : `rgba(13, 118, 128, ${(alpha * 0.38).toFixed(3)})`; // FT Teal saat roaming
+            ? `rgba(153, 15, 61, ${(alpha * 0.36).toFixed(3)})` // FT Claret saat drag/klik
+            : `rgba(13, 118, 128, ${(alpha * 0.24).toFixed(3)})`; // FT Teal saat roaming
           ctx.stroke();
         }
       }
@@ -168,12 +170,22 @@ export const EditorialCursorField: React.FC = () => {
       );
     };
 
+    const scheduleIdleFade = () => {
+      if (idleTimerId) window.clearTimeout(idleTimerId);
+      idleTimerId = window.setTimeout(() => {
+        if (isPressed) return;
+        fieldOpacity.set(0);
+        if (hintElRef.current) hintElRef.current.style.opacity = "0";
+      }, IDLE_FADE_MS);
+    };
+
     const handleMove = (e: PointerEvent) => {
       const x = e.clientX;
       const y = e.clientY;
       rawX.set(x);
       rawY.set(y);
       fieldOpacity.set(1);
+      scheduleIdleFade();
 
       const last = trail[trail.length - 1];
       if (!last || Math.hypot(x - last.x, y - last.y) >= 3) {
@@ -213,6 +225,8 @@ export const EditorialCursorField: React.FC = () => {
 
     const handleDown = (e: PointerEvent) => {
       isPressed = true;
+      if (idleTimerId) window.clearTimeout(idleTimerId);
+      fieldOpacity.set(1);
       if (ringElRef.current) ringElRef.current.dataset.pressed = "true";
       spawnClickRipple(e.clientX, e.clientY);
     };
@@ -220,10 +234,12 @@ export const EditorialCursorField: React.FC = () => {
     const handleUp = () => {
       isPressed = false;
       if (ringElRef.current) ringElRef.current.dataset.pressed = "false";
+      scheduleIdleFade();
     };
 
     const handleLeave = () => {
       isPressed = false;
+      if (idleTimerId) window.clearTimeout(idleTimerId);
       fieldOpacity.set(0);
       if (hintElRef.current) hintElRef.current.style.opacity = "0";
     };
@@ -237,6 +253,7 @@ export const EditorialCursorField: React.FC = () => {
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      if (idleTimerId) window.clearTimeout(idleTimerId);
       window.removeEventListener("resize", resizeCanvas);
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerdown", handleDown);
@@ -272,7 +289,7 @@ export const EditorialCursorField: React.FC = () => {
           ref={ringElRef}
           data-state="idle"
           data-pressed="false"
-          className="w-6 h-6 rounded-full border-[1.5px] border-[#1D1F23]/35 bg-[#0D7680]/[0.03] transition-[width,height,border-color,background-color,transform,opacity] duration-150 ease-out data-[state=interactive]:w-9 data-[state=interactive]:h-9 data-[state=interactive]:border-[#0D7680]/80 data-[state=interactive]:bg-[#0D7680]/[0.07] data-[state=hidden]:opacity-0 data-[pressed=true]:scale-75 data-[pressed=true]:border-[#990F3D]"
+          className="w-6 h-6 rounded-full border-[1.25px] border-[#1D1F23]/25 bg-[#0D7680]/[0.02] transition-[width,height,border-color,background-color,transform,opacity] duration-150 ease-out data-[state=interactive]:w-9 data-[state=interactive]:h-9 data-[state=interactive]:border-[#0D7680]/75 data-[state=interactive]:bg-[#0D7680]/[0.06] data-[state=hidden]:opacity-0 data-[pressed=true]:scale-75 data-[pressed=true]:border-[#990F3D]"
         />
         <span
           ref={hintElRef}
