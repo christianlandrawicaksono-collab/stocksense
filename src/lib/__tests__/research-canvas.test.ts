@@ -12,6 +12,7 @@ import {
   computeCatenaryPath,
   computeFitViewport,
   computeFocusNodeViewport,
+  computeLedgerConvictionBalance,
   computeOffScreenDirectionalClusters,
   createBoardFromTemplate,
   createEmptyBoard,
@@ -20,8 +21,12 @@ import {
   createThesisBoardFromStory,
   createZoneWrappingNodes,
   cullCanvasViewport,
+  evaluateStockThesisLevels,
+  findCanvasBacklinks,
   findNextPlacement,
   getCanvasThemeServerSnapshot,
+  getCollapsedZoneHiddenNodeIds,
+  getEstimatedNodeHeight,
   getNodePinAnchor,
   getNodesInsideZone,
   inferEdgeEvidenceStatus,
@@ -29,6 +34,7 @@ import {
   MAX_CANVAS_BOARDS,
   normalizeMarqueeRect,
   parseCanvasWorkspaceJson,
+  sanitizeCanvasEdge,
   screenToCanvas,
   searchBoardNodes,
   selectNodesInMarqueeRect,
@@ -682,5 +688,239 @@ describe("research-canvas board mutations & untrusted JSON sanitization", () => 
       expect(newZone.y).toBeLessThanOrEqual(120);
       expect(newZone.x + newZone.width).toBeGreaterThanOrEqual(420 + 240);
     }
+  });
+});
+
+describe("Paket 21: semantic edge relations, thesis thresholds, zone collapse & cross-mode backlinks", () => {
+  it("sanitizes Paket 21 optional fields backward-compatibly while rejecting malformed values", () => {
+    const payload = JSON.stringify({
+      version: 1,
+      activeBoardId: "b21",
+      boards: [
+        {
+          id: "b21",
+          title: "Uji Paket 21",
+          theme: "warm",
+          viewport: { x: 0, y: 0, zoom: 1 },
+          nodes: [
+            {
+              id: "z1",
+              type: "zone",
+              x: 40,
+              y: 40,
+              width: 520,
+              height: 360,
+              zIndex: 0,
+              title: "Zona Utama",
+              tone: "teal",
+              collapsed: true,
+            },
+            {
+              id: "s1",
+              type: "stock",
+              x: 80,
+              y: 90,
+              width: 272,
+              zIndex: 1,
+              ticker: "BBCA",
+              name: "Bank Central Asia",
+              sector: "Keuangan",
+              range: "3Bl",
+              thesisTargetPrice: 11250,
+              invalidationPrice: 8900,
+            },
+            {
+              id: "s2",
+              type: "stock",
+              x: 400,
+              y: 90,
+              width: 272,
+              zIndex: 2,
+              ticker: "BMRI",
+              name: "Bank Mandiri",
+              sector: "Keuangan",
+              range: "3Bl",
+              thesisTargetPrice: -500,
+              invalidationPrice: 99_000_000,
+            },
+          ],
+          edges: [
+            {
+              id: "e1",
+              fromNodeId: "s1",
+              toNodeId: "s2",
+              tone: "teal",
+              label: "Katalis NIM",
+              relation: "supports",
+              evidenceStatus: "verified",
+            },
+            {
+              id: "e-legacy",
+              fromNodeId: "z1",
+              toNodeId: "s2",
+              tone: "red",
+              label: "Legacy Edge",
+              relation: "invalid_relation",
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseCanvasWorkspaceJson(payload);
+    expect(parsed).not.toBeNull();
+    const board = parsed!.boards[0];
+
+    const zone = board.nodes.find((n) => n.id === "z1");
+    expect(zone?.type).toBe("zone");
+    if (zone?.type === "zone") {
+      expect(zone.collapsed).toBe(true);
+      expect(zone.height).toBe(360);
+      expect(getEstimatedNodeHeight(zone)).toBe(44);
+    }
+
+    const s1 = board.nodes.find((n) => n.id === "s1");
+    expect(s1?.type === "stock" && s1.thesisTargetPrice).toBe(11250);
+    expect(s1?.type === "stock" && s1.invalidationPrice).toBe(8900);
+
+    const s2 = board.nodes.find((n) => n.id === "s2");
+    expect(s2?.type === "stock" && s2.thesisTargetPrice).toBeUndefined();
+    expect(s2?.type === "stock" && s2.invalidationPrice).toBeUndefined();
+
+    const e1 = board.edges.find((e) => e.id === "e1");
+    expect(e1?.relation).toBe("supports");
+
+    const eLegacy = board.edges.find((e) => e.id === "e-legacy");
+    expect(eLegacy?.relation).toBeUndefined();
+
+    // Direct sanitizeCanvasEdge check
+    expect(
+      sanitizeCanvasEdge(
+        { id: "ex", fromNodeId: "s1", toNodeId: "s2", tone: "red", relation: "contradicts" },
+        new Set(["s1", "s2"])
+      )?.relation
+    ).toBe("contradicts");
+  });
+
+  it("computes Ledger conviction balance across supports/contradicts and evidence tiers without fabricating unclassified edges", () => {
+    const board = createEmptyBoard("Neraca Tesis", "warm");
+    board.nodes = [
+      { id: "n1", type: "note", x: 0, y: 0, width: 240, zIndex: 1, title: "A", body: "", tone: "ivory" },
+      { id: "n2", type: "note", x: 300, y: 0, width: 240, zIndex: 2, title: "B", body: "", tone: "ivory" },
+      { id: "n3", type: "note", x: 600, y: 0, width: 240, zIndex: 3, title: "C", body: "", tone: "ivory" },
+      { id: "n4", type: "note", x: 900, y: 0, width: 240, zIndex: 4, title: "D", body: "", tone: "ivory" },
+    ];
+    board.edges = [
+      { id: "e-legacy", fromNodeId: "n1", toNodeId: "n2", tone: "teal", label: "Lama" },
+    ];
+
+    const emptyConviction = computeLedgerConvictionBalance(board);
+    expect(emptyConviction.classifiedBalanceTotal).toBe(0);
+    expect(emptyConviction.unclassifiedCount).toBe(1);
+    expect(emptyConviction.supportSharePct).toBeNull();
+    expect(emptyConviction.verdict).toBe("no_classified_relations");
+
+    board.edges = [
+      {
+        id: "e1",
+        fromNodeId: "n1",
+        toNodeId: "n2",
+        tone: "teal",
+        label: "Laba naik",
+        relation: "supports",
+        evidenceStatus: "verified",
+      },
+      {
+        id: "e2",
+        fromNodeId: "n2",
+        toNodeId: "n3",
+        tone: "red",
+        label: "Rumor dilusi",
+        relation: "contradicts",
+        evidenceStatus: "claim",
+      },
+      {
+        id: "e3",
+        fromNodeId: "n3",
+        toNodeId: "n4",
+        tone: "amber",
+        label: "RUPS",
+        relation: "catalyst",
+        evidenceStatus: "target",
+      },
+      {
+        id: "e4",
+        fromNodeId: "n1",
+        toNodeId: "n4",
+        tone: "teal",
+        label: "Hedge kurs",
+        relation: "hedges",
+        evidenceStatus: "verified",
+      },
+    ];
+
+    const balance = computeLedgerConvictionBalance(board);
+    expect(balance.supports).toEqual({ total: 1, verified: 1, claim: 0, target: 0 });
+    expect(balance.contradicts).toEqual({ total: 1, verified: 0, claim: 1, target: 0 });
+    expect(balance.catalystCount).toBe(1);
+    expect(balance.hedgesCount).toBe(1);
+    expect(balance.supportSharePct).toBe(50);
+    // Weighted: supports(verified=2) vs contradicts(claim=1) -> 2/3 = 67% -> bullish_conviction
+    expect(balance.weightedSupportPct).toBe(67);
+    expect(balance.verdict).toBe("bullish_conviction");
+    expect(buildCanvasLedger(board).convictionBalance.verdict).toBe("bullish_conviction");
+  });
+
+  it("evaluates stock thesis target/invalidation levels safely including empty live prices and invalid bounds", () => {
+    expect(evaluateStockThesisLevels(10000, undefined, undefined).status).toBe("idle");
+    expect(evaluateStockThesisLevels(0, 11000, 9000).status).toBe("tracking");
+    expect(evaluateStockThesisLevels(0, 11000, 9000).badgeLabel).toBeNull();
+    expect(evaluateStockThesisLevels(11200, 11000, 9000).status).toBe("target_hit");
+    expect(evaluateStockThesisLevels(8900, 11000, 9000).status).toBe("invalidated");
+    expect(evaluateStockThesisLevels(10000, 9000, 10500).status).toBe("invalid_bounds");
+  });
+
+  it("computes hidden child nodes for collapsed zones and finds cross-mode backlinks per unique board", () => {
+    const starter = createStarterInvestigationBoard([SAMPLE_NEWS]);
+    const collapsedStarter = {
+      ...starter,
+      nodes: starter.nodes.map((n) => (n.type === "zone" ? { ...n, collapsed: true } : n)),
+    };
+    const hiddenIds = getCollapsedZoneHiddenNodeIds(collapsedStarter.nodes);
+    expect(hiddenIds.has("node_news_starter")).toBe(true);
+    expect(hiddenIds.has("node_stock_bbca")).toBe(true);
+    expect(hiddenIds.has("node_zone_starter")).toBe(false);
+
+    const secondBoard = createEmptyBoard("Board Kedua");
+    secondBoard.nodes = [
+      {
+        id: "s-bbca-2",
+        type: "stock",
+        x: 100,
+        y: 100,
+        width: 272,
+        zIndex: 1,
+        ticker: "BBCA",
+        name: "Bank Central Asia Tbk",
+        sector: "Keuangan",
+        range: "3Bl",
+      },
+    ];
+
+    const workspace = {
+      version: 1 as const,
+      activeBoardId: starter.id,
+      boards: [starter, secondBoard],
+    };
+
+    expect(findCanvasBacklinks(null, { ticker: "BBCA" })).toEqual([]);
+    const bbcaMatches = findCanvasBacklinks(workspace, { ticker: "bbca" });
+    expect(bbcaMatches).toHaveLength(2);
+    expect(bbcaMatches[0].boardId).toBe(starter.id);
+
+    const newsMatches = findCanvasBacklinks(workspace, { articleId: SAMPLE_NEWS.id });
+    expect(newsMatches).toHaveLength(1);
+    expect(newsMatches[0].boardId).toBe(starter.id);
+    expect(newsMatches[0].matchKinds).toEqual(["news"]);
   });
 });

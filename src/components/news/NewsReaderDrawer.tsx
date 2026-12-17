@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -10,6 +11,7 @@ import {
   Bookmark,
   Calendar,
   Check,
+  ChevronDown,
   Copy,
   Network,
   Pause,
@@ -24,6 +26,7 @@ import {
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import type { LiveMarketNewsItem } from "@/types/market";
 import { getCatalystsLedger, type MarketQuote } from "@/lib/market-data";
+import { findCanvasBacklinks } from "@/lib/research-canvas";
 import {
   extractCatalystsFromNews,
   getCatalystKindMeta,
@@ -58,6 +61,7 @@ interface NewsReaderDrawerProps {
   ) => void;
   onAskAiLiveNews?: (item: LiveMarketNewsItem) => void;
   onBuildThesisBoard?: (item: LiveMarketNewsItem) => void;
+  onOpenCanvasBoard?: (boardId: string) => void;
   isBookmarked?: boolean;
   onToggleBookmark?: (item: LiveMarketNewsItem) => void;
 }
@@ -101,6 +105,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   onSelectStockFromNews,
   onAskAiLiveNews,
   onBuildThesisBoard,
+  onOpenCanvasBoard,
   isBookmarked = false,
   onToggleBookmark,
 }) => {
@@ -113,10 +118,12 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   const panelRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusedRef = useRef<HTMLElement | null>(null);
-  const { pinNewsToCanvas } = useUserCloudData();
+  const backlinkContainerRef = useRef<HTMLDivElement | null>(null);
+  const { pinNewsToCanvas, canvasWorkspace } = useUserCloudData();
   const speech = useSpeechSynthesisPlayer();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const [openBacklinkStoryId, setOpenBacklinkStoryId] = useState<string | null>(null);
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const [catalystState, setCatalystState] = useState<{
     key: string;
@@ -309,6 +316,36 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
     () => (story ? buildArticleAudioScript(story) : ""),
     [story]
   );
+  const articleBacklinks = useMemo(
+    () => (story ? findCanvasBacklinks(canvasWorkspace, { articleId: story.id }) : []),
+    [canvasWorkspace, story]
+  );
+  const isBacklinkMenuOpen = Boolean(
+    story && articleBacklinks.length > 1 && openBacklinkStoryId === story.id
+  );
+
+  useEffect(() => {
+    if (!isBacklinkMenuOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (
+        backlinkContainerRef.current &&
+        !backlinkContainerRef.current.contains(event.target as Node)
+      ) {
+        setOpenBacklinkStoryId(null);
+      }
+    };
+    window.addEventListener("mousedown", handleOutside);
+    return () => window.removeEventListener("mousedown", handleOutside);
+  }, [isBacklinkMenuOpen]);
+
+  const navigateToCanvasBoard = useCallback(
+    (boardId: string) => {
+      setOpenBacklinkStoryId(null);
+      handleCloseDrawer();
+      onOpenCanvasBoard?.(boardId);
+    },
+    [handleCloseDrawer, onOpenCanvasBoard]
+  );
   const isAudioPlaying = Boolean(story && speech.activeKey === story.id && speech.status === "playing");
   const isAudioPaused = Boolean(story && speech.activeKey === story.id && speech.status === "paused");
 
@@ -448,17 +485,103 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                   transition={{ duration: 0.24, ease: EASE_PREMIUM }}
                   className="space-y-5"
                 >
-                  {/* Kategori & Watchlist badge */}
+                  {/* Kategori, Backlink Canvas & Watchlist badge */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[11px] font-bold uppercase tracking-[0.1em] text-[#676E7E]">
                       {formatNewsCategoryLabel(story.category)}
                     </span>
-                    {isWatchlistMatch && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#1E7B85] text-white text-[10px] font-bold uppercase tracking-wider">
-                        <Star className="w-2.5 h-2.5 fill-white" aria-hidden="true" />
-                        <span>Ada di Watchlist</span>
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {articleBacklinks.length > 0 && (
+                        <div ref={backlinkContainerRef} className="relative inline-flex">
+                          {articleBacklinks.length === 1 && !onOpenCanvasBoard ? (
+                            <Link
+                              href={`/?mode=canvas&board=${encodeURIComponent(articleBacklinks[0].boardId)}`}
+                              onClick={() => {
+                                setOpenBacklinkStoryId(null);
+                                handleCloseDrawer();
+                              }}
+                              title={`Buka "${articleBacklinks[0].boardTitle}" di Canvas`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#F4F3EE] hover:bg-[#EAE7DD] border border-[#1E7B85]/45 text-[#0D7680] text-[10.5px] font-mono font-semibold transition tnum"
+                            >
+                              <Pin className="w-2.5 h-2.5 text-[#E11D48] shrink-0" aria-hidden="true" />
+                              <span>Ada di {articleBacklinks.length} Papan Canvas</span>
+                              <ArrowUpRight className="w-2.5 h-2.5" aria-hidden="true" />
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (articleBacklinks.length === 1) {
+                                  navigateToCanvasBoard(articleBacklinks[0].boardId);
+                                } else {
+                                  setOpenBacklinkStoryId((prev) =>
+                                    prev === story.id ? null : story.id
+                                  );
+                                }
+                              }}
+                              aria-expanded={articleBacklinks.length > 1 ? isBacklinkMenuOpen : undefined}
+                              aria-haspopup={articleBacklinks.length > 1 ? "menu" : undefined}
+                              title={
+                                articleBacklinks.length === 1
+                                  ? `Buka "${articleBacklinks[0].boardTitle}" di Canvas`
+                                  : `Pilih dari ${articleBacklinks.length} papan Canvas yang menyematkan berita ini`
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#F4F3EE] hover:bg-[#EAE7DD] border border-[#1E7B85]/45 text-[#0D7680] text-[10.5px] font-mono font-semibold transition tnum"
+                            >
+                              <Pin className="w-2.5 h-2.5 text-[#E11D48] shrink-0" aria-hidden="true" />
+                              <span>Ada di {articleBacklinks.length} Papan Canvas</span>
+                              {articleBacklinks.length > 1 ? (
+                                <ChevronDown className="w-2.5 h-2.5" aria-hidden="true" />
+                              ) : (
+                                <ArrowUpRight className="w-2.5 h-2.5" aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
+                          {isBacklinkMenuOpen && (
+                            <div
+                              role="menu"
+                              aria-label="Papan Canvas untuk artikel ini"
+                              className="absolute right-0 top-full mt-1 z-40 w-60 border border-[#D5D7DC] bg-[#FBFBFA] shadow-xl p-1 space-y-0.5"
+                            >
+                              {articleBacklinks.map((match) =>
+                                onOpenCanvasBoard ? (
+                                  <button
+                                    key={match.boardId}
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => navigateToCanvasBoard(match.boardId)}
+                                    className="w-full px-2.5 py-1.5 text-left text-[11px] text-[#1D1F23] hover:bg-[#F4F3EE] hover:text-[#0D7680] flex items-center justify-between gap-2 transition"
+                                  >
+                                    <span className="truncate font-medium">{match.boardTitle}</span>
+                                    <ArrowUpRight className="w-3 h-3 shrink-0 text-[#0D7680]" aria-hidden="true" />
+                                  </button>
+                                ) : (
+                                  <Link
+                                    key={match.boardId}
+                                    href={`/?mode=canvas&board=${encodeURIComponent(match.boardId)}`}
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenBacklinkStoryId(null);
+                                      handleCloseDrawer();
+                                    }}
+                                    className="w-full px-2.5 py-1.5 text-left text-[11px] text-[#1D1F23] hover:bg-[#F4F3EE] hover:text-[#0D7680] flex items-center justify-between gap-2 transition"
+                                  >
+                                    <span className="truncate font-medium">{match.boardTitle}</span>
+                                    <ArrowUpRight className="w-3 h-3 shrink-0 text-[#0D7680]" aria-hidden="true" />
+                                  </Link>
+                                )
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {isWatchlistMatch && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#1E7B85] text-white text-[10px] font-bold uppercase tracking-wider">
+                          <Star className="w-2.5 h-2.5 fill-white" aria-hidden="true" />
+                          <span>Ada di Watchlist</span>
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* Judul Serif Broadsheet */}

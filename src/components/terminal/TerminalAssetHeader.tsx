@@ -1,9 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
+  ArrowUpRight,
   Check,
   ChevronDown,
   Copy,
@@ -18,6 +19,7 @@ import {
 import type { IdxNotationDetectionResult } from "@/lib/idx-notations";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { MarketStatus } from "@/lib/market-hours";
+import type { CanvasBacklinkMatch } from "@/lib/research-canvas";
 import {
   formatCompactVolume,
   formatDesimal,
@@ -77,6 +79,8 @@ interface TerminalAssetHeaderProps {
   onPinStockToCanvas: () => void;
   onBuildThesisBoard?: () => void;
   thesisBoardFullNotice?: boolean;
+  canvasBacklinks?: readonly CanvasBacklinkMatch[];
+  onOpenCanvasBoard?: (boardId: string) => void;
   isMarketStatsOpen: boolean;
   onToggleMarketStats: () => void;
   isQuickRailOpen?: boolean;
@@ -117,12 +121,50 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
   onPinStockToCanvas,
   onBuildThesisBoard,
   thesisBoardFullNotice = false,
+  canvasBacklinks = [],
+  onOpenCanvasBoard,
   isMarketStatsOpen,
   onToggleMarketStats,
   isQuickRailOpen = false,
   onToggleQuickRail,
   notationAssessment = null,
 }) => {
+  const [openBacklinkScope, setOpenBacklinkScope] = useState<string | null>(null);
+  const backlinkContainerRef = useRef<HTMLDivElement | null>(null);
+  const isBacklinkMenuOpen =
+    canvasBacklinks.length > 1 && openBacklinkScope === stock.ticker;
+
+  useEffect(() => {
+    if (!isBacklinkMenuOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        backlinkContainerRef.current &&
+        !backlinkContainerRef.current.contains(event.target as Node)
+      ) {
+        setOpenBacklinkScope(null);
+      }
+    };
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenBacklinkScope(null);
+      }
+    };
+    window.addEventListener("mousedown", handleOutsideClick);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      window.removeEventListener("mousedown", handleOutsideClick);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [isBacklinkMenuOpen]);
+
+  const handleTriggerBacklink = () => {
+    if (canvasBacklinks.length === 0) return;
+    if (canvasBacklinks.length === 1) {
+      onOpenCanvasBoard?.(canvasBacklinks[0].boardId);
+      return;
+    }
+    setOpenBacklinkScope((prev) => (prev === stock.ticker ? null : stock.ticker));
+  };
   return (
     <>
       {/* Header Bar: Identitas, Harga Live (Tick Flash), Aksi Ringkas & 5-Pillar Health Ribbon */}
@@ -342,6 +384,56 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
                 <Network className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
                 <span>{thesisBoardFullNotice ? "Papan Penuh (8/8)" : "Bangun Papan"}</span>
               </button>
+            )}
+            {canvasBacklinks.length > 0 && onOpenCanvasBoard && (
+              <div ref={backlinkContainerRef} className="relative inline-flex">
+                <button
+                  type="button"
+                  onClick={handleTriggerBacklink}
+                  aria-expanded={canvasBacklinks.length > 1 ? isBacklinkMenuOpen : undefined}
+                  aria-haspopup={canvasBacklinks.length > 1 ? "menu" : undefined}
+                  title={
+                    canvasBacklinks.length === 1
+                      ? `Buka "${canvasBacklinks[0].boardTitle}" di Canvas`
+                      : `Pilih dari ${canvasBacklinks.length} papan Canvas yang memuat ${stock.ticker}`
+                  }
+                  className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-[3px] text-[11px] font-sans border bg-[#131D26] hover:bg-[#1A2936] border-[#2DD4BF]/40 text-[#2DD4BF] transition tnum"
+                >
+                  <Pin className="w-3 h-3 text-[#E11D48] shrink-0" aria-hidden="true" />
+                  <span>Ada di {canvasBacklinks.length} Papan Canvas</span>
+                  {canvasBacklinks.length > 1 ? (
+                    <ChevronDown className="w-3 h-3 opacity-80" aria-hidden="true" />
+                  ) : (
+                    <ArrowUpRight className="w-3 h-3 opacity-80" aria-hidden="true" />
+                  )}
+                </button>
+                {isBacklinkMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label={`Papan Canvas untuk ${stock.ticker}`}
+                    className="absolute left-0 top-full mt-1 z-40 w-64 rounded-[4px] border border-[#253349] bg-[#0D131D] shadow-2xl p-1 space-y-0.5"
+                  >
+                    {canvasBacklinks.map((match) => (
+                      <button
+                        key={match.boardId}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenBacklinkScope(null);
+                          onOpenCanvasBoard(match.boardId);
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-[3px] text-left text-[11px] text-slate-200 hover:bg-[#172233] hover:text-[#2DD4BF] flex items-center justify-between gap-2 transition"
+                      >
+                        <span className="truncate font-medium">{match.boardTitle}</span>
+                        <span className="inline-flex items-center gap-1 font-mono text-[9.5px] text-slate-400 shrink-0">
+                          <span>{match.matchKinds.includes("stock") ? "Chart" : "Catatan"}</span>
+                          <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

@@ -1,4 +1,8 @@
-import type { CanvasEdgeTone, CanvasEvidenceStatus } from "@/lib/research-canvas";
+import type {
+  CanvasEdgeRelation,
+  CanvasEdgeTone,
+  CanvasEvidenceStatus,
+} from "@/lib/research-canvas";
 
 export const EVIDENCE_UI_META: Record<
   CanvasEvidenceStatus,
@@ -77,6 +81,61 @@ export const EDGE_TONE_META: Record<
     label: "Risiko",
     badgeDark: "bg-[#281E0B]/95 border-[#F59E0B]/55 text-[#FCD34D]",
     badgeWarm: "bg-[#FFFBEB]/95 border-[#D97706]/50 text-[#92400E]",
+  },
+};
+
+export const EDGE_RELATION_META: Record<
+  CanvasEdgeRelation,
+  {
+    symbol: string;
+    label: string;
+    shortLabel: string;
+    hint: string;
+    pillWarm: string;
+    pillDark: string;
+    chipWarm: string;
+    chipDark: string;
+  }
+> = {
+  supports: {
+    symbol: "+",
+    label: "Mendukung",
+    shortLabel: "Dukung",
+    hint: "Bukti atau argumen yang mendukung tesis utama",
+    pillWarm: "bg-[#ECFDF5] border-[#0D6343]/45 text-[#0D6343]",
+    pillDark: "bg-[#0B241E] border-[#22C55E]/45 text-[#4ADE80]",
+    chipWarm: "bg-[#DCFCE7] text-[#0D6343]",
+    chipDark: "bg-[#22C55E]/20 text-[#4ADE80]",
+  },
+  contradicts: {
+    symbol: "≠",
+    label: "Membantah",
+    shortLabel: "Bantah",
+    hint: "Risiko, kontra-argumen, atau bukti yang membantah tesis",
+    pillWarm: "bg-[#FFF1F2] border-[#990F3D]/45 text-[#990F3D]",
+    pillDark: "bg-[#2A0E16] border-[#FB7185]/45 text-[#FDA4AF]",
+    chipWarm: "bg-[#FFE4E6] text-[#990F3D]",
+    chipDark: "bg-[#E11D48]/20 text-[#FDA4AF]",
+  },
+  catalyst: {
+    symbol: "⚡",
+    label: "Katalis",
+    shortLabel: "Katalis",
+    hint: "Jadwal atau pemicu peristiwa penggerak harga",
+    pillWarm: "bg-[#FFFBEB] border-[#D97706]/45 text-[#92400E]",
+    pillDark: "bg-[#261B0A] border-[#F59E0B]/45 text-[#FCD34D]",
+    chipWarm: "bg-[#FEF3C7] text-[#92400E]",
+    chipDark: "bg-[#F59E0B]/20 text-[#FCD34D]",
+  },
+  hedges: {
+    symbol: "◈",
+    label: "Lindung Nilai",
+    shortLabel: "Hedge",
+    hint: "Posisi penyeimbang atau lindung nilai terhadap risiko",
+    pillWarm: "bg-[#EFF6FF] border-[#1D4ED8]/40 text-[#1E40AF]",
+    pillDark: "bg-[#0F1E33] border-[#60A5FA]/45 text-[#93C5FD]",
+    chipWarm: "bg-[#DBEAFE] text-[#1E40AF]",
+    chipDark: "bg-[#3B82F6]/20 text-[#93C5FD]",
   },
 };
 

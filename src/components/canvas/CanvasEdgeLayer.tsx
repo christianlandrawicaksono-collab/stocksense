@@ -9,7 +9,7 @@ import {
   type CanvasPoint,
   type CatenaryPathGeometry,
 } from "@/lib/research-canvas";
-import { EDGE_TONE_META, EVIDENCE_UI_META } from "./canvasConstants";
+import { EDGE_RELATION_META, EDGE_TONE_META, EVIDENCE_UI_META } from "./canvasConstants";
 
 export interface RenderedCanvasEdge {
   edge: CanvasEdge;
@@ -171,6 +171,7 @@ export const CanvasEdgeLayer: React.FC<CanvasEdgeLayerProps> = ({
         const isSelected = selectedEdgeId === edge.id;
         const evidenceStatus = inferEdgeEvidenceStatus(edge);
         const evUi = EVIDENCE_UI_META[evidenceStatus];
+        const relUi = edge.relation ? EDGE_RELATION_META[edge.relation] : null;
         const isDimmed =
           activeEvidenceFilter !== "all" && evidenceStatus !== activeEvidenceFilter;
 
@@ -179,6 +180,7 @@ export const CanvasEdgeLayer: React.FC<CanvasEdgeLayerProps> = ({
             key={`label-${edge.id}`}
             type="button"
             data-edge-ui="true"
+            data-edge-relation={edge.relation ?? "unclassified"}
             onClick={(e) => {
               e.stopPropagation();
               onSelectEdge(edge.id);
@@ -199,11 +201,20 @@ export const CanvasEdgeLayer: React.FC<CanvasEdgeLayerProps> = ({
             } ${isWarm ? meta.badgeWarm : meta.badgeDark} ${
               isSelected ? "ring-2 ring-white/40 scale-105" : ""
             }`}
-            title={`${evUi.label} — Klik untuk ubah label, status bukti, atau warna tali`}
+            title={`${relUi ? `${relUi.label} · ` : ""}${evUi.label} — Klik untuk ubah label, relasi, status bukti, atau warna tali`}
           >
             <span className="font-mono text-[9.5px]" aria-hidden="true">
               {evUi.symbol}
             </span>
+            {relUi && (
+              <span
+                className={`px-1 py-0 rounded-full font-mono text-[9px] font-bold ${
+                  isWarm ? relUi.chipWarm : relUi.chipDark
+                }`}
+              >
+                {relUi.symbol} {relUi.shortLabel}
+              </span>
+            )}
             <span>{edge.label || "Hubungan"}</span>
           </button>
         );

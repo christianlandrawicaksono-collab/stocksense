@@ -28,7 +28,7 @@ import {
   type CanvasNode,
 } from "@/lib/research-canvas";
 import type { MarketTickerItem } from "@/types/market";
-import { EVIDENCE_UI_META, RAIL_FOCUS_RING } from "./canvasConstants";
+import { EDGE_RELATION_META, EVIDENCE_UI_META, RAIL_FOCUS_RING } from "./canvasConstants";
 
 interface CanvasLedgerOverlayProps {
   isOpen: boolean;
@@ -347,11 +347,174 @@ export const CanvasLedgerOverlay: React.FC<CanvasLedgerOverlayProps> = ({
               )}
             </div>
 
-            {/* Chronological Timeline Entries */}
+            {/* Chronological Timeline Entries & Conviction Balance Card */}
             <div
               className="flex-1 overflow-y-auto terminal-scroll p-4 sm:p-5 space-y-3"
               style={{ colorScheme: isWarm ? "light" : "dark" }}
             >
+              {/* Kartu Keseimbangan Bukti Tesis */}
+              {(() => {
+                const cb = ledger.convictionBalance;
+                const verdictBadgeClass =
+                  cb.verdict === "bullish_conviction"
+                    ? isWarm
+                      ? "bg-[#ECFDF5] border-[#0D6343]/40 text-[#0D6343]"
+                      : "bg-[#0B241E] border-[#22C55E]/40 text-[#4ADE80]"
+                    : cb.verdict === "challenged"
+                    ? isWarm
+                      ? "bg-[#FFF1F2] border-[#990F3D]/40 text-[#990F3D]"
+                      : "bg-[#2A0E16] border-[#FB7185]/40 text-[#FDA4AF]"
+                    : cb.verdict === "balanced"
+                    ? isWarm
+                      ? "bg-[#FFFBEB] border-[#D97706]/40 text-[#92400E]"
+                      : "bg-[#261B0A] border-[#F59E0B]/40 text-[#FCD34D]"
+                    : isWarm
+                    ? "bg-[#F4F0E6] border-[#D8D1C2] text-[#5C564C]"
+                    : "bg-[#111622] border-[#233044] text-slate-300";
+
+                const supportWidthPct = cb.supportSharePct ?? 50;
+                const contradictWidthPct = 100 - supportWidthPct;
+
+                return (
+                  <section
+                    aria-label="Keseimbangan Bukti Tesis"
+                    className={`rounded-[8px] border p-3.5 space-y-2.5 ${
+                      isWarm
+                        ? "bg-[#FAF8F2] border-[#DDD7C9]"
+                        : "bg-[#0B0F17] border-[#1F293B]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`font-mono text-[10.5px] font-bold uppercase tracking-wider ${
+                            isWarm ? "text-[#1D1B18]" : "text-slate-100"
+                          }`}
+                        >
+                          Keseimbangan Bukti Tesis
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-[4px] border font-mono text-[10px] font-semibold ${verdictBadgeClass}`}
+                        >
+                          {cb.verdictLabel}
+                        </span>
+                      </div>
+                      {cb.weightedSupportPct !== null && (
+                        <span
+                          className={`font-mono text-[11px] font-bold tnum ${
+                            isWarm ? "text-[#4D473E]" : "text-slate-300"
+                          }`}
+                        >
+                          {cb.weightedSupportPct}% bobot mendukung
+                        </span>
+                      )}
+                    </div>
+
+                    {cb.classifiedBalanceTotal === 0 ? (
+                      <p
+                        className={`text-xs leading-relaxed ${
+                          isWarm ? "text-[#5C564C]" : "text-slate-400"
+                        }`}
+                      >
+                        Belum ada tali berlabel <strong>Mendukung</strong> atau{" "}
+                        <strong>Membantah</strong>. Klik tali catenary di kanvas untuk
+                        mengklasifikasikan relasi bukti secara manual.
+                      </p>
+                    ) : (
+                      <>
+                        <div
+                          className={`h-2 w-full rounded-full overflow-hidden flex ${
+                            isWarm ? "bg-[#E5E0D4]" : "bg-[#192233]"
+                          }`}
+                          aria-hidden="true"
+                        >
+                          <div
+                            className={isWarm ? "bg-[#0D6343]" : "bg-[#22C55E]"}
+                            style={{ width: `${supportWidthPct}%` }}
+                          />
+                          <div
+                            className={isWarm ? "bg-[#990F3D]" : "bg-[#EF4444]"}
+                            style={{ width: `${contradictWidthPct}%` }}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                          <div
+                            className={`rounded-[6px] border px-2.5 py-2 space-y-1 ${
+                              isWarm
+                                ? "bg-white border-[#D6E6DF]"
+                                : "bg-[#111622] border-[#1A332A]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between font-mono">
+                              <span
+                                className={`font-bold ${
+                                  isWarm ? "text-[#0D6343]" : "text-[#4ADE80]"
+                                }`}
+                              >
+                                + Mendukung
+                              </span>
+                              <span className="font-bold tnum">{cb.supports.total} tali</span>
+                            </div>
+                            <div
+                              className={`flex flex-wrap gap-2 font-mono text-[10px] tnum ${
+                                isWarm ? "text-[#5C564C]" : "text-slate-400"
+                              }`}
+                            >
+                              <span>● Terverifikasi {cb.supports.verified}</span>
+                              <span>○ Klaim {cb.supports.claim}</span>
+                              <span>◌ Target {cb.supports.target}</span>
+                            </div>
+                          </div>
+
+                          <div
+                            className={`rounded-[6px] border px-2.5 py-2 space-y-1 ${
+                              isWarm
+                                ? "bg-white border-[#EAD4DA]"
+                                : "bg-[#111622] border-[#3A1B24]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between font-mono">
+                              <span
+                                className={`font-bold ${
+                                  isWarm ? "text-[#990F3D]" : "text-[#FDA4AF]"
+                                }`}
+                              >
+                                ≠ Membantah
+                              </span>
+                              <span className="font-bold tnum">{cb.contradicts.total} tali</span>
+                            </div>
+                            <div
+                              className={`flex flex-wrap gap-2 font-mono text-[10px] tnum ${
+                                isWarm ? "text-[#5C564C]" : "text-slate-400"
+                              }`}
+                            >
+                              <span>● Terverifikasi {cb.contradicts.verified}</span>
+                              <span>○ Klaim {cb.contradicts.claim}</span>
+                              <span>◌ Target {cb.contradicts.target}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {(cb.catalystCount > 0 || cb.hedgesCount > 0 || cb.unclassifiedCount > 0) && (
+                      <div
+                        className={`flex flex-wrap items-center gap-2 pt-1 font-mono text-[10px] tnum ${
+                          isWarm ? "text-[#676E7E]" : "text-slate-400"
+                        }`}
+                      >
+                        {cb.catalystCount > 0 && <span>⚡ Katalis: {cb.catalystCount}</span>}
+                        {cb.hedgesCount > 0 && <span>◈ Lindung Nilai: {cb.hedgesCount}</span>}
+                        {cb.unclassifiedCount > 0 && (
+                          <span>• Umum/Belum Diklasifikasi: {cb.unclassifiedCount}</span>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+
               {filteredEntries.length === 0 ? (
                 <div
                   className={`rounded-[8px] border border-dashed p-8 text-center space-y-2.5 ${
@@ -577,19 +740,33 @@ export const CanvasLedgerOverlay: React.FC<CanvasLedgerOverlayProps> = ({
 
                             {entry.relations.map((rel) => {
                               const relUi = EVIDENCE_UI_META[rel.evidenceStatus];
+                              const semUi = rel.relation
+                                ? EDGE_RELATION_META[rel.relation]
+                                : null;
                               return (
                                 <span
                                   key={`${entry.nodeId}-${rel.edgeId}-${rel.direction}`}
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] max-w-[320px] truncate ${
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] max-w-[340px] truncate ${
                                     rel.evidenceStatus === "target" ? "border-dashed" : ""
                                   } ${
                                     isWarm
                                       ? "bg-[#FAF8F2] border-[#D8D1C2] text-[#4D473E]"
                                       : "bg-[#080B11] border-[#223045] text-slate-300"
                                   }`}
-                                  title={`${rel.direction === "outgoing" ? "Menuju" : "Dari"} ${rel.peerTitle}`}
+                                  title={`${semUi ? `[${semUi.label}] ` : ""}${
+                                    rel.direction === "outgoing" ? "Menuju" : "Dari"
+                                  } ${rel.peerTitle}`}
                                 >
                                   <span aria-hidden="true">{relUi.symbol}</span>
+                                  {semUi && (
+                                    <span
+                                      className={`px-1 rounded-full text-[9px] font-bold ${
+                                        isWarm ? semUi.chipWarm : semUi.chipDark
+                                      }`}
+                                    >
+                                      {semUi.symbol} {semUi.shortLabel}
+                                    </span>
+                                  )}
                                   {rel.direction === "outgoing" ? (
                                     <ArrowRight className="w-2.5 h-2.5 text-[#E11D48] shrink-0" />
                                   ) : (

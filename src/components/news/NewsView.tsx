@@ -103,6 +103,7 @@ interface NewsViewProps {
   watchlistTickers?: string[];
   watchlistNotes?: Record<string, WatchlistEntryMeta>;
   onOpenTerminalWatchlist?: () => void;
+  onOpenCanvasBoard?: (boardId: string) => void;
   aiMarketBrief?: LiveMarketBrief | null;
   aiBriefNotice?: string | null;
   isAiBriefLoading?: boolean;
@@ -127,6 +128,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
   watchlistTickers = [],
   watchlistNotes: propWatchlistNotes,
   onOpenTerminalWatchlist,
+  onOpenCanvasBoard,
   aiMarketBrief = null,
   aiBriefNotice = null,
   isAiBriefLoading = false,
@@ -1292,6 +1294,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
         onSelectStockFromNews={onSelectStockFromNews}
         onAskAiLiveNews={onAskAiLiveNews}
         onBuildThesisBoard={onBuildThesisBoardFromNews}
+        onOpenCanvasBoard={onOpenCanvasBoard}
         isBookmarked={activePreviewStory ? bookmarkedIds.has(activePreviewStory.id) : false}
         onToggleBookmark={handleToggleBookmark}
       />

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { serializeBoardToSvg } from "@/lib/canvas-export";
+import {
+  serializeBoardToSvg,
+  setCachedCanvasStockHistory,
+} from "@/lib/canvas-export";
 import {
   addMacroNodeToBoard,
   addVideoNodeToBoard,
@@ -57,7 +60,51 @@ describe("canvas-export SVG serializer", () => {
     expect(result.svg).toContain("VIDEO DESK");
     expect(result.svg).toContain("marker-end=");
     expect(result.svg).toContain("ss-claim-hatch");
+    expect(result.svg).toContain("ss-spark-");
     expect(result.svg).toContain("Terverifikasi");
     expect(result.svg).toContain("</svg>");
+  });
+
+  it("renders stock sparklines, target/invalidation lines, and avoids fabricating missing yahoo charts", () => {
+    const base = createStarterInvestigationBoard();
+    const boardWithLevels = {
+      ...base,
+      nodes: base.nodes.map((n) =>
+        n.type === "stock" && n.ticker === "BBCA"
+          ? { ...n, thesisTargetPrice: 9500, invalidationPrice: 8200 }
+          : n
+      ),
+    };
+
+    setCachedCanvasStockHistory("yahoo", "BBCA", "3Bl", [
+      { time: "2026-10-01", open: 8800, high: 8900, low: 8700, close: 8850, volume: 1000 },
+      { time: "2026-11-01", open: 8850, high: 9400, low: 8800, close: 9350, volume: 1000 },
+      { time: "2026-12-01", open: 9350, high: 9900, low: 9300, close: 9800, volume: 1000 },
+    ]);
+
+    const yahooSvg = serializeBoardToSvg(
+      boardWithLevels,
+      {
+        BBCA: {
+          ticker: "BBCA",
+          name: "Bank Central Asia Tbk",
+          price: 9800,
+          change: 150,
+          changePercent: 1.55,
+          previousClose: 9650,
+          lastUpdated: "15.00 WIB",
+          marketState: "OPEN",
+        },
+      },
+      [],
+      { provider: "yahoo" }
+    );
+
+    expect(yahooSvg.svg).toContain("ss-spark-up");
+    expect(yahooSvg.svg).toContain("Target Tercapai");
+    expect(yahooSvg.svg).toContain(">T<");
+    expect(yahooSvg.svg).toContain(">INV<");
+    // BMRI has no cached Yahoo history in this test -> honest unavailable message, not fabricated chart
+    expect(yahooSvg.svg).toContain("Grafik BMRI belum tersedia");
   });
 });

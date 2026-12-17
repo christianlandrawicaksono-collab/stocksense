@@ -175,7 +175,7 @@ interface TerminalWorkspaceShellProps {
   }) => BuildPriceAlertOutcome;
   onBackToLiveNews: () => void;
   onSwitchToNews: () => void;
-  onOpenCanvas: () => void;
+  onOpenCanvas: (boardId?: string) => void;
   onAskAiGlobalHub: (hub: GlobalMarketHubSnapshot) => void;
   onRunAiAnalysis: (
     prompt: string,

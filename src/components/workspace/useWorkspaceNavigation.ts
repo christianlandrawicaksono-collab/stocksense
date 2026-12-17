@@ -90,6 +90,21 @@ export function useWorkspaceNavigation({
     [updateUrlParams]
   );
 
+  const handleOpenCanvasBoard = useCallback(
+    (boardId?: string) => {
+      if (currentMode !== "canvas") {
+        beginModeChunkLoading("canvas", "switch");
+      }
+      setIsAiModalOpen(false);
+      updateUrlParams({
+        mode: "canvas",
+        board: boardId ?? requestedBoardId,
+        view: null,
+      });
+    },
+    [currentMode, requestedBoardId, setIsAiModalOpen, updateUrlParams]
+  );
+
   const handleModeChange = useCallback(
     (mode: AppMode) => {
       if (mode !== currentMode) {
@@ -297,6 +312,7 @@ export function useWorkspaceNavigation({
   return {
     toggleGlobalDeck,
     handleCanvasBoardChange,
+    handleOpenCanvasBoard,
     handleModeChange,
     scrollToResearchWorkstation,
     scrollToGlobalDeck,
