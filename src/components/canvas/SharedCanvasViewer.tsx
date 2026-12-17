@@ -29,7 +29,9 @@ import {
   computeFitViewport,
   computeFocusNodeViewport,
   computeOffScreenDirectionalClusters,
+  getCollapsedEnclosingZoneByNodeId,
   getNodePinAnchor,
+  getZoneChildCounts,
   inferNodeEvidenceStatus,
   zoomViewportAroundPoint,
   type CanvasEvidenceStatus,
@@ -304,11 +306,29 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
     });
   }, [snapshot.board.nodes]);
 
+  const collapsedEnclosingByNodeId = useMemo(
+    () => getCollapsedEnclosingZoneByNodeId(snapshot.board.nodes),
+    [snapshot.board.nodes]
+  );
+
+  const zoneChildCounts = useMemo(
+    () => getZoneChildCounts(snapshot.board.nodes),
+    [snapshot.board.nodes]
+  );
+
+  const visibleSortedNodes = useMemo(
+    () => sortedNodes.filter((n) => !collapsedEnclosingByNodeId.has(n.id)),
+    [sortedNodes, collapsedEnclosingByNodeId]
+  );
+
   const renderedEdges = useMemo(() => {
     return snapshot.board.edges
       .map((edge) => {
-        const fromNode = nodeMap.get(edge.fromNodeId);
-        const toNode = nodeMap.get(edge.toNodeId);
+        const fromZone = collapsedEnclosingByNodeId.get(edge.fromNodeId);
+        const toZone = collapsedEnclosingByNodeId.get(edge.toNodeId);
+        if (fromZone && toZone && fromZone.id === toZone.id) return null;
+        const fromNode = fromZone ?? nodeMap.get(edge.fromNodeId);
+        const toNode = toZone ?? nodeMap.get(edge.toNodeId);
         if (!fromNode || !toNode) return null;
         const fromPt = getNodePinAnchor(fromNode);
         const toPt = getNodePinAnchor(toNode);
@@ -320,7 +340,7 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-  }, [snapshot.board.edges, nodeMap]);
+  }, [snapshot.board.edges, nodeMap, collapsedEnclosingByNodeId]);
 
   const handleCopyBoardToWorkspace = () => {
     setIsCopyingBoard(true);
@@ -370,13 +390,13 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
   const offScreenClusters = useMemo(
     () =>
       computeOffScreenDirectionalClusters(
-        snapshot.board.nodes,
+        visibleSortedNodes,
         viewport,
         stageSize.width,
         stageSize.height,
         evidenceFilter
       ),
-    [snapshot.board.nodes, viewport, stageSize.width, stageSize.height, evidenceFilter]
+    [visibleSortedNodes, viewport, stageSize.width, stageSize.height, evidenceFilter]
   );
 
   const handleFocusNode = useCallback(
@@ -488,7 +508,7 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
 
           <button
             type="button"
-            onClick={() => void downloadCanvasPng(exportBoard, quotes, macroTickers)}
+            onClick={() => void downloadCanvasPng(exportBoard, quotes, macroTickers, 2, { provider })}
             title="Unduh gambar papan (.png)"
             aria-label="Ekspor PNG"
             className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] border text-xs font-medium transition ${
@@ -503,7 +523,7 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
 
           <button
             type="button"
-            onClick={() => downloadCanvasSvg(exportBoard, quotes, macroTickers)}
+            onClick={() => downloadCanvasSvg(exportBoard, quotes, macroTickers, { provider })}
             title="Unduh vektor papan (.svg)"
             aria-label="Ekspor SVG"
             className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] border text-xs font-medium transition ${
@@ -551,7 +571,7 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
           }}
         >
           <div className="relative z-10">
-            {sortedNodes.map((node) => (
+            {visibleSortedNodes.map((node) => (
               <CanvasNodeCard
                 key={node.id}
                 node={node}
@@ -559,6 +579,9 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
                 provider={provider}
                 quotes={quotes}
                 macroTickers={macroTickers}
+                collapsedChildCount={
+                  node.type === "zone" ? (zoneChildCounts.get(node.id) ?? 0) : undefined
+                }
                 isSelected={false}
                 isDragging={false}
                 isConnectSource={false}

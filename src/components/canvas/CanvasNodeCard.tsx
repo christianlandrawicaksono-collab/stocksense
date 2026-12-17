@@ -3,13 +3,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   ArrowUpRight,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Link2,
   Newspaper,
   Play,
   StickyNote,
+  Target,
   Trash2,
   TrendingDown,
   TrendingUp,
@@ -24,6 +28,10 @@ import {
 } from "@/lib/epistemic";
 import { formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
 import {
+  getCachedCanvasStockHistory,
+  setCachedCanvasStockHistory,
+} from "@/lib/canvas-export";
+import {
   getHistory,
   getIllustrativeHistoryPoints,
   type MarketHistoryPoint,
@@ -32,6 +40,9 @@ import {
 } from "@/lib/market-data";
 import type { MarketTickerItem } from "@/types/market";
 import {
+  buildMiniSparklineGeometry,
+  COLLAPSED_ZONE_HEIGHT,
+  evaluateStockThesisLevels,
   inferNodeEvidenceStatus,
   resolveNodeEpistemic,
   type CanvasNewsNode,
@@ -55,6 +66,7 @@ interface CanvasNodeCardProps {
   isConnectMode: boolean;
   isDimmed?: boolean;
   readOnly?: boolean;
+  collapsedChildCount?: number;
   dragTilt?: { rx: number; ry: number };
   onSelect: (nodeId: string, e?: React.MouseEvent<HTMLDivElement>) => void;
   onCardPointerDown: (nodeId: string, e: React.PointerEvent<HTMLDivElement>) => void;
@@ -67,19 +79,20 @@ interface CanvasNodeCardProps {
   onOpenNewsReader?: (node: CanvasNewsNode) => void;
 }
 
-// Cache ringan histori mini-chart per ticker+range agar drag & re-render tetap 60 FPS
-const miniHistoryCache = new Map<string, MarketHistoryPoint[]>();
-
 function MiniStockSparkline({
   ticker,
   range,
   provider,
   isWarm,
+  thesisTargetPrice,
+  invalidationPrice,
 }: {
   ticker: string;
   range: CanvasStockRange;
   provider: MarketProvider;
   isWarm: boolean;
+  thesisTargetPrice?: number;
+  invalidationPrice?: number;
 }) {
   const cacheKey = `${provider}:${ticker}:${range}`;
   const [fetchState, setFetchState] = useState<{
@@ -87,7 +100,7 @@ function MiniStockSparkline({
     points: MarketHistoryPoint[];
     failed: boolean;
   }>(() => {
-    const cached = miniHistoryCache.get(cacheKey);
+    const cached = getCachedCanvasStockHistory(provider, ticker, range);
     if (cached) return { key: cacheKey, points: cached, failed: false };
     return {
       key: cacheKey,
@@ -97,7 +110,7 @@ function MiniStockSparkline({
   });
 
   useEffect(() => {
-    const cached = miniHistoryCache.get(cacheKey);
+    const cached = getCachedCanvasStockHistory(provider, ticker, range);
     if (cached || provider !== "yahoo") {
       return;
     }
@@ -106,7 +119,7 @@ function MiniStockSparkline({
       .then((res) => {
         if (cancelled) return;
         if (res.points.length > 1) {
-          miniHistoryCache.set(cacheKey, res.points);
+          setCachedCanvasStockHistory(provider, ticker, range, res.points);
           setFetchState({ key: cacheKey, points: res.points, failed: false });
         } else {
           setFetchState({ key: cacheKey, points: [], failed: true });
@@ -123,7 +136,7 @@ function MiniStockSparkline({
   }, [cacheKey, provider, ticker, range]);
 
   const effectivePoints = useMemo(() => {
-    const cached = miniHistoryCache.get(cacheKey);
+    const cached = getCachedCanvasStockHistory(provider, ticker, range);
     if (cached && cached.length > 1) return cached;
     if (fetchState.key === cacheKey && fetchState.points.length > 1) return fetchState.points;
     if (provider !== "yahoo") return getIllustrativeHistoryPoints(ticker, range);
@@ -133,45 +146,15 @@ function MiniStockSparkline({
   const isFailed =
     provider === "yahoo" && fetchState.key === cacheKey && fetchState.failed && effectivePoints.length < 2;
 
-  const spark = useMemo(() => {
-    const closes = effectivePoints
-      .map((p) => p.close)
-      .filter((c) => Number.isFinite(c) && c > 0);
-    if (closes.length < 2) return null;
-
-    const min = Math.min(...closes);
-    const max = Math.max(...closes);
-    const span = Math.max(1e-6, max - min);
-    const w = 236;
-    const h = 66;
-    const padY = 6;
-
-    const coords = closes.map((val, idx) => {
-      const x = (idx / (closes.length - 1)) * w;
-      const y = h - padY - ((val - min) / span) * (h - padY * 2);
-      return { x, y };
-    });
-
-    const linePath = coords
-      .map((pt, i) => `${i === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
-      .join(" ");
-    const areaPath = `${linePath} L ${w} ${h} L 0 ${h} Z`;
-    const first = closes[0];
-    const last = closes[closes.length - 1];
-    const pctChange = ((last - first) / first) * 100;
-
-    return {
-      w,
-      h,
-      linePath,
-      areaPath,
-      min,
-      max,
-      pctChange,
-      isUp: pctChange >= 0,
-      lastPt: coords[coords.length - 1],
-    };
-  }, [effectivePoints]);
+  const spark = useMemo(
+    () =>
+      buildMiniSparklineGeometry({
+        points: effectivePoints,
+        thesisTargetPrice,
+        invalidationPrice,
+      }),
+    [effectivePoints, thesisTargetPrice, invalidationPrice]
+  );
 
   if (!spark) {
     return (
@@ -232,6 +215,60 @@ function MiniStockSparkline({
           </linearGradient>
         </defs>
         <path d={spark.areaPath} fill={`url(#${gradId})`} />
+        {spark.targetLine && (
+          <g aria-label="Garis target harga tesis">
+            <line
+              x1={0}
+              y1={spark.targetLine.y}
+              x2={spark.w}
+              y2={spark.targetLine.y}
+              stroke={isWarm ? "#0D6343" : "#22C55E"}
+              strokeWidth="1.2"
+              strokeDasharray="3 3"
+              strokeOpacity="0.9"
+            />
+            <text
+              x={spark.w - 2}
+              y={Math.max(8, spark.targetLine.y - 2)}
+              textAnchor="end"
+              fontSize="7.5"
+              fontFamily="ui-monospace, monospace"
+              fontWeight="700"
+              fill={isWarm ? "#0D6343" : "#4ADE80"}
+            >
+              {spark.targetLine.clampedHigh ? "↑T" : spark.targetLine.clampedLow ? "↓T" : "T"}
+            </text>
+          </g>
+        )}
+        {spark.invalidationLine && (
+          <g aria-label="Garis invalidasi tesis">
+            <line
+              x1={0}
+              y1={spark.invalidationLine.y}
+              x2={spark.w}
+              y2={spark.invalidationLine.y}
+              stroke={isWarm ? "#990F3D" : "#EF4444"}
+              strokeWidth="1.2"
+              strokeDasharray="3 3"
+              strokeOpacity="0.9"
+            />
+            <text
+              x={2}
+              y={Math.min(spark.h - 2, spark.invalidationLine.y + 8)}
+              textAnchor="start"
+              fontSize="7.5"
+              fontFamily="ui-monospace, monospace"
+              fontWeight="700"
+              fill={isWarm ? "#990F3D" : "#FCA5A5"}
+            >
+              {spark.invalidationLine.clampedLow
+                ? "↓INV"
+                : spark.invalidationLine.clampedHigh
+                ? "↑INV"
+                : "INV"}
+            </text>
+          </g>
+        )}
         <path
           d={spark.linePath}
           fill="none"
@@ -247,6 +284,81 @@ function MiniStockSparkline({
         />
       </svg>
     </div>
+  );
+}
+
+function ThesisPriceMiniInput({
+  id,
+  label,
+  value,
+  placeholder,
+  accentClass,
+  isWarm,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  value?: number;
+  placeholder: string;
+  accentClass: string;
+  isWarm: boolean;
+  onCommit: (next: number | undefined) => void;
+}) {
+  const [isFocused, setIsFocused] = useState(false);
+  const [draft, setDraft] = useState("");
+  const displayValue = isFocused ? draft : value !== undefined ? String(value) : "";
+
+  return (
+    <label
+      htmlFor={id}
+      className={`flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border text-[10px] font-mono tnum ${
+        isWarm
+          ? "bg-[#F4F3EE] border-[#DFDAD0] text-[#1D1F23]"
+          : "bg-[#080B11] border-[#1B2230] text-slate-200"
+      }`}
+    >
+      <span className={`font-bold shrink-0 ${accentClass}`}>{label}</span>
+      <input
+        id={id}
+        name={id}
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={10000000}
+        step={1}
+        value={displayValue}
+        placeholder={placeholder}
+        onFocus={() => {
+          setIsFocused(true);
+          setDraft(value !== undefined ? String(value) : "");
+        }}
+        onChange={(e) => {
+          const raw = e.target.value;
+          setDraft(raw);
+          if (raw.trim() === "") {
+            onCommit(undefined);
+            return;
+          }
+          const num = Number(raw);
+          if (Number.isFinite(num) && num >= 1 && num <= 10_000_000) {
+            onCommit(Math.round(num));
+          }
+        }}
+        onBlur={() => {
+          setIsFocused(false);
+          const trimmed = draft.trim();
+          if (!trimmed) {
+            onCommit(undefined);
+            return;
+          }
+          const num = Number(trimmed);
+          if (Number.isFinite(num) && num >= 1 && num <= 10_000_000) {
+            onCommit(Math.round(num));
+          }
+        }}
+        className="w-full min-w-0 bg-transparent text-right font-mono tnum focus:outline-none placeholder:opacity-45"
+      />
+    </label>
   );
 }
 
@@ -352,6 +464,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
   isConnectMode,
   isDimmed = false,
   readOnly = false,
+  collapsedChildCount = 0,
   dragTilt,
   onSelect,
   onCardPointerDown,
@@ -370,47 +483,86 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
   // 1. ZONE FRAME NODE (Latar pengelompokan anti-spaghetti ala Heptabase)
   if (node.type === "zone") {
     const zStyle = ZONE_TONE_STYLES[boardTheme][node.tone];
+    const isCollapsed = Boolean(node.collapsed);
     return (
       <div
         data-node-id={node.id}
+        data-zone-collapsed={isCollapsed ? "true" : "false"}
         style={{
           left: node.x,
           top: node.y,
           width: node.width,
-          height: node.height,
+          height: isCollapsed ? COLLAPSED_ZONE_HEIGHT : node.height,
           zIndex: 0,
         }}
         className={`absolute rounded-[6px] border border-dashed pointer-events-none transition-colors ${zStyle.border} ${zStyle.bg} ${
-          isSelected ? "ring-1 ring-[#2DD4BF]/60" : ""
-        }`}
+          isCollapsed ? "flex items-center px-2.5" : ""
+        } ${isSelected ? "ring-1 ring-[#2DD4BF]/60" : ""}`}
       >
         {/* Header Bar */}
         <div
           onPointerDown={readOnly ? undefined : (e) => onCardPointerDown(node.id, e)}
           onClick={readOnly ? undefined : (e) => onSelect(node.id, e)}
-          className={`pointer-events-auto touch-none inline-flex items-center gap-2 px-2.5 py-1.5 sm:py-1 -mt-4 sm:-mt-3.5 ml-3 rounded-[3px] border text-[11px] font-mono uppercase tracking-wider ${
-            readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing"
-          } ${zStyle.label}`}
+          className={`pointer-events-auto touch-none inline-flex items-center gap-2 px-2.5 py-1.5 sm:py-1 rounded-[3px] border text-[11px] font-mono uppercase tracking-wider ${
+            isCollapsed ? "w-full justify-between" : "-mt-4 sm:-mt-3.5 ml-3"
+          } ${readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing"} ${zStyle.label}`}
         >
-          {readOnly ? (
-            <span className="font-semibold truncate max-w-[288px]">{node.title}</span>
-          ) : (
-            <input
-              id={`zone-title-${node.id}`}
-              name={`zone-title-${node.id}`}
-              type="text"
-              aria-label="Judul zona investigasi"
-              value={node.title}
-              onPointerDown={(e) => e.stopPropagation()}
-              onChange={(e) => onUpdateNode(node.id, { title: e.target.value })}
-              className="bg-transparent focus:outline-none w-56 sm:w-72 font-semibold truncate"
-            />
-          )}
+          <div className="flex items-center gap-2 min-w-0">
+            {readOnly ? (
+              <span className="font-semibold truncate max-w-[260px]">{node.title}</span>
+            ) : (
+              <input
+                id={`zone-title-${node.id}`}
+                name={`zone-title-${node.id}`}
+                type="text"
+                aria-label="Judul zona investigasi"
+                value={node.title}
+                onPointerDown={(e) => e.stopPropagation()}
+                onChange={(e) => onUpdateNode(node.id, { title: e.target.value })}
+                className="bg-transparent focus:outline-none w-44 sm:w-64 font-semibold truncate"
+              />
+            )}
+            {isCollapsed && (
+              <span
+                className={`px-1.5 py-0.5 rounded-[2px] border text-[9.5px] font-mono normal-case tracking-normal shrink-0 tnum ${
+                  isWarm
+                    ? "bg-[#EFECE3] border-[#D8D1C2] text-[#4D473E]"
+                    : "bg-[#111622] border-[#253349] text-slate-300"
+                }`}
+              >
+                {collapsedChildCount} kartu terlipat
+              </span>
+            )}
+          </div>
+
           {!readOnly && (
             <div
-              className="flex items-center gap-1 pl-1 border-l border-current/20"
+              className="flex items-center gap-1 pl-1 border-l border-current/20 shrink-0"
               onPointerDown={(e) => e.stopPropagation()}
             >
+              <button
+                type="button"
+                aria-label={isCollapsed ? "Buka Zona" : "Lipat Zona"}
+                title={
+                  isCollapsed
+                    ? `Buka zona & tampilkan ${collapsedChildCount} kartu`
+                    : "Lipat zona untuk merapikan papan"
+                }
+                onClick={() => onUpdateNode(node.id, { collapsed: !isCollapsed })}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono normal-case tracking-normal opacity-85 hover:opacity-100 hover:bg-current/10 transition"
+              >
+                {isCollapsed ? (
+                  <>
+                    <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                    <span>Buka</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronUp className="w-3 h-3" aria-hidden="true" />
+                    <span>Lipat</span>
+                  </>
+                )}
+              </button>
               {(["teal", "amber", "crimson"] as const).map((tone) => (
                 <button
                   key={tone}
@@ -439,7 +591,7 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
         </div>
 
         {/* Handle Resize pojok kanan bawah */}
-        {!readOnly && onResizeZonePointerDown && (
+        {!readOnly && !isCollapsed && onResizeZonePointerDown && (
           <button
             type="button"
             aria-label="Ubah ukuran zona"
@@ -825,9 +977,14 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
             ? q.dividendYield
             : curated?.dividendYield ?? 0;
         const isUp = changePct >= 0;
+        const thesisEval = evaluateStockThesisLevels(
+          price,
+          node.thesisTargetPrice,
+          node.invalidationPrice
+        );
 
         return (
-          <div className="p-3 pt-2 space-y-2.5">
+          <div className="p-3 pt-2 space-y-2">
             <div className="flex items-start justify-between gap-2 pr-10">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -878,12 +1035,107 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
               </div>
             </div>
 
+            {thesisEval.badgeLabel && (
+              <div
+                className={`px-2 py-0.5 rounded-[3px] border text-[10px] font-mono font-semibold flex items-center justify-between gap-1.5 tnum ${
+                  thesisEval.status === "target_hit"
+                    ? isWarm
+                      ? "bg-[#ECFDF5] border-[#0D6343]/40 text-[#0D6343]"
+                      : "bg-[#0B241E] border-[#22C55E]/40 text-[#4ADE80]"
+                    : thesisEval.status === "invalidated"
+                    ? isWarm
+                      ? "bg-[#FFF1F2] border-[#990F3D]/45 text-[#990F3D]"
+                      : "bg-[#2A0E16] border-[#FB7185]/45 text-[#FDA4AF]"
+                    : isWarm
+                    ? "bg-[#FFFBEB] border-[#D97706]/45 text-[#92400E]"
+                    : "bg-[#261B0A] border-[#F59E0B]/45 text-[#FCD34D]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1">
+                  {thesisEval.status === "target_hit" ? (
+                    <Target className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{thesisEval.badgeLabel}</span>
+                </span>
+                {thesisEval.status === "target_hit" && thesisEval.targetPrice && (
+                  <span>≥ {formatRupiah(thesisEval.targetPrice)}</span>
+                )}
+                {thesisEval.status === "invalidated" && thesisEval.invalidationPrice && (
+                  <span>≤ {formatRupiah(thesisEval.invalidationPrice)}</span>
+                )}
+              </div>
+            )}
+
             <MiniStockSparkline
               ticker={node.ticker}
               range={node.range}
               provider={provider}
               isWarm={isWarm}
+              thesisTargetPrice={node.thesisTargetPrice}
+              invalidationPrice={node.invalidationPrice}
             />
+
+            {/* Input Manual Target & Invalidasi Tesis */}
+            {readOnly ? (
+              (node.thesisTargetPrice || node.invalidationPrice) && (
+                <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono tnum">
+                  <div
+                    className={`px-1.5 py-0.5 rounded-[2px] border flex items-center justify-between ${
+                      isWarm
+                        ? "bg-[#F4F3EE] border-[#DFDAD0]"
+                        : "bg-[#080B11] border-[#1B2230]"
+                    }`}
+                  >
+                    <span className={isWarm ? "text-[#0D6343]" : "text-[#4ADE80]"}>Target</span>
+                    <span>
+                      {node.thesisTargetPrice ? formatRupiah(node.thesisTargetPrice) : "—"}
+                    </span>
+                  </div>
+                  <div
+                    className={`px-1.5 py-0.5 rounded-[2px] border flex items-center justify-between ${
+                      isWarm
+                        ? "bg-[#F4F3EE] border-[#DFDAD0]"
+                        : "bg-[#080B11] border-[#1B2230]"
+                    }`}
+                  >
+                    <span className={isWarm ? "text-[#990F3D]" : "text-[#FCA5A5]"}>Inval</span>
+                    <span>
+                      {node.invalidationPrice ? formatRupiah(node.invalidationPrice) : "—"}
+                    </span>
+                  </div>
+                </div>
+              )
+            ) : (
+              <div
+                className="grid grid-cols-2 gap-1.5"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <ThesisPriceMiniInput
+                  id={`stock-target-${node.id}`}
+                  label="Target"
+                  value={node.thesisTargetPrice}
+                  placeholder="Rp —"
+                  accentClass={isWarm ? "text-[#0D6343]" : "text-[#4ADE80]"}
+                  isWarm={isWarm}
+                  onCommit={(nextVal) =>
+                    onUpdateNode(node.id, { thesisTargetPrice: nextVal })
+                  }
+                />
+                <ThesisPriceMiniInput
+                  id={`stock-inval-${node.id}`}
+                  label="Inval"
+                  value={node.invalidationPrice}
+                  placeholder="Rp —"
+                  accentClass={isWarm ? "text-[#990F3D]" : "text-[#FCA5A5]"}
+                  isWarm={isWarm}
+                  onCommit={(nextVal) =>
+                    onUpdateNode(node.id, { invalidationPrice: nextVal })
+                  }
+                />
+              </div>
+            )}
 
             <div
               className="flex items-center justify-between gap-1.5 text-[10px] font-mono tnum"

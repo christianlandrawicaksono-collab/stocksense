@@ -225,6 +225,7 @@ function HomeContent() {
   const {
     toggleGlobalDeck,
     handleCanvasBoardChange,
+    handleOpenCanvasBoard,
     handleModeChange,
     scrollToResearchWorkstation,
     scrollToGlobalDeck,
@@ -526,7 +527,7 @@ function HomeContent() {
             onAddPriceAlertRule={addPriceAlertRule}
             onBackToLiveNews={handleBackToLiveNews}
             onSwitchToNews={() => handleModeChange("berita")}
-            onOpenCanvas={() => handleModeChange("canvas")}
+            onOpenCanvas={handleOpenCanvasBoard}
             onAskAiGlobalHub={handleAskAiGlobalHub}
             onRunAiAnalysis={runAiAnalysis}
             setActiveLiveNewsForAi={setActiveLiveNewsForAi}
@@ -554,6 +555,7 @@ function HomeContent() {
             onJumpToEditorial={scrollToEditorialPaper}
             onBackToGlobe={scrollToNewsWorldHero}
             onOpenTerminalWatchlist={() => handleModeChange("terminal")}
+            onOpenCanvasBoard={(boardId) => handleOpenCanvasBoard(boardId)}
             onBuildThesisBoardFromNews={(story) => {
               const res = buildThesisBoardFromNews(story, quotes, macroTickers);
               if (res.created) {

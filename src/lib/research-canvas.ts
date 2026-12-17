@@ -24,9 +24,26 @@ export type CanvasTheme = "obsidian" | "warm";
 export type CanvasNodeType = "news" | "stock" | "note" | "zone" | "macro" | "video";
 export type CanvasEdgeTone = "red" | "teal" | "amber";
 export type CanvasEdgeStyle = "solid" | "dashed";
+export type CanvasEdgeRelation = "supports" | "contradicts" | "catalyst" | "hedges";
 export type CanvasNoteTone = "slate" | "ivory" | "emerald" | "crimson";
 export type CanvasZoneTone = "teal" | "amber" | "crimson";
 export type CanvasStockRange = "1Bl" | "3Bl" | "1Th";
+
+export const CANVAS_EDGE_RELATIONS: readonly CanvasEdgeRelation[] = [
+  "supports",
+  "contradicts",
+  "catalyst",
+  "hedges",
+] as const;
+
+export function isCanvasEdgeRelation(raw: unknown): raw is CanvasEdgeRelation {
+  return (
+    typeof raw === "string" &&
+    (CANVAS_EDGE_RELATIONS as readonly string[]).includes(raw)
+  );
+}
+
+export const COLLAPSED_ZONE_HEIGHT = 44;
 
 export interface CanvasPoint {
   x: number;
@@ -71,6 +88,8 @@ export interface CanvasStockNode extends CanvasBaseNode {
   name: string;
   sector: string;
   range: CanvasStockRange;
+  thesisTargetPrice?: number;
+  invalidationPrice?: number;
 }
 
 export interface CanvasNoteNode extends CanvasBaseNode {
@@ -85,6 +104,7 @@ export interface CanvasZoneNode extends CanvasBaseNode {
   title: string;
   tone: CanvasZoneTone;
   height: number;
+  collapsed?: boolean;
 }
 
 export interface CanvasMacroNode extends CanvasBaseNode {
@@ -130,6 +150,7 @@ export interface CanvasEdge {
   label: string;
   directed?: boolean;
   style?: CanvasEdgeStyle;
+  relation?: CanvasEdgeRelation;
   evidenceStatus?: CanvasEvidenceStatus;
   epistemic?: EpistemicMeta;
 }
@@ -246,12 +267,15 @@ export function zoomViewportAroundPoint(
  * Menghitung posisi & zoom ideal agar seluruh node di papan terlihat nyaman di layar.
  */
 export function getEstimatedNodeHeight(node: CanvasNode): number {
+  if (node.type === "zone" && node.collapsed) {
+    return COLLAPSED_ZONE_HEIGHT;
+  }
   if (typeof node.height === "number" && Number.isFinite(node.height) && node.height > 0) {
     return node.height;
   }
   switch (node.type) {
     case "stock":
-      return 244;
+      return node.thesisTargetPrice || node.invalidationPrice ? 268 : 244;
     case "news":
       return node.imageUrl ? 310 : 210;
     case "video":
@@ -664,6 +688,13 @@ function sanitizeSafeUrl(raw: unknown): string {
   return "";
 }
 
+function sanitizeThesisPrice(raw: unknown): number | undefined {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
+  if (raw <= 0 || raw > 10_000_000) return undefined;
+  const rounded = Math.round(raw);
+  return rounded >= 1 ? rounded : undefined;
+}
+
 export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -719,6 +750,8 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
     const ticker = rawTicker;
     const range: CanvasStockRange =
       r.range === "1Bl" || r.range === "1Th" ? r.range : "3Bl";
+    const thesisTargetPrice = sanitizeThesisPrice(r.thesisTargetPrice);
+    const invalidationPrice = sanitizeThesisPrice(r.invalidationPrice);
     return {
       id,
       type: "stock",
@@ -731,6 +764,8 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
       name: readCleanStr(r.name, 120, ticker),
       sector: readCleanStr(r.sector, 80, "Saham BEI"),
       range,
+      ...(thesisTargetPrice !== undefined ? { thesisTargetPrice } : {}),
+      ...(invalidationPrice !== undefined ? { invalidationPrice } : {}),
     };
   }
 
@@ -764,6 +799,7 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
       zIndex: 0,
       title: readCleanStr(r.title, 120, "Area Investigasi"),
       tone,
+      ...(r.collapsed === true ? { collapsed: true } : {}),
     };
   }
 
@@ -820,6 +856,50 @@ export function sanitizeCanvasNode(raw: unknown, idx: number): CanvasNode | null
   return null;
 }
 
+export function sanitizeCanvasEdge(
+  raw: unknown,
+  validNodeIds?: ReadonlySet<string>,
+  edgePairKeys?: Set<string>
+): CanvasEdge | null {
+  if (!raw || typeof raw !== "object") return null;
+  const er = raw as Record<string, unknown>;
+  const fromNodeId = readCleanStr(er.fromNodeId, 80);
+  const toNodeId = readCleanStr(er.toNodeId, 80);
+  if (!fromNodeId || !toNodeId || fromNodeId === toNodeId) return null;
+  if (validNodeIds && (!validNodeIds.has(fromNodeId) || !validNodeIds.has(toNodeId))) {
+    return null;
+  }
+  const pairKey =
+    fromNodeId < toNodeId ? `${fromNodeId}::${toNodeId}` : `${toNodeId}::${fromNodeId}`;
+  if (edgePairKeys) {
+    if (edgePairKeys.has(pairKey)) return null;
+    edgePairKeys.add(pairKey);
+  }
+
+  const tone: CanvasEdgeTone =
+    er.tone === "teal" || er.tone === "amber" ? er.tone : "red";
+  const style: CanvasEdgeStyle = er.style === "dashed" ? "dashed" : "solid";
+  const directed = typeof er.directed === "boolean" ? er.directed : true;
+  const relation = isCanvasEdgeRelation(er.relation) ? er.relation : undefined;
+  const edgeStatus = isCanvasEvidenceStatus(er.evidenceStatus)
+    ? er.evidenceStatus
+    : undefined;
+  const edgeEpistemic = sanitizeEpistemicMeta(er.epistemic);
+
+  return {
+    id: readCleanStr(er.id, 80) || generateCanvasId("edge"),
+    fromNodeId,
+    toNodeId,
+    tone,
+    label: readCleanStr(er.label, 80, ""),
+    directed,
+    style,
+    ...(relation ? { relation } : {}),
+    ...(edgeStatus ? { evidenceStatus: edgeStatus } : {}),
+    ...(edgeEpistemic ? { epistemic: edgeEpistemic } : {}),
+  };
+}
+
 export function sanitizeCanvasBoard(raw: unknown): CanvasBoard | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -852,36 +932,10 @@ export function sanitizeCanvasBoard(raw: unknown): CanvasBoard | null {
   const edgePairKeys = new Set<string>();
   if (Array.isArray(r.edges)) {
     for (let i = 0; i < r.edges.length && edges.length < MAX_CANVAS_EDGES_PER_BOARD; i += 1) {
-      const er = r.edges[i] as Record<string, unknown> | null;
-      if (!er || typeof er !== "object") continue;
-      const fromNodeId = readCleanStr(er.fromNodeId, 80);
-      const toNodeId = readCleanStr(er.toNodeId, 80);
-      if (!fromNodeId || !toNodeId || fromNodeId === toNodeId) continue;
-      if (!nodeIds.has(fromNodeId) || !nodeIds.has(toNodeId)) continue;
-      const pairKey =
-        fromNodeId < toNodeId ? `${fromNodeId}::${toNodeId}` : `${toNodeId}::${fromNodeId}`;
-      if (edgePairKeys.has(pairKey)) continue;
-      edgePairKeys.add(pairKey);
-
-      const tone: CanvasEdgeTone =
-        er.tone === "teal" || er.tone === "amber" ? er.tone : "red";
-      const style: CanvasEdgeStyle = er.style === "dashed" ? "dashed" : "solid";
-      const directed = typeof er.directed === "boolean" ? er.directed : true;
-      const edgeStatus = isCanvasEvidenceStatus(er.evidenceStatus)
-        ? er.evidenceStatus
-        : undefined;
-      const edgeEpistemic = sanitizeEpistemicMeta(er.epistemic);
-      edges.push({
-        id: readCleanStr(er.id, 80) || generateCanvasId("edge"),
-        fromNodeId,
-        toNodeId,
-        tone,
-        label: readCleanStr(er.label, 80, ""),
-        directed,
-        style,
-        ...(edgeStatus ? { evidenceStatus: edgeStatus } : {}),
-        ...(edgeEpistemic ? { epistemic: edgeEpistemic } : {}),
-      });
+      const sanitizedEdge = sanitizeCanvasEdge(r.edges[i], nodeIds, edgePairKeys);
+      if (sanitizedEdge) {
+        edges.push(sanitizedEdge);
+      }
     }
   }
 
@@ -2430,6 +2484,7 @@ export interface CanvasLedgerRelation {
   peerTitle: string;
   label: string;
   tone: CanvasEdgeTone;
+  relation?: CanvasEdgeRelation;
   evidenceStatus: CanvasEvidenceStatus;
 }
 
@@ -2447,11 +2502,115 @@ export interface CanvasLedgerEntry {
   node: CanvasNode;
 }
 
+export interface ConvictionEvidenceBreakdown {
+  total: number;
+  verified: number;
+  claim: number;
+  target: number;
+}
+
+export interface CanvasLedgerConvictionBalance {
+  supports: ConvictionEvidenceBreakdown;
+  contradicts: ConvictionEvidenceBreakdown;
+  catalystCount: number;
+  hedgesCount: number;
+  unclassifiedCount: number;
+  classifiedBalanceTotal: number;
+  supportSharePct: number | null;
+  weightedSupportPct: number | null;
+  verdict: "no_classified_relations" | "bullish_conviction" | "balanced" | "challenged";
+  verdictLabel: string;
+}
+
 export interface CanvasLedgerSummary {
   entries: CanvasLedgerEntry[];
   tickers: string[];
   countsByStatus: Record<CanvasEvidenceStatus, number>;
   totalRelations: number;
+  convictionBalance: CanvasLedgerConvictionBalance;
+}
+
+function emptyEvidenceBreakdown(): ConvictionEvidenceBreakdown {
+  return { total: 0, verified: 0, claim: 0, target: 0 };
+}
+
+/**
+ * Menghitung neraca keyakinan tesis (Mendukung vs Membantah) berdasarkan relasi semantik
+ * dan status verifikasi bukti (Terverifikasi / Klaim / Target) pada papan aktif.
+ */
+export function computeLedgerConvictionBalance(
+  board: CanvasBoard
+): CanvasLedgerConvictionBalance {
+  const nodeIds = new Set(board.nodes.map((n) => n.id));
+  const supports = emptyEvidenceBreakdown();
+  const contradicts = emptyEvidenceBreakdown();
+  let catalystCount = 0;
+  let hedgesCount = 0;
+  let unclassifiedCount = 0;
+
+  for (const edge of board.edges) {
+    if (!nodeIds.has(edge.fromNodeId) || !nodeIds.has(edge.toNodeId)) continue;
+    const status = inferEdgeEvidenceStatus(edge);
+    if (edge.relation === "supports") {
+      supports.total += 1;
+      supports[status] += 1;
+    } else if (edge.relation === "contradicts") {
+      contradicts.total += 1;
+      contradicts[status] += 1;
+    } else if (edge.relation === "catalyst") {
+      catalystCount += 1;
+    } else if (edge.relation === "hedges") {
+      hedgesCount += 1;
+    } else {
+      unclassifiedCount += 1;
+    }
+  }
+
+  const classifiedBalanceTotal = supports.total + contradicts.total;
+  if (classifiedBalanceTotal === 0) {
+    return {
+      supports,
+      contradicts,
+      catalystCount,
+      hedgesCount,
+      unclassifiedCount,
+      classifiedBalanceTotal: 0,
+      supportSharePct: null,
+      weightedSupportPct: null,
+      verdict: "no_classified_relations",
+      verdictLabel: "Belum Ada Relasi Bukti",
+    };
+  }
+
+  const supportSharePct = Math.round((supports.total / classifiedBalanceTotal) * 100);
+  const supportWeight = supports.verified * 2 + supports.claim + supports.target;
+  const contradictWeight = contradicts.verified * 2 + contradicts.claim + contradicts.target;
+  const totalWeight = supportWeight + contradictWeight;
+  const weightedSupportPct =
+    totalWeight > 0 ? Math.round((supportWeight / totalWeight) * 100) : supportSharePct;
+
+  let verdict: CanvasLedgerConvictionBalance["verdict"] = "balanced";
+  let verdictLabel = "Bukti Berimbang";
+  if (weightedSupportPct >= 60) {
+    verdict = "bullish_conviction";
+    verdictLabel = "Dominan Mendukung";
+  } else if (weightedSupportPct <= 40) {
+    verdict = "challenged";
+    verdictLabel = "Tertekan Bantahan";
+  }
+
+  return {
+    supports,
+    contradicts,
+    catalystCount,
+    hedgesCount,
+    unclassifiedCount,
+    classifiedBalanceTotal,
+    supportSharePct,
+    weightedSupportPct,
+    verdict,
+    verdictLabel,
+  };
 }
 
 function getCanvasNodeShortTitle(node: CanvasNode): string {
@@ -2517,6 +2676,7 @@ export function buildCanvasLedger(board: CanvasBoard): CanvasLedgerSummary {
       peerTitle: getCanvasNodeShortTitle(toNode),
       label: edge.label || "Hubungan",
       tone: edge.tone,
+      ...(edge.relation ? { relation: edge.relation } : {}),
       evidenceStatus: edgeStatus,
     });
     relationsByNode.set(edge.fromNodeId, outArr);
@@ -2529,6 +2689,7 @@ export function buildCanvasLedger(board: CanvasBoard): CanvasLedgerSummary {
       peerTitle: getCanvasNodeShortTitle(fromNode),
       label: edge.label || "Hubungan",
       tone: edge.tone,
+      ...(edge.relation ? { relation: edge.relation } : {}),
       evidenceStatus: edgeStatus,
     });
     relationsByNode.set(edge.toNodeId, inArr);
@@ -2584,6 +2745,7 @@ export function buildCanvasLedger(board: CanvasBoard): CanvasLedgerSummary {
     tickers: Array.from(tickerSet).sort(),
     countsByStatus,
     totalRelations: board.edges.length,
+    convictionBalance: computeLedgerConvictionBalance(board),
   };
 }
 
@@ -2821,5 +2983,351 @@ export function createZoneWrappingNodes(
       nodes: [zoneNode, ...board.nodes],
     },
     zoneId: zoneNode.id,
+  };
+}
+
+// --- Live Thesis Levels, Collapsed Zones & Cross-Mode Backlinks ---
+
+export type StockThesisLevelStatus =
+  | "idle"
+  | "tracking"
+  | "target_hit"
+  | "invalidated"
+  | "invalid_bounds";
+
+export interface StockThesisLevelEvaluation {
+  status: StockThesisLevelStatus;
+  hasTarget: boolean;
+  hasInvalidation: boolean;
+  targetPrice?: number;
+  invalidationPrice?: number;
+  targetDistancePct: number | null;
+  invalidationDistancePct: number | null;
+  badgeLabel: string | null;
+}
+
+/**
+ * Mengevaluasi status harga live terhadap level Target & Invalidasi manual pada CanvasStockNode.
+ * Tidak memfabrikasi pemicu saat harga live kosong (<= 0).
+ */
+export function evaluateStockThesisLevels(
+  livePrice: number | undefined,
+  targetPrice: number | undefined,
+  invalidationPrice: number | undefined
+): StockThesisLevelEvaluation {
+  const cleanTarget = sanitizeThesisPrice(targetPrice);
+  const cleanInvalidation = sanitizeThesisPrice(invalidationPrice);
+  const hasTarget = cleanTarget !== undefined;
+  const hasInvalidation = cleanInvalidation !== undefined;
+
+  if (!hasTarget && !hasInvalidation) {
+    return {
+      status: "idle",
+      hasTarget: false,
+      hasInvalidation: false,
+      targetDistancePct: null,
+      invalidationDistancePct: null,
+      badgeLabel: null,
+    };
+  }
+
+  if (cleanTarget !== undefined && cleanInvalidation !== undefined && cleanInvalidation >= cleanTarget) {
+    return {
+      status: "invalid_bounds",
+      hasTarget,
+      hasInvalidation,
+      targetPrice: cleanTarget,
+      invalidationPrice: cleanInvalidation,
+      targetDistancePct: null,
+      invalidationDistancePct: null,
+      badgeLabel: "Target harus > Invalidasi",
+    };
+  }
+
+  if (typeof livePrice !== "number" || !Number.isFinite(livePrice) || livePrice <= 0) {
+    return {
+      status: "tracking",
+      hasTarget,
+      hasInvalidation,
+      targetPrice: cleanTarget,
+      invalidationPrice: cleanInvalidation,
+      targetDistancePct: null,
+      invalidationDistancePct: null,
+      badgeLabel: null,
+    };
+  }
+
+  const targetDistancePct =
+    cleanTarget !== undefined ? ((cleanTarget - livePrice) / livePrice) * 100 : null;
+  const invalidationDistancePct =
+    cleanInvalidation !== undefined ? ((livePrice - cleanInvalidation) / livePrice) * 100 : null;
+
+  if (cleanInvalidation !== undefined && livePrice <= cleanInvalidation) {
+    return {
+      status: "invalidated",
+      hasTarget,
+      hasInvalidation,
+      targetPrice: cleanTarget,
+      invalidationPrice: cleanInvalidation,
+      targetDistancePct,
+      invalidationDistancePct,
+      badgeLabel: "Invalidasi Tersentuh",
+    };
+  }
+
+  if (cleanTarget !== undefined && livePrice >= cleanTarget) {
+    return {
+      status: "target_hit",
+      hasTarget,
+      hasInvalidation,
+      targetPrice: cleanTarget,
+      invalidationPrice: cleanInvalidation,
+      targetDistancePct,
+      invalidationDistancePct,
+      badgeLabel: "Target Tercapai",
+    };
+  }
+
+  return {
+    status: "tracking",
+    hasTarget,
+    hasInvalidation,
+    targetPrice: cleanTarget,
+    invalidationPrice: cleanInvalidation,
+    targetDistancePct,
+    invalidationDistancePct,
+    badgeLabel: null,
+  };
+}
+
+/**
+ * Memetakan ID kartu yang berada di dalam zona terlipat ke node Zona induknya.
+ */
+export function getCollapsedEnclosingZoneByNodeId(
+  nodes: readonly CanvasNode[]
+): Map<string, CanvasZoneNode> {
+  const enclosing = new Map<string, CanvasZoneNode>();
+  for (const node of nodes) {
+    if (node.type === "zone" && node.collapsed) {
+      for (const childId of getNodesInsideZone(node, nodes)) {
+        if (!enclosing.has(childId)) {
+          enclosing.set(childId, node);
+        }
+      }
+    }
+  }
+  return enclosing;
+}
+
+/**
+ * Mengembalikan himpunan ID kartu non-zona yang sedang tersembunyi akibat zona terlipat.
+ */
+export function getCollapsedZoneHiddenNodeIds(nodes: readonly CanvasNode[]): Set<string> {
+  return new Set(getCollapsedEnclosingZoneByNodeId(nodes).keys());
+}
+
+/**
+ * Menghitung jumlah kartu di dalam setiap node Zona pada papan.
+ */
+export function getZoneChildCounts(nodes: readonly CanvasNode[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const node of nodes) {
+    if (node.type === "zone") {
+      counts.set(node.id, getNodesInsideZone(node, nodes).length);
+    }
+  }
+  return counts;
+}
+
+export interface CanvasBacklinkQuery {
+  ticker?: string;
+  articleId?: string;
+}
+
+export type CanvasBacklinkMatchKind = "stock" | "news" | "mention";
+
+export interface CanvasBacklinkMatch {
+  boardId: string;
+  boardTitle: string;
+  boardTheme: CanvasTheme;
+  updatedAt: string;
+  matchedNodeIds: string[];
+  matchKinds: CanvasBacklinkMatchKind[];
+}
+
+/**
+ * Mencari papan Canvas yang memuat emiten BEI atau artikel berita tertentu untuk backlink lintas mode.
+ */
+export function findCanvasBacklinks(
+  workspace: CanvasWorkspaceState | null | undefined,
+  query: CanvasBacklinkQuery
+): CanvasBacklinkMatch[] {
+  if (!workspace || !Array.isArray(workspace.boards) || workspace.boards.length === 0) {
+    return [];
+  }
+
+  const rawTicker = query.ticker?.trim().toUpperCase() ?? "";
+  const ticker = /^[A-Z]{4}$/.test(rawTicker) ? rawTicker : "";
+  const articleId = query.articleId?.trim() ?? "";
+
+  if (!ticker && !articleId) return [];
+
+  const matches: CanvasBacklinkMatch[] = [];
+
+  for (const board of workspace.boards) {
+    const matchedNodeIds: string[] = [];
+    const kindSet = new Set<CanvasBacklinkMatchKind>();
+
+    for (const node of board.nodes) {
+      if (articleId && node.type === "news" && node.articleId === articleId) {
+        matchedNodeIds.push(node.id);
+        kindSet.add("news");
+        continue;
+      }
+
+      if (ticker) {
+        if (node.type === "stock" && node.ticker === ticker) {
+          matchedNodeIds.push(node.id);
+          kindSet.add("stock");
+        } else if (extractNodeTickers(node).includes(ticker)) {
+          matchedNodeIds.push(node.id);
+          kindSet.add("mention");
+        }
+      }
+    }
+
+    if (matchedNodeIds.length > 0) {
+      matches.push({
+        boardId: board.id,
+        boardTitle: board.title,
+        boardTheme: board.theme,
+        updatedAt: board.updatedAt,
+        matchedNodeIds,
+        matchKinds: Array.from(kindSet),
+      });
+    }
+  }
+
+  matches.sort((a, b) => {
+    const aDirect = a.matchKinds.includes("stock") || a.matchKinds.includes("news") ? 1 : 0;
+    const bDirect = b.matchKinds.includes("stock") || b.matchKinds.includes("news") ? 1 : 0;
+    if (bDirect !== aDirect) return bDirect - aDirect;
+    const aActive = a.boardId === workspace.activeBoardId ? 1 : 0;
+    const bActive = b.boardId === workspace.activeBoardId ? 1 : 0;
+    if (bActive !== aActive) return bActive - aActive;
+    return Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || "");
+  });
+
+  return matches;
+}
+
+export interface MiniSparklineThresholdLine {
+  y: number;
+  clampedHigh: boolean;
+  clampedLow: boolean;
+}
+
+export interface MiniSparklineGeometry {
+  w: number;
+  h: number;
+  linePath: string;
+  areaPath: string;
+  min: number;
+  max: number;
+  pctChange: number;
+  isUp: boolean;
+  lastPt: CanvasPoint;
+  targetLine: MiniSparklineThresholdLine | null;
+  invalidationLine: MiniSparklineThresholdLine | null;
+}
+
+/**
+ * Menghitung path SVG area + garis harga & garis threshold Target/Invalidasi untuk mini-chart Canvas
+ * agar tampilan UI live dan hasil ekspor SVG/PNG konsisten 100%.
+ */
+export function buildMiniSparklineGeometry(options: {
+  points: ReadonlyArray<{ close: number }>;
+  width?: number;
+  height?: number;
+  padY?: number;
+  thesisTargetPrice?: number;
+  invalidationPrice?: number;
+}): MiniSparklineGeometry | null {
+  const closes = options.points
+    .map((p) => p.close)
+    .filter((c) => Number.isFinite(c) && c > 0);
+  if (closes.length < 2) return null;
+
+  const seriesMin = Math.min(...closes);
+  const seriesMax = Math.max(...closes);
+  const validTarget = sanitizeThesisPrice(options.thesisTargetPrice);
+  const validInvalidation = sanitizeThesisPrice(options.invalidationPrice);
+
+  let domainMin = seriesMin;
+  let domainMax = seriesMax;
+  if (
+    validTarget !== undefined &&
+    validTarget >= seriesMin * 0.5 &&
+    validTarget <= seriesMax * 1.6
+  ) {
+    domainMin = Math.min(domainMin, validTarget);
+    domainMax = Math.max(domainMax, validTarget);
+  }
+  if (
+    validInvalidation !== undefined &&
+    validInvalidation >= seriesMin * 0.5 &&
+    validInvalidation <= seriesMax * 1.6
+  ) {
+    domainMin = Math.min(domainMin, validInvalidation);
+    domainMax = Math.max(domainMax, validInvalidation);
+  }
+
+  const span = Math.max(1e-6, domainMax - domainMin);
+  const w = options.width ?? 236;
+  const h = options.height ?? 66;
+  const padY = options.padY ?? 6;
+
+  const toY = (val: number) => h - padY - ((val - domainMin) / span) * (h - padY * 2);
+  const clampY = (y: number) => Math.max(padY, Math.min(h - padY, y));
+
+  const coords = closes.map((val, idx) => ({
+    x: (idx / (closes.length - 1)) * w,
+    y: toY(val),
+  }));
+
+  const linePath = coords
+    .map((pt, i) => `${i === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(" ");
+  const areaPath = `${linePath} L ${w} ${h} L 0 ${h} Z`;
+  const first = closes[0];
+  const last = closes[closes.length - 1];
+  const pctChange = ((last - first) / first) * 100;
+
+  return {
+    w,
+    h,
+    linePath,
+    areaPath,
+    min: seriesMin,
+    max: seriesMax,
+    pctChange,
+    isUp: pctChange >= 0,
+    lastPt: coords[coords.length - 1],
+    targetLine:
+      validTarget !== undefined
+        ? {
+            y: clampY(toY(validTarget)),
+            clampedHigh: toY(validTarget) < padY,
+            clampedLow: toY(validTarget) > h - padY,
+          }
+        : null,
+    invalidationLine:
+      validInvalidation !== undefined
+        ? {
+            y: clampY(toY(validInvalidation)),
+            clampedHigh: toY(validInvalidation) < padY,
+            clampedLow: toY(validInvalidation) > h - padY,
+          }
+        : null,
   };
 }

@@ -88,6 +88,7 @@ interface BeritaWorkspaceShellProps {
   onJumpToEditorial: () => void;
   onBackToGlobe: () => void;
   onOpenTerminalWatchlist: () => void;
+  onOpenCanvasBoard?: (boardId: string) => void;
   onBuildThesisBoardFromNews: (story: LiveMarketNewsItem) => void;
   setActiveLiveNewsForAi: Dispatch<SetStateAction<LiveMarketNewsItem | null>>;
   setAllocationAiSummary: Dispatch<SetStateAction<string | null>>;
@@ -118,6 +119,7 @@ export const BeritaWorkspaceShell: React.FC<BeritaWorkspaceShellProps> = ({
   onJumpToEditorial,
   onBackToGlobe,
   onOpenTerminalWatchlist,
+  onOpenCanvasBoard,
   onBuildThesisBoardFromNews,
   setActiveLiveNewsForAi,
   setAllocationAiSummary,
@@ -156,6 +158,7 @@ export const BeritaWorkspaceShell: React.FC<BeritaWorkspaceShellProps> = ({
             watchlistTickers={customWatchlist}
             watchlistNotes={watchlistNotes}
             onOpenTerminalWatchlist={onOpenTerminalWatchlist}
+            onOpenCanvasBoard={onOpenCanvasBoard}
             aiMarketBrief={liveNews.aiBrief}
             aiBriefNotice={liveNews.aiBriefNotice}
             isAiBriefLoading={liveNews.isAiBriefLoading}

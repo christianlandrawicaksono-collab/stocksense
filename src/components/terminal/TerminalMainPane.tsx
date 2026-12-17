@@ -14,6 +14,7 @@ import type { MarketStatus } from "@/lib/market-hours";
 import { parseSun10yRateFromTickers } from "@/lib/macro-sensitivity";
 import { detectIdxNotationAndFca } from "@/lib/idx-notations";
 import { INDONESIA_RISK_FREE_RATE_PCT } from "@/lib/quant-scoring";
+import { findCanvasBacklinks } from "@/lib/research-canvas";
 import { buildStockResearchMarkdown } from "@/lib/research-export";
 import type { ChartMarkerCatalystInput } from "@/lib/technical-indicators";
 import type { StockHealthPillar } from "@/lib/stock-health";
@@ -92,7 +93,7 @@ interface TerminalMainPaneProps {
   onApplySetupToRiskDesk?: (setup: TimeMachineTradeSetup) => void;
   tabJumpSignal?: { tab: TerminalTab; seq: number } | null;
   macroTickers?: readonly MarketTickerItem[];
-  onOpenCanvas?: () => void;
+  onOpenCanvas?: (boardId?: string) => void;
 }
 
 export type TerminalTab =
@@ -380,6 +381,11 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
 
   const { canvasWorkspace, pinStockToCanvas, buildThesisBoardFromStock } = useUserCloudData();
 
+  const stockCanvasBacklinks = useMemo(
+    () => findCanvasBacklinks(canvasWorkspace, { ticker: stock.ticker }),
+    [canvasWorkspace, stock.ticker]
+  );
+
   const isPinnedInCanvas = useMemo(() => {
     if (!canvasWorkspace || canvasWorkspace.boards.length === 0) return false;
     const active =
@@ -510,6 +516,8 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             onPinStockToCanvas={handlePinStockToCanvas}
             onBuildThesisBoard={handleBuildThesisBoardForStock}
             thesisBoardFullNotice={thesisBoardFullNotice}
+            canvasBacklinks={stockCanvasBacklinks}
+            onOpenCanvasBoard={onOpenCanvas}
             isMarketStatsOpen={isMarketStatsOpen}
             onToggleMarketStats={() => setIsMarketStatsOpen((prev) => !prev)}
             isQuickRailOpen={isQuickRailOpen}

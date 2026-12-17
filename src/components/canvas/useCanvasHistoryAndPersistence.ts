@@ -3,7 +3,7 @@
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { downloadCanvasPng, downloadCanvasSvg } from "@/lib/canvas-export";
-import type { MarketQuote } from "@/lib/market-data";
+import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { CanvasSharedSnapshotSummary } from "@/lib/user-data-server";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import {
@@ -30,6 +30,7 @@ interface UseCanvasHistoryAndPersistenceParams {
   syncStatus: string;
   onActiveBoardChange?: (boardId: string) => void;
   liveNewsItems: LiveMarketNewsItem[];
+  provider?: MarketProvider;
   quotes: Record<string, MarketQuote>;
   macroTickers: readonly MarketTickerItem[];
   flashToast: (message: string, options?: { canUndo?: boolean }) => void;
@@ -51,6 +52,7 @@ export function useCanvasHistoryAndPersistence({
   syncStatus,
   onActiveBoardChange,
   liveNewsItems,
+  provider = "illustrative",
   quotes,
   macroTickers,
   flashToast,
@@ -313,15 +315,15 @@ export function useCanvasHistoryAndPersistence({
 
   const handleExportSvg = useCallback(() => {
     try {
-      downloadCanvasSvg(activeBoardRef.current, quotes, macroTickers);
+      downloadCanvasSvg(activeBoardRef.current, quotes, macroTickers, { provider });
       flashToast("File vektor .svg papan berhasil diekspor");
     } catch {
       flashToast("Gagal mengekspor SVG papan");
     }
-  }, [flashToast, macroTickers, quotes]);
+  }, [flashToast, macroTickers, provider, quotes]);
 
   const handleExportPng = useCallback(() => {
-    void downloadCanvasPng(activeBoardRef.current, quotes, macroTickers, 2)
+    void downloadCanvasPng(activeBoardRef.current, quotes, macroTickers, 2, { provider })
       .then((ok) => {
         flashToast(
           ok ? "Gambar papan resolusi tinggi (.png) berhasil diekspor" : "Gagal mengekspor PNG papan"
@@ -330,7 +332,7 @@ export function useCanvasHistoryAndPersistence({
       .catch(() => {
         flashToast("Gagal mengekspor PNG papan");
       });
-  }, [flashToast, macroTickers, quotes]);
+  }, [flashToast, macroTickers, provider, quotes]);
 
   const handleSelectBoard = useCallback(
     (boardId: string) => {

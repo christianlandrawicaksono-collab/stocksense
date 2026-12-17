@@ -25,9 +25,11 @@ import {
   cullCanvasViewport,
   findNextPlacement,
   generateCanvasId,
+  getCollapsedEnclosingZoneByNodeId,
   getEstimatedNodeHeight,
   getNodePinAnchor,
   getNodesInsideZone,
+  getZoneChildCounts,
   inferNodeEvidenceStatus,
   MAX_CANVAS_EDGES_PER_BOARD,
   MAX_CANVAS_NODES_PER_BOARD,
@@ -235,6 +237,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     syncStatus,
     onActiveBoardChange,
     liveNewsItems,
+    provider,
     quotes,
     macroTickers,
     flashToast,
@@ -567,6 +570,19 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
   const handleUpdateNode = useCallback(
     (nodeId: string, patch: Partial<CanvasNode>) => {
+      const targetNode = activeBoardRef.current.nodes.find((n) => n.id === nodeId);
+      if (
+        targetNode?.type === "zone" &&
+        "collapsed" in patch &&
+        patch.collapsed === true
+      ) {
+        const hiddenIds = new Set(
+          getNodesInsideZone(targetNode, activeBoardRef.current.nodes)
+        );
+        if (hiddenIds.size > 0) {
+          setSelectedNodeIds((prev) => prev.filter((id) => !hiddenIds.has(id)));
+        }
+      }
       mutateActiveBoard(
         (board) => ({
           ...board,
@@ -576,7 +592,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         { persist: "debounced" }
       );
     },
-    [mutateActiveBoard]
+    [activeBoardRef, mutateActiveBoard]
   );
 
   const handleDeleteNode = useCallback(
@@ -761,16 +777,26 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       setSelectedEdgeId(null);
       setIsSearchOpen(false);
       setBoardSearchQuery("");
-      mutateActiveBoard((board) => ({
-        ...board,
-        nodes: bringNodeToFrontNormalized(board.nodes, node.id),
-        viewport: computeFocusNodeViewport(
-          node,
-          stageSize.width,
-          stageSize.height,
-          board.viewport.zoom
-        ),
-      }));
+      mutateActiveBoard((board) => {
+        const enclosingZone = getCollapsedEnclosingZoneByNodeId(board.nodes).get(node.id);
+        const nextNodes = enclosingZone
+          ? board.nodes.map((n) =>
+              n.id === enclosingZone.id && n.type === "zone"
+                ? { ...n, collapsed: undefined }
+                : n
+            )
+          : board.nodes;
+        return {
+          ...board,
+          nodes: bringNodeToFrontNormalized(nextNodes, node.id),
+          viewport: computeFocusNodeViewport(
+            node,
+            stageSize.width,
+            stageSize.height,
+            board.viewport.zoom
+          ),
+        };
+      });
     },
     [mutateActiveBoard, stageSize.height, stageSize.width]
   );
@@ -859,6 +885,21 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     });
   }, [activeBoard.nodes]);
 
+  const collapsedEnclosingByNodeId = useMemo(
+    () => getCollapsedEnclosingZoneByNodeId(activeBoard.nodes),
+    [activeBoard.nodes]
+  );
+
+  const zoneChildCounts = useMemo(
+    () => getZoneChildCounts(activeBoard.nodes),
+    [activeBoard.nodes]
+  );
+
+  const visibleSortedNodes = useMemo(
+    () => sortedNodes.filter((n) => !collapsedEnclosingByNodeId.has(n.id)),
+    [sortedNodes, collapsedEnclosingByNodeId]
+  );
+
   const pinnedTickers = useMemo(() => {
     const set = new Set<string>();
     for (const n of activeBoard.nodes) if (n.type === "stock") set.add(n.ticker);
@@ -893,13 +934,13 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
   const offScreenClusters = useMemo(
     () =>
       computeOffScreenDirectionalClusters(
-        activeBoard.nodes,
+        visibleSortedNodes,
         activeBoard.viewport,
         stageSize.width,
         stageSize.height,
         evidenceFilter
       ),
-    [activeBoard.nodes, activeBoard.viewport, stageSize.width, stageSize.height, evidenceFilter]
+    [visibleSortedNodes, activeBoard.viewport, stageSize.width, stageSize.height, evidenceFilter]
   );
 
   const handleFocusOffScreenCluster = useCallback(
@@ -975,11 +1016,30 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
     activeBoard.nodes,
   ]);
 
+  const effectiveEdgesForRender = useMemo(() => {
+    const rawById = new Map<string, CanvasEdge>();
+    const projectedEdges: CanvasEdge[] = [];
+    for (const edge of activeBoard.edges) {
+      const fromZone = collapsedEnclosingByNodeId.get(edge.fromNodeId);
+      const toZone = collapsedEnclosingByNodeId.get(edge.toNodeId);
+      if (fromZone && toZone && fromZone.id === toZone.id) {
+        continue;
+      }
+      rawById.set(edge.id, edge);
+      projectedEdges.push({
+        ...edge,
+        fromNodeId: fromZone?.id ?? edge.fromNodeId,
+        toNodeId: toZone?.id ?? edge.toNodeId,
+      });
+    }
+    return { rawById, projectedEdges };
+  }, [activeBoard.edges, collapsedEnclosingByNodeId]);
+
   const culledViewport = useMemo(
     () =>
       cullCanvasViewport({
-        nodes: sortedNodes,
-        edges: activeBoard.edges,
+        nodes: visibleSortedNodes,
+        edges: effectiveEdgesForRender.projectedEdges,
         viewport: activeBoard.viewport,
         stageWidth: stageSize.width,
         stageHeight: stageSize.height,
@@ -988,8 +1048,8 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
         pinnedEdgeIds,
       }),
     [
-      sortedNodes,
-      activeBoard.edges,
+      visibleSortedNodes,
+      effectiveEdgesForRender.projectedEdges,
       activeBoard.viewport,
       stageSize.width,
       stageSize.height,
@@ -1000,21 +1060,23 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
   const renderedEdges = useMemo(() => {
     return culledViewport.visibleEdges
-      .map((edge) => {
-        const fromNode = nodeMap.get(edge.fromNodeId);
-        const toNode = nodeMap.get(edge.toNodeId);
+      .map((projectedEdge) => {
+        const rawEdge = effectiveEdgesForRender.rawById.get(projectedEdge.id);
+        if (!rawEdge) return null;
+        const fromNode = nodeMap.get(projectedEdge.fromNodeId);
+        const toNode = nodeMap.get(projectedEdge.toNodeId);
         if (!fromNode || !toNode) return null;
         const fromPt = getNodePinAnchor(fromNode);
         const toPt = getNodePinAnchor(toNode);
         return {
-          edge,
+          edge: rawEdge,
           fromPt,
           toPt,
           geom: computeCatenaryPath(fromPt, toPt),
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-  }, [culledViewport.visibleEdges, nodeMap]);
+  }, [culledViewport.visibleEdges, effectiveEdgesForRender.rawById, nodeMap]);
 
   const liveWireGeometry = useMemo(() => {
     if (!liveWire) return null;
@@ -1275,6 +1337,9 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                 provider={provider}
                 quotes={quotes}
                 macroTickers={macroTickers}
+                collapsedChildCount={
+                  node.type === "zone" ? (zoneChildCounts.get(node.id) ?? 0) : undefined
+                }
                 isSelected={selectedNodeIdSet.has(node.id)}
                 isDragging={draggingNodeId === node.id || (Boolean(draggingNodeId) && selectedNodeIdSet.has(node.id))}
                 isConnectSource={connectSourceNodeId === node.id}
@@ -1469,6 +1534,18 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
                 ),
               }))
             }
+            onChangeRelation={(relation) =>
+              mutateActiveBoard(
+                (b) => ({
+                  ...b,
+                  updatedAt: new Date().toISOString(),
+                  edges: b.edges.map((edge) =>
+                    edge.id === selectedEdge.id ? { ...edge, relation } : edge
+                  ),
+                }),
+                { recordUndo: true }
+              )
+            }
             onChangeEvidenceStatus={(nextStatus) =>
               mutateActiveBoard(
                 (b) => ({
@@ -1616,6 +1693,10 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
           onSelectStockFromNews={(ticker) => {
             setReaderNewsStory(null);
             onOpenTickerInTerminal?.(ticker);
+          }}
+          onOpenCanvasBoard={(boardId) => {
+            setReaderNewsStory(null);
+            handleSelectBoard(boardId);
           }}
           isBookmarked={readerNewsStory ? bookmarkedIds.has(readerNewsStory.id) : false}
           onToggleBookmark={toggleBookmark}
