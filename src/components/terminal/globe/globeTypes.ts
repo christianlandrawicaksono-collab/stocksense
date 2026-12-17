@@ -65,6 +65,7 @@ export interface WorldGlobe3DProps {
   scrollBehavior?: "pullback" | "scrollytelling";
   scrollProgressRef?: React.RefObject<number>;
   viewOffsetXRatioRef?: React.RefObject<number>;
+  viewOffsetYRatioRef?: React.RefObject<number>;
   visualTheme?: GlobeVisualTheme;
   seamless?: boolean;
   onToggleEditorialStyle?: () => void;

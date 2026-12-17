@@ -94,6 +94,7 @@ export interface GlobeBinding {
   scrollBehaviorRef: React.MutableRefObject<"pullback" | "scrollytelling">;
   scrollProgressRef?: React.RefObject<number>;
   viewOffsetXRatioRef?: React.RefObject<number>;
+  viewOffsetYRatioRef?: React.RefObject<number>;
   visualThemeRef: React.MutableRefObject<GlobeVisualTheme>;
   isEditorialLightRef: React.MutableRefObject<boolean>;
   seamlessRef: React.MutableRefObject<boolean>;
@@ -181,6 +182,7 @@ export class PersistentGlobeEngine {
   private cleanupAttachment: (() => void) | null = null;
   private rafId = 0;
   private currentOffsetRatio = 0;
+  private currentOffsetYRatio = 0;
   private currentCartoMix = 0;
   private elapsedSec = 0;
   private lastSunSyncMs = 0;
@@ -776,9 +778,23 @@ export class PersistentGlobeEngine {
     binding.targetZoomRef.current = initCameraZ;
     this.camera.aspect = initWidth / initHeight;
     this.camera.position.set(0, 0, initCameraZ);
-    this.camera.clearViewOffset();
+    const initOffsetX = initWidth >= 1024 ? (binding.viewOffsetXRatioRef?.current ?? 0) : 0;
+    const initOffsetY = initWidth >= 1024 ? (binding.viewOffsetYRatioRef?.current ?? 0) : 0;
+    this.currentOffsetRatio = initOffsetX;
+    this.currentOffsetYRatio = initOffsetY;
+    if (Math.abs(initOffsetX) > 0.0006 || Math.abs(initOffsetY) > 0.0006) {
+      this.camera.setViewOffset(
+        initWidth,
+        initHeight,
+        initOffsetX * initWidth,
+        initOffsetY * initHeight,
+        initWidth,
+        initHeight
+      );
+    } else {
+      this.camera.clearViewOffset();
+    }
     this.camera.updateProjectionMatrix();
-    this.currentOffsetRatio = 0;
 
     this.globeGroup.rotation.x = binding.targetRotRef.current.rotX;
     this.globeGroup.rotation.y = binding.targetRotRef.current.rotY;
@@ -886,6 +902,21 @@ export class PersistentGlobeEngine {
       const rect = entries[0]?.contentRect;
       if (!rect || rect.width <= 0 || rect.height <= 0) return;
       this.camera.aspect = rect.width / rect.height;
+      if (
+        rect.width >= 1024 &&
+        (Math.abs(this.currentOffsetRatio) > 0.0006 || Math.abs(this.currentOffsetYRatio) > 0.0006)
+      ) {
+        this.camera.setViewOffset(
+          rect.width,
+          rect.height,
+          this.currentOffsetRatio * rect.width,
+          this.currentOffsetYRatio * rect.height,
+          rect.width,
+          rect.height
+        );
+      } else if (this.camera.view) {
+        this.camera.clearViewOffset();
+      }
       this.camera.updateProjectionMatrix();
       renderer.setSize(rect.width, rect.height);
       renderer.render(this.scene, this.camera);
@@ -987,15 +1018,21 @@ export class PersistentGlobeEngine {
       const canvasW = renderer.domElement.clientWidth;
       const canvasH = renderer.domElement.clientHeight;
       const rawTargetOffset = canvasW >= 1024 ? (binding.viewOffsetXRatioRef?.current ?? 0) : 0;
+      const rawTargetOffsetY = canvasW >= 1024 ? (binding.viewOffsetYRatioRef?.current ?? 0) : 0;
       this.currentOffsetRatio +=
         (rawTargetOffset - this.currentOffsetRatio) * Math.min(1, dt * 4.8);
+      this.currentOffsetYRatio +=
+        (rawTargetOffsetY - this.currentOffsetYRatio) * Math.min(1, dt * 4.8);
       if (canvasW > 0 && canvasH > 0) {
-        if (Math.abs(this.currentOffsetRatio) > 0.0006) {
+        if (
+          Math.abs(this.currentOffsetRatio) > 0.0006 ||
+          Math.abs(this.currentOffsetYRatio) > 0.0006
+        ) {
           this.camera.setViewOffset(
             canvasW,
             canvasH,
             this.currentOffsetRatio * canvasW,
-            0,
+            this.currentOffsetYRatio * canvasH,
             canvasW,
             canvasH
           );

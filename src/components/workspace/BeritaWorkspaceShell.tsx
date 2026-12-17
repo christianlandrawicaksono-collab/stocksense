@@ -1,18 +1,27 @@
 "use client";
 
-import React, { type Dispatch, type SetStateAction } from "react";
+import React, { useMemo, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import dynamic from "next/dynamic";
 import { MotionConfig } from "framer-motion";
 import type { AiArticleContext } from "@/app/api/ai/analyze/route";
+import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import type { NewsChapterJumpRequest } from "@/components/news/NewsWorldScrollytelling";
 import type { PhysicalFeedsSnapshot } from "@/lib/corridor-trackers";
-import type { GlobalNewsChapterData, GlobalNewsItem } from "@/lib/global-news";
+import {
+  buildGlobalNewsChaptersAndPins,
+  type GlobalNewsChapterData,
+  type GlobalNewsItem,
+} from "@/lib/global-news";
 import type { MarketProvider, MarketQuote } from "@/lib/market-data";
 import type { LiveMarketBrief } from "@/lib/news-brief";
+import { buildPersonalDeskHeroData, type PersonalDeskHeroData } from "@/lib/personal-desk";
+import { evaluatePriceAlerts } from "@/lib/price-alerts";
 import type { WatchlistEntryMeta } from "@/lib/watchlist";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import { withChunkReadySignal } from "./chunkLoadingHelpers";
 import { buildLiveNewsArticleContext } from "./useTerminalAlertsAndContext";
+
+const emptySubscribe = () => () => {};
 
 const EditorialCursorField = dynamic(
   () => import("@/components/news/EditorialCursorField").then((m) => m.EditorialCursorField),
@@ -125,6 +134,65 @@ export const BeritaWorkspaceShell: React.FC<BeritaWorkspaceShellProps> = ({
   setAllocationAiSummary,
   onRunAiAnalysis,
 }) => {
+  const isHydrated = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const {
+    user,
+    isAuthenticated,
+    syncStatus,
+    paperPortfolio,
+    canvasWorkspace,
+    priceAlerts,
+  } = useUserCloudData();
+
+  const globalChapters = useMemo(
+    () => buildGlobalNewsChaptersAndPins(globalNews.items, liveNews.items).chapters,
+    [globalNews.items, liveNews.items]
+  );
+
+  const triggeredAlertCount = useMemo(
+    () => evaluatePriceAlerts(priceAlerts, quotes, provider).triggered.length,
+    [priceAlerts, quotes, provider]
+  );
+
+  const personalDesk: PersonalDeskHeroData | null = useMemo(() => {
+    if (!isHydrated || !isAuthenticated || !user) return null;
+    return buildPersonalDeskHeroData({
+      userName: user.name,
+      isCloudLoading: syncStatus === "loading",
+      customWatchlist,
+      watchlistNotes,
+      quotes,
+      provider,
+      macroTickers,
+      chapters: globalChapters,
+      domesticItems: liveNews.items,
+      corridorSnapshot,
+      paperPortfolio,
+      canvasWorkspace,
+      triggeredAlertCount,
+    });
+  }, [
+    isHydrated,
+    isAuthenticated,
+    user,
+    syncStatus,
+    customWatchlist,
+    watchlistNotes,
+    quotes,
+    provider,
+    macroTickers,
+    globalChapters,
+    liveNews.items,
+    corridorSnapshot,
+    paperPortfolio,
+    canvasWorkspace,
+    triggeredAlertCount,
+  ]);
+
   return (
     <MotionConfig reducedMotion="user">
       <EditorialCursorField />
@@ -142,6 +210,9 @@ export const BeritaWorkspaceShell: React.FC<BeritaWorkspaceShellProps> = ({
           onAskAiGlobalNews={onAskAiGlobalNews}
           onJumpToEditorial={onJumpToEditorial}
           jumpRequest={newsChapterJump}
+          personalDesk={personalDesk}
+          onOpenCanvasBoard={onOpenCanvasBoard}
+          onOpenTerminalWatchlist={onOpenTerminalWatchlist}
         />
 
         <EditorialPaperCurtain onBackToGlobe={onBackToGlobe}>

@@ -25,6 +25,7 @@ interface UseWorldGlobeSceneParams {
   scrollBehavior: "pullback" | "scrollytelling";
   scrollProgressRef?: React.RefObject<number>;
   viewOffsetXRatioRef?: React.RefObject<number>;
+  viewOffsetYRatioRef?: React.RefObject<number>;
   visualTheme: GlobeVisualTheme;
   isEditorialLight: boolean;
   seamless: boolean;
@@ -53,6 +54,7 @@ export function useWorldGlobeScene({
   scrollBehavior,
   scrollProgressRef,
   viewOffsetXRatioRef,
+  viewOffsetYRatioRef,
   visualTheme,
   isEditorialLight,
   seamless,
@@ -270,6 +272,7 @@ export function useWorldGlobeScene({
       scrollBehaviorRef,
       scrollProgressRef,
       viewOffsetXRatioRef,
+      viewOffsetYRatioRef,
       visualThemeRef,
       isEditorialLightRef,
       seamlessRef,
@@ -297,7 +300,7 @@ export function useWorldGlobeScene({
         engineRef.current = null;
       }
     };
-  }, [scrollProgressRef, viewOffsetXRatioRef]);
+  }, [scrollProgressRef, viewOffsetXRatioRef, viewOffsetYRatioRef]);
 
   return {
     containerRef,

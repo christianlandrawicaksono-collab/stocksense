@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEpistemicMeta } from "@/lib/epistemic";
 import type { LiveMarketBrief } from "@/lib/news-brief";
@@ -216,5 +216,111 @@ describe("Paket 20 News Intelligence, Audio Desk & FT Pulse UI", () => {
     expect(screen.getAllByText(/Denyut Kawasan · FT Pulse/).length).toBeGreaterThan(0);
     expect(screen.getAllByText("S&P 500").length).toBeGreaterThan(0);
     expect(screen.getAllByText("EIDO").length).toBeGreaterThan(0);
+  });
+
+  it("renders Guest Hero without Stage 0 floating left rail and supports region quick-jump", () => {
+    render(
+      <NewsWorldScrollytelling
+        globalItems={[]}
+        domesticItems={[SAMPLE_STORY]}
+        macroTickers={SAMPLE_MACRO}
+        isLoading={false}
+        isFallback={false}
+        updatedAtWib="16 Des 2026, 14.00 WIB"
+        onRefresh={vi.fn()}
+        onSelectBeiStock={vi.fn()}
+        onAskAiGlobalNews={vi.fn()}
+        onJumpToEditorial={vi.fn()}
+        personalDesk={null}
+      />
+    );
+
+    expect(screen.getByRole("heading", { name: /Global Market Pulse & Dampaknya ke IHSG/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Navigasi Timeline 5 Region")).not.toBeInTheDocument();
+    const regionNav = screen.getByLabelText("Pilih Region Berita Global");
+    expect(regionNav).toHaveTextContent("Wall Street");
+    expect(regionNav).toHaveTextContent("Indonesia");
+  });
+
+  it("replaces Guest Hero with Personal Editorial Desk when logged in and wires interactive actions", () => {
+    const onSelectBeiStock = vi.fn();
+    const onOpenCanvasBoard = vi.fn();
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    render(
+      <NewsWorldScrollytelling
+        globalItems={[]}
+        domesticItems={[SAMPLE_STORY]}
+        macroTickers={SAMPLE_MACRO}
+        isLoading={false}
+        isFallback={false}
+        updatedAtWib="17 Des 2026, 16.13 WIB"
+        onRefresh={vi.fn()}
+        onSelectBeiStock={onSelectBeiStock}
+        onAskAiGlobalNews={vi.fn()}
+        onJumpToEditorial={vi.fn()}
+        onOpenCanvasBoard={onOpenCanvasBoard}
+        onOpenTerminalWatchlist={vi.fn()}
+        personalDesk={{
+          userName: "Land-Ra",
+          editionEyebrow: "PASCA-TUTUP BEI · KAMIS, 17 DES · 16.13 WIB",
+          isMarketOpen: false,
+          greetingLine: "Selamat Sore, Land-Ra.",
+          summarySentence: "1 saham masuk Area Beli & pantauanmu terhubung ke isu Energi global.",
+          scope: "watchlist",
+          isCloudLoading: false,
+          hitCount: 1,
+          nearCount: 0,
+          matchedChapterCount: 1,
+          portfolioPill: { label: "Porto +4,2%", tone: "positive" },
+          rows: [
+            {
+              ticker: "BBCA",
+              price: 9400,
+              changePercent: 1.35,
+              hasLivePrice: true,
+              statusLabel: "Area Beli",
+              statusTone: "buy",
+              linkedChapterId: "US",
+              linkedChapterLabel: "Wall Street",
+              isHeldPosition: false,
+            },
+            {
+              ticker: "ADRO",
+              price: 2450,
+              changePercent: 3.38,
+              hasLivePrice: true,
+              statusLabel: "Katalis: Energi",
+              statusTone: "catalyst",
+              linkedChapterId: "ME",
+              linkedChapterLabel: "Energi",
+              isHeldPosition: true,
+            },
+          ],
+          secondaryAction: {
+            kind: "canvas",
+            boardId: "board-q4",
+            label: "Lanjut Canvas: Tesis Q4",
+          },
+        }}
+      />
+    );
+
+    const heroSection = screen.getByLabelText("Global Market Pulse 3D Hero");
+    const heroScope = within(heroSection);
+
+    expect(heroScope.getByRole("heading", { name: /Selamat Sore, Land-Ra\./i })).toBeInTheDocument();
+    expect(screen.queryByText(/Putar 3D Globe bebas di layar ini/i)).not.toBeInTheDocument();
+    expect(heroScope.getByText("Porto +4,2%")).toBeInTheDocument();
+
+    fireEvent.click(heroScope.getByRole("button", { name: /BBCA/i }));
+    expect(onSelectBeiStock).toHaveBeenCalledWith("BBCA");
+
+    fireEvent.click(heroScope.getByRole("button", { name: /Katalis: Energi/i }));
+    expect(scrollIntoViewMock).toHaveBeenCalled();
+
+    fireEvent.click(heroScope.getByRole("button", { name: /Lanjut Canvas: Tesis Q4/i }));
+    expect(onOpenCanvasBoard).toHaveBeenCalledWith("board-q4");
   });
 });
