@@ -10,6 +10,7 @@ import {
   useScroll,
   useSpring,
   useTransform,
+  type Variants,
 } from "framer-motion";
 
 /**
@@ -31,6 +32,56 @@ export const SPRING_TACTILE = {
   stiffness: 320,
   damping: 26,
   mass: 0.65,
+};
+
+export const SPRING_POPOVER = {
+  type: "spring" as const,
+  stiffness: 460,
+  damping: 32,
+  mass: 0.65,
+};
+
+export const POPOVER_TRANSITION_EXIT = {
+  duration: 0.12,
+  ease: EASE_PREMIUM,
+} as const;
+
+export const POPOVER_PANEL_VARIANTS: Variants = {
+  hidden: { opacity: 0, y: -4, scale: 0.96 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    pointerEvents: "auto",
+    transition: SPRING_POPOVER,
+  },
+  exit: {
+    opacity: 0,
+    y: -4,
+    scale: 0.96,
+    pointerEvents: "none",
+    transition: POPOVER_TRANSITION_EXIT,
+  },
+};
+
+export const POPOVER_REDUCED_VARIANTS: Variants = {
+  hidden: { opacity: 0 },
+  visible: { opacity: 1, pointerEvents: "auto", transition: { duration: 0.12 } },
+  exit: { opacity: 0, pointerEvents: "none", transition: { duration: 0.1 } },
+};
+
+export const FILTER_CHIP_VARIANTS: Variants = {
+  hidden: { opacity: 0, scale: 0.94 },
+  visible: {
+    opacity: 1,
+    scale: 1,
+    transition: SPRING_POPOVER,
+  },
+  exit: {
+    opacity: 0,
+    scale: 0.94,
+    transition: POPOVER_TRANSITION_EXIT,
+  },
 };
 
 function isFinePointerDevice(): boolean {

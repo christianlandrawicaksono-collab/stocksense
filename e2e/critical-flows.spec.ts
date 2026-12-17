@@ -130,7 +130,8 @@ test.describe("StocksSense Critical E2E Flows", () => {
     await expect(categoryList).toBeVisible({ timeout: 25_000 });
 
     await categoryList.getByRole("tab", { name: /Korporasi/i }).click();
-    await page.getByRole("button", { name: "Positif", exact: true }).click();
+    await page.getByRole("button", { name: /Sentimen:/i }).click();
+    await page.getByRole("option", { name: /Positif/i }).click();
 
     await expect(page).toHaveURL(/ncat=CORPORATE/);
     await expect(page).toHaveURL(/nsent=BULLISH/);
@@ -147,10 +148,8 @@ test.describe("StocksSense Critical E2E Flows", () => {
       "aria-selected",
       "true"
     );
-    await expect(page.getByRole("button", { name: "Positif", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
+    await expect(page.getByRole("button", { name: /Sentimen:\s*Positif/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Hapus filter sentimen" })).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });
