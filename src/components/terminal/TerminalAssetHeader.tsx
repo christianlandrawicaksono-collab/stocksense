@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -129,6 +129,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
   onToggleQuickRail,
   notationAssessment = null,
 }) => {
+  const shouldReduceMotion = useReducedMotion() ?? false;
   const [openBacklinkScope, setOpenBacklinkScope] = useState<string | null>(null);
   const backlinkContainerRef = useRef<HTMLDivElement | null>(null);
   const isBacklinkMenuOpen =
@@ -486,11 +487,10 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
           {isMarketStatsOpen && (
             <motion.div
               key="market-stats-drawer"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.24, ease: EASE_TERMINAL }}
-              className="overflow-hidden"
+              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: EASE_TERMINAL }}
             >
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-white/[0.06]">
                 {[

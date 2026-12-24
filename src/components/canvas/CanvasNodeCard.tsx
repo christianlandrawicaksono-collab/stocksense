@@ -837,7 +837,11 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
       {node.type === "news" && (
         <div className="p-3 pt-2 space-y-2">
           <div className="flex items-center justify-between gap-2 pr-10 text-[10px] font-mono">
-            <span className="inline-flex items-center gap-1 font-semibold text-[#990F3D] dark:text-[#F87171] truncate">
+            <span
+              className={`inline-flex items-center gap-1 font-semibold truncate ${
+                isWarm ? "text-[#990F3D]" : "text-[#F87171]"
+              }`}
+            >
               <Newspaper
                 className={`w-3 h-3 shrink-0 ${isWarm ? "text-[#990F3D]" : "text-[#F87171]"}`}
                 aria-hidden="true"
@@ -1283,7 +1287,11 @@ const CanvasNodeCardInner: React.FC<CanvasNodeCardProps> = ({
           <div className="p-3 pt-2 space-y-2">
             <div className="flex items-start justify-between gap-2 pr-10">
               <div className="min-w-0">
-                <div className="inline-flex items-center gap-1 text-[9.5px] font-mono font-bold uppercase tracking-wider text-[#1E7B85] dark:text-[#2DD4BF]">
+                <div
+                  className={`inline-flex items-center gap-1 text-[9.5px] font-mono font-bold uppercase tracking-wider ${
+                    isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"
+                  }`}
+                >
                   <Activity
                     className={`w-3 h-3 shrink-0 ${isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"}`}
                     aria-hidden="true"

@@ -98,6 +98,18 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
     };
   }, [shouldRemoteSearch, trimmedLowerQuery]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   const stockCandidates = useMemo(() => {
     const map = new Map<
       string,
@@ -214,6 +226,8 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-label="Tambah kartu ke Canvas"
       data-canvas-scrollable="true"
       onPointerDown={(e) => e.stopPropagation()}
       className={`absolute top-3 right-3 bottom-3 z-40 w-[348px] max-w-[calc(100%-24px)] rounded-[8px] border flex flex-col overflow-hidden shadow-2xl ${
@@ -228,11 +242,17 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
           isWarm ? "bg-[#F3F1EA] border-[#DFDAD0]" : "bg-[#0A0E15] border-[#1B2230]"
         }`}
       >
-        <div className="flex items-center gap-0.5 flex-wrap">
+        <div
+          role="tablist"
+          aria-label="Jenis kartu Canvas"
+          className="flex items-center gap-0.5 flex-wrap"
+        >
           {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
+              role="tab"
+              aria-selected={tab === item.id}
               onClick={() => setTab(item.id)}
               className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] text-[10.5px] font-medium transition ${
                 tab === item.id
@@ -274,6 +294,7 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
             id="canvas-insert-search"
             name="canvasInsertSearch"
             type="text"
+            aria-label="Cari kartu untuk ditambahkan ke Canvas"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
@@ -323,14 +344,22 @@ export const CanvasInsertDrawer: React.FC<CanvasInsertDrawerProps> = ({
                 }`}
               >
                 <div>
-                  <span className="font-mono font-bold text-[#2DD4BF]">
+                  <span
+                    className={`font-mono font-bold ${
+                      isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"
+                    }`}
+                  >
                     + {customTickerCandidate}
                   </span>
                   <span className="block text-[10.5px] opacity-65">
                     Tambahkan kartu chart kode BEI kustom
                   </span>
                 </div>
-                <Plus className="w-3.5 h-3.5 text-[#2DD4BF]" />
+                <Plus
+                  className={`w-3.5 h-3.5 ${
+                    isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"
+                  }`}
+                />
               </button>
             )}
             {stockCandidates.map((s) => {

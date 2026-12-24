@@ -83,7 +83,7 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({ isLight }) => 
         aria-label="Memeriksa sesi akun"
         className={`h-[38px] sm:h-[40px] w-[76px] sm:w-[92px] rounded border animate-pulse ${
           isLight
-            ? "bg-[#EFEFEA] border-[#D8D8CF]"
+            ? "canvas-navbar-surface bg-[#EFEFEA] border-[#D8D8CF]"
             : "bg-[#111622] border-[#1E2736]"
         }`}
       />
@@ -96,7 +96,7 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({ isLight }) => 
         href={loginHref}
         className={`min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded text-xs font-sans font-semibold border transition ${
           isLight
-            ? "bg-[#1A1C1E] hover:bg-[#2C3036] text-[#FBFBFA] border-[#1A1C1E]"
+            ? "canvas-navbar-surface bg-[#1A1C1E] hover:bg-[#2C3036] text-[#FBFBFA] border-[#1A1C1E]"
             : "bg-[#111622] hover:bg-[#1E7B85]/20 text-slate-100 border-[#2DD4BF]/35 hover:border-[#2DD4BF]/70"
         }`}
         title="Masuk dengan GitHub untuk sinkronisasi Watchlist, Paper Trading & Bookmark"

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { AiArticleContext, AiMarketContext } from "@/app/api/ai/analyze/route";
@@ -41,9 +41,34 @@ import {
   type GlobalNewsItem,
 } from "@/lib/global-news";
 import type { MarketHistoryPoint } from "@/lib/market-data";
+import {
+  getCanvasThemeServerSnapshot,
+  readCanvasThemeSnapshot,
+  subscribeCanvasStorage,
+} from "@/lib/research-canvas";
 import type { TimeMachineTradeSetup } from "@/lib/time-machine";
 import { MAX_CUSTOM_WATCHLIST, type WatchlistEntryMeta } from "@/lib/watchlist";
 import type { LiveMarketNewsItem } from "@/types/market";
+
+function CanvasChunkFallback() {
+  const storedCanvasTheme = useSyncExternalStore(
+    subscribeCanvasStorage,
+    readCanvasThemeSnapshot,
+    getCanvasThemeServerSnapshot
+  );
+  const isObsidian = storedCanvasTheme === "obsidian";
+  return (
+    <div
+      className={`canvas-chunk-fallback w-full h-[calc(100vh-56px)] min-h-[600px] flex items-center justify-center text-xs font-mono ${
+        isObsidian
+          ? "bg-[#090C12] text-slate-400"
+          : "bg-[#F2EFE7] text-[#5C564C]"
+      }`}
+    >
+      Menyiapkan Canvas Investigasi...
+    </div>
+  );
+}
 
 const GeminiAiModal = dynamic(
   () => import("@/components/ai/GeminiAiModal").then((m) => m.GeminiAiModal),
@@ -55,11 +80,7 @@ const ResearchCanvasWorkspace = withChunkReadySignal(
     import("@/components/canvas/ResearchCanvasWorkspace").then(
       (m) => m.ResearchCanvasWorkspace
     ),
-  () => (
-    <div className="w-full h-[calc(100vh-56px)] min-h-[600px] flex items-center justify-center bg-[#F2EFE7] text-[#5C564C] text-xs font-mono">
-      Menyiapkan Canvas Investigasi...
-    </div>
-  )
+  () => <CanvasChunkFallback />
 );
 
 function HomeContent() {
@@ -348,6 +369,18 @@ function HomeContent() {
   const isLight =
     currentMode === "berita" || (currentMode === "canvas" && canvasTheme === "warm");
 
+  useEffect(() => {
+    const root = document.documentElement;
+    if (currentMode === "canvas" && canvasTheme === "obsidian") {
+      root.dataset.canvasTheme = "obsidian";
+    } else {
+      delete root.dataset.canvasTheme;
+    }
+    return () => {
+      delete root.dataset.canvasTheme;
+    };
+  }, [currentMode, canvasTheme]);
+
   const workspacePreset: TerminalWorkspacePreset = useMemo(() => {
     const isQuickVisible = isQuickRailOpen && !isAiModalOpen;
     if (isWatchlistCollapsed && !isQuickVisible) return "focus";
@@ -371,7 +404,7 @@ function HomeContent() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col font-sans transition-[colors,padding] duration-200 ${
+      className={`canvas-page-shell min-h-screen flex flex-col font-sans transition-[colors,padding] duration-200 ${
         isLight
           ? "bg-[#FBFBFA] text-[#1D1F23]"
           : "bg-[#080A0F] text-slate-100"

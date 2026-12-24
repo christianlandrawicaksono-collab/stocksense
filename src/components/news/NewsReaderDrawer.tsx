@@ -119,6 +119,8 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusedRef = useRef<HTMLElement | null>(null);
   const backlinkContainerRef = useRef<HTMLDivElement | null>(null);
+  const pinTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const { pinNewsToCanvas, canvasWorkspace } = useUserCloudData();
   const speech = useSpeechSynthesisPlayer();
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -163,13 +165,21 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
     if (!storyId || !storyTickersKey) return;
     const tickers = storyTickersKey.split(",").filter(Boolean);
     const controller = new AbortController();
-    getCatalystsLedger(tickers, undefined, controller.signal).then((res) => {
-      if (controller.signal.aborted) return;
-      setCatalystState({
-        key: storyTickersKey,
-        events: res.events,
+    getCatalystsLedger(tickers, undefined, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setCatalystState({
+          key: storyTickersKey,
+          events: res.events,
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setCatalystState({
+          key: storyTickersKey,
+          events: [],
+        });
       });
-    });
     return () => {
       controller.abort();
     };
@@ -202,7 +212,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        handleCloseDrawer();
         return;
       }
 
@@ -263,13 +273,30 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
         previousFocusedRef.current.focus();
       }
     };
-  }, [storyId, storyIndex, totalStories, onClose, handleNavigateStory]);
+  }, [storyId, storyIndex, totalStories, handleCloseDrawer, handleNavigateStory]);
+
+  useEffect(() => {
+    return () => {
+      if (pinTimerRef.current !== null) {
+        window.clearTimeout(pinTimerRef.current);
+        pinTimerRef.current = null;
+      }
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handlePinToCanvas = () => {
     if (!story) return;
     pinNewsToCanvas(story);
     setPinnedId(story.id);
-    window.setTimeout(() => {
+    if (pinTimerRef.current !== null) {
+      window.clearTimeout(pinTimerRef.current);
+    }
+    pinTimerRef.current = window.setTimeout(() => {
+      pinTimerRef.current = null;
       setPinnedId((prev) => (prev === story.id ? null : prev));
     }, 2000);
   };
@@ -279,7 +306,11 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
     try {
       await navigator.clipboard.writeText(story.link);
       setCopiedId(story.id);
-      window.setTimeout(() => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
         setCopiedId((prev) => (prev === story.id ? null : prev));
       }, 1800);
     } catch {
@@ -725,7 +756,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                               key={ticker}
                               type="button"
                               onClick={() => {
-                                onClose();
+                                handleCloseDrawer();
                                 onSelectStockFromNews(ticker, "", story.title, story);
                               }}
                               title={
@@ -789,7 +820,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                                   key={ev.id}
                                   type="button"
                                   onClick={() => {
-                                    onClose();
+                                    handleCloseDrawer();
                                     onSelectStockFromNews(ev.ticker, "", story.title, story);
                                   }}
                                   className="w-full px-3 py-2 text-left hover:bg-[#EAE8DF] transition flex items-start justify-between gap-2.5"
@@ -833,7 +864,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
               {onAskAiLiveNews && (
                 <MagneticButton
                   onClick={() => {
-                    onClose();
+                    handleCloseDrawer();
                     onAskAiLiveNews(story);
                   }}
                   className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#1E7B85] hover:bg-[#166068] text-white text-xs font-semibold tracking-wide transition"
@@ -902,7 +933,7 @@ export const NewsReaderDrawer: React.FC<NewsReaderDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    onClose();
+                    handleCloseDrawer();
                     onBuildThesisBoard(story);
                   }}
                   title="Buat papan investigasi Canvas lengkap (berita + makro + saham terdampak + 3 catatan tesis)"

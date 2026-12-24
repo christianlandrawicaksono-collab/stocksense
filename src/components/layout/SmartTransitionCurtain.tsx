@@ -6,6 +6,11 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { StocksSenseLogo } from "@/components/brand/StocksSenseLogo";
 import { AUTH_WELCOME_PARAM, AUTH_WELCOME_SESSION_KEY } from "@/lib/auth-ui";
 import { globalLoadingGate, type LoadingGateSnapshot } from "@/lib/loading-gate";
+import {
+  getCanvasThemeServerSnapshot,
+  readCanvasThemeSnapshot,
+  subscribeCanvasStorage,
+} from "@/lib/research-canvas";
 
 const SERVER_IDLE_SNAPSHOT: LoadingGateSnapshot = {
   phase: "idle",
@@ -32,6 +37,11 @@ export const SmartTransitionCurtain: React.FC = () => {
     globalLoadingGate.getSnapshot,
     getServerIdleSnapshot
   );
+  const storedCanvasTheme = useSyncExternalStore(
+    subscribeCanvasStorage,
+    readCanvasThemeSnapshot,
+    getCanvasThemeServerSnapshot
+  );
 
   const hasWelcomeParam = searchParams.get(AUTH_WELCOME_PARAM) === "1";
 
@@ -49,11 +59,30 @@ export const SmartTransitionCurtain: React.FC = () => {
     }
   }, [hasWelcomeParam, snapshot.phase]);
 
+  useEffect(() => {
+    if (hasWelcomeParam || snapshot.phase !== "visible") return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        globalLoadingGate.dismissNow();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [hasWelcomeParam, snapshot.phase]);
+
   if (hasWelcomeParam) return null;
 
-  const isDarkTarget = snapshot.targetMode === "terminal";
   const isCanvasTarget = snapshot.targetMode === "canvas";
+  const isDarkTarget =
+    snapshot.targetMode === "terminal" ||
+    (isCanvasTarget && storedCanvasTheme === "obsidian");
   const isInitial = snapshot.source === "initial";
+  const curtainSurfaceClass = isDarkTarget
+    ? "bg-[#080A0F]/[0.96] text-slate-100"
+    : isCanvasTarget
+      ? "bg-[#F2EFE7]/[0.97] text-[#1D1F23]"
+      : "bg-[#FBFBFA]/[0.97] text-[#1A1C1E]";
 
   const headline = isCanvasTarget
     ? isInitial
@@ -109,10 +138,7 @@ export const SmartTransitionCurtain: React.FC = () => {
               duration: shouldReduceMotion ? 0.12 : 0.22,
               ease: EASE_CURTAIN,
             }}
-            className={`fixed inset-0 z-[95] flex flex-col items-center justify-center px-6 cursor-pointer select-none ${isDarkTarget
-              ? "bg-[#080A0F]/[0.96] text-slate-100"
-              : "bg-[#FBFBFA]/[0.97] text-[#1A1C1E]"
-              }`}
+            className={`fixed inset-0 z-[95] flex flex-col items-center justify-center px-6 cursor-pointer select-none ${curtainSurfaceClass}`}
           >
             <div className="flex flex-col items-center text-center max-w-sm space-y-4">
               <div className="flex items-center space-x-2.5">
@@ -167,12 +193,19 @@ export const SmartTransitionCurtain: React.FC = () => {
                 )}
               </div>
 
-              <span
-                className={`text-[10.5px] font-mono ${isDarkTarget ? "text-slate-600" : "text-[#8A8F98]"
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  globalLoadingGate.dismissNow();
+                }}
+                className={`text-[10.5px] font-mono underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 ${isDarkTarget
+                  ? "text-slate-400 hover:text-slate-200 focus-visible:outline-[#2DD4BF]"
+                  : "text-[#676E7E] hover:text-[#1D1F23] focus-visible:outline-[#1E7B85]"
                   }`}
               >
-                Ketuk di mana saja untuk lewati
-              </span>
+                Ketuk di mana saja atau tekan Esc untuk lewati
+              </button>
             </div>
           </motion.div>
         )}

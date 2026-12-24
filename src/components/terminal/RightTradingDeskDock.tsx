@@ -524,18 +524,22 @@ export const RightTradingDeskDock: React.FC<RightTradingDeskDockProps> = ({
               </span>
             </div>
 
-            <div className="h-2 w-full rounded-full bg-white/[0.05] overflow-hidden flex">
+            <div className="relative h-2 w-full rounded-full bg-white/[0.05] overflow-hidden">
               <motion.div
                 initial={false}
-                animate={{ width: `${rrPlan.riskBarSharePct}%` }}
+                animate={{
+                  scaleX: Math.max(0, Math.min(1, rrPlan.riskBarSharePct / 100)),
+                }}
                 transition={SPRING_GAUGE}
-                className="h-full bg-[#EF4444]/80"
+                className="absolute inset-0 origin-left bg-[#EF4444]/80"
               />
               <motion.div
                 initial={false}
-                animate={{ width: `${rrPlan.rewardBarSharePct}%` }}
+                animate={{
+                  scaleX: Math.max(0, Math.min(1, rrPlan.rewardBarSharePct / 100)),
+                }}
                 transition={SPRING_GAUGE}
-                className="h-full bg-[#22C55E]/85"
+                className="absolute inset-0 origin-right bg-[#22C55E]/85"
               />
             </div>
 

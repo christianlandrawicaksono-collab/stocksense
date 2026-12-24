@@ -637,7 +637,10 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
                   : "bg-[#111622]/94 border-[#253349] text-slate-100 hover:border-[#2DD4BF]"
               }`}
             >
-              <span className="text-[#1E7B85] dark:text-[#2DD4BF] font-bold" aria-hidden="true">
+              <span
+                className={`${isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"} font-bold`}
+                aria-hidden="true"
+              >
                 {cluster.arrow}
               </span>
               <span className="tnum">
