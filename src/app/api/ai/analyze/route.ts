@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
         {
           error: auth
             ? `Batas permintaan AI sementara tercapai (${rate.limit}/10 menit). Coba lagi dalam ${rate.retryAfterSeconds} detik.`
-            : `Batas permintaan AI tamu tercapai (${rate.limit}/10 menit). Masuk dengan GitHub untuk kuota lebih tinggi atau coba lagi dalam ${rate.retryAfterSeconds} detik.`,
+            : `Batas permintaan AI tamu tercapai (${rate.limit}/10 menit). Masuk dengan akun cloud (GitHub/Google) untuk kuota lebih tinggi atau coba lagi dalam ${rate.retryAfterSeconds} detik.`,
         },
         {
           status: 429,
@@ -87,9 +87,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = rawBody as {
-      context?: AiMarketContext;
-    };
+    const context = parsed.data.context;
     const prompt = parsed.data.prompt;
     const sanitizedHistory: AiTurnInput[] = (parsed.data.messages ?? [])
       .slice(-8)
@@ -102,7 +100,7 @@ export async function POST(request: NextRequest) {
     const serverApiKey = process.env.GEMINI_API_KEY?.trim() || "";
     const activeApiKey = customApiKey || serverApiKey;
 
-    const contextBlock = buildContextSummary(body.context);
+    const contextBlock = buildContextSummary(context);
 
     if (activeApiKey) {
       const systemDirectives = `Kamu adalah Senior Macro & Equity Analyst untuk Pasar Modal Indonesia (IDX / IHSG) di panel samping StocksSense.
@@ -136,18 +134,24 @@ Pertanyaan pengguna saat ini: ${prompt}`;
         "[API /api/ai/analyze] Gemini API failed, using built-in synthesis:",
         result.error
       );
-      const fallbackReply = buildBuiltinSynthesis(prompt, body.context);
+      const fallbackReply = buildBuiltinSynthesis(prompt, context);
+      const warning =
+        result.code === "timeout"
+          ? "Koneksi ke layanan Gemini AI melewati batas waktu; menampilkan analisis kontekstual bawaan."
+          : result.status === 401 || result.status === 403
+          ? "API Key Gemini tidak valid atau ditolak; menampilkan analisis kontekstual bawaan."
+          : "Koneksi ke layanan Gemini AI sedang terkendala; menampilkan analisis kontekstual bawaan.";
       return NextResponse.json(
         {
           reply: fallbackReply,
           source: "builtin",
-          warning: `Koneksi Gemini API (${result.error}) gagal; menampilkan analisis kontekstual bawaan.`,
+          warning,
         },
         { headers: { "Cache-Control": "no-store" } }
       );
     }
 
-    const builtinReply = buildBuiltinSynthesis(prompt, body.context);
+    const builtinReply = buildBuiltinSynthesis(prompt, context);
     return NextResponse.json(
       {
         reply: builtinReply,
@@ -156,7 +160,10 @@ Pertanyaan pengguna saat ini: ${prompt}`;
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error: unknown) {
-    const errMsg = error instanceof Error ? error.message : "Invalid request payload";
-    return NextResponse.json({ error: errMsg }, { status: 400 });
+    console.error("[API /api/ai/analyze] Unexpected request error:", error);
+    return NextResponse.json(
+      { error: "Permintaan analisis tidak dapat diproses. Pastikan format JSON valid." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
   }
 }

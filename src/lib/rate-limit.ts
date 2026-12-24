@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import { NextResponse } from "next/server";
-import { sql } from "drizzle-orm";
+import { lt, sql } from "drizzle-orm";
 import { getDb, isDatabaseConfigured } from "@/db";
 import { apiRateLimits } from "@/db/schema";
 
@@ -82,6 +82,31 @@ export function checkMemoryRateLimit(
 
 export function resetMemoryRateLimitsForTest(): void {
   memoryBuckets.clear();
+}
+
+/**
+ * Menghapus baris rate limit yang sudah kadaluarsa dari tabel PostgreSQL `api_rate_limits`.
+ * Aman dipanggil oleh cron / endpoint maintenance tanpa melempar error ke jalur request normal.
+ */
+export async function pruneExpiredRateLimits(maxAgeSeconds: number = 3600): Promise<number> {
+  if (!isDatabaseConfigured()) {
+    return 0;
+  }
+
+  const safeAgeSeconds =
+    Number.isFinite(maxAgeSeconds) && maxAgeSeconds > 0 ? maxAgeSeconds : 3600;
+
+  try {
+    const db = getDb();
+    const cutoff = new Date(Date.now() - safeAgeSeconds * 1000);
+    const deleted = await db
+      .delete(apiRateLimits)
+      .where(lt(apiRateLimits.windowStart, cutoff))
+      .returning({ key: apiRateLimits.key });
+    return deleted.length;
+  } catch {
+    return 0;
+  }
 }
 
 /**

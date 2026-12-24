@@ -288,8 +288,12 @@ export const priceAlertRules = pgTable(
 // Security: Serverless Sliding-Window Rate Limiter Storage
 // ============================================================================
 
-export const apiRateLimits = pgTable("api_rate_limits", {
-  key: varchar("key", { length: 160 }).primaryKey(),
-  windowStart: timestamp("window_start").notNull().defaultNow(),
-  count: integer("count").notNull().default(1),
-});
+export const apiRateLimits = pgTable(
+  "api_rate_limits",
+  {
+    key: varchar("key", { length: 160 }).primaryKey(),
+    windowStart: timestamp("window_start").notNull().defaultNow(),
+    count: integer("count").notNull().default(1),
+  },
+  (table) => [index("api_rate_limits_window_start_idx").on(table.windowStart)]
+);
