@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
+import { MAX_JSON_BYTES_DEFAULT, readJsonWithSizeLimit } from "@/lib/request-guard";
 import {
   getUserPaperPendingOrders,
   replaceUserPaperPendingOrders,
@@ -8,7 +10,7 @@ import { paperPendingOrdersPutSchema } from "@/lib/user-schemas";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, no-cache, must-revalidate" };
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   await connection();
   const auth = await getServerSession();
   if (!auth) {
@@ -17,6 +19,15 @@ export async function GET() {
       { status: 401, headers: NO_STORE_HEADERS }
     );
   }
+
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "user-paper-orders-read",
+    identifier: `user:${auth.user.id}`,
+    limit: 60,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
 
   try {
     const orders = await getUserPaperPendingOrders(auth.user.id);
@@ -40,17 +51,24 @@ export async function PUT(request: NextRequest) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "user-paper-orders-write",
+    identifier: `user:${auth.user.id}`,
+    limit: 30,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
+
+  const bodyResult = await readJsonWithSizeLimit(request, MAX_JSON_BYTES_DEFAULT);
+  if (!bodyResult.ok) {
     return NextResponse.json(
-      { error: "Format payload JSON tidak valid." },
-      { status: 400, headers: NO_STORE_HEADERS }
+      { error: bodyResult.error },
+      { status: bodyResult.status, headers: NO_STORE_HEADERS }
     );
   }
 
-  const parsed = paperPendingOrdersPutSchema.safeParse(body);
+  const parsed = paperPendingOrdersPutSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Daftar order pending tidak valid." },

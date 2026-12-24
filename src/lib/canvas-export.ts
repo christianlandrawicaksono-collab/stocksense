@@ -795,6 +795,51 @@ async function ensureCanvasStockHistories(
   }
 }
 
+export const MAX_PNG_DIMENSION = 4096;
+export const MAX_PNG_PIXELS = 16_777_216;
+
+export interface ClampedPngDimensions {
+  canvasWidth: number;
+  canvasHeight: number;
+  effectiveScale: number;
+  wasClamped: boolean;
+}
+
+/**
+ * Membatasi ukuran raster canvas PNG agar tidak melebihi batas aman browser
+ * dengan menurunkan faktor skala secara proporsional sehingga seluruh papan tetap utuh.
+ */
+export function computeClampedPngDimensions(
+  width: number,
+  height: number,
+  requestedScale: number = 2
+): ClampedPngDimensions {
+  const safeW = Number.isFinite(width) && width > 0 ? width : 640;
+  const safeH = Number.isFinite(height) && height > 0 ? height : 440;
+  const baseScale =
+    Number.isFinite(requestedScale) ? Math.min(2, Math.max(1, requestedScale)) : 2;
+
+  const dimScale = Math.min(MAX_PNG_DIMENSION / safeW, MAX_PNG_DIMENSION / safeH);
+  const pixelScale = Math.sqrt(MAX_PNG_PIXELS / (safeW * safeH));
+  const effectiveScale = Math.min(baseScale, dimScale, pixelScale);
+
+  const canvasWidth = Math.max(
+    1,
+    Math.min(MAX_PNG_DIMENSION, Math.floor(safeW * effectiveScale))
+  );
+  const canvasHeight = Math.max(
+    1,
+    Math.min(MAX_PNG_DIMENSION, Math.floor(safeH * effectiveScale))
+  );
+
+  return {
+    canvasWidth,
+    canvasHeight,
+    effectiveScale,
+    wasClamped: effectiveScale < baseScale,
+  };
+}
+
 export async function downloadCanvasPng(
   board: CanvasBoard,
   quotes: Record<string, MarketQuote> = {},
@@ -818,13 +863,13 @@ export async function downloadCanvasPng(
     });
 
     const canvas = document.createElement("canvas");
-    const safeScale = Math.min(2, Math.max(1, scale));
-    canvas.width = Math.round(width * safeScale);
-    canvas.height = Math.round(height * safeScale);
+    const clamped = computeClampedPngDimensions(width, height, scale);
+    canvas.width = clamped.canvasWidth;
+    canvas.height = clamped.canvasHeight;
     const ctx = canvas.getContext("2d");
     if (!ctx) return false;
 
-    ctx.scale(safeScale, safeScale);
+    ctx.scale(clamped.effectiveScale, clamped.effectiveScale);
     ctx.drawImage(img, 0, 0, width, height);
 
     const pngBlob = await new Promise<Blob | null>((resolve) =>

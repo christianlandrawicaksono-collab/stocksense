@@ -529,18 +529,60 @@ export async function fetchYahooSearchCached(query: string): Promise<
 
 const RSS_CACHE_TTL_MS = 3 * 60 * 1000;
 const RSS_FETCH_TIMEOUT_MS = 5000;
-const rssTextCache = new Map<string, { text: string; expiresAt: number }>();
+export const MAX_RSS_CACHE_ENTRIES = 64;
+
+export interface RssTextCacheEntry {
+  text: string;
+  expiresAt: number;
+}
+
+const rssTextCache = new Map<string, RssTextCacheEntry>();
 const rssInFlight = new Map<string, Promise<string>>();
 
 /**
+ * Menyimpan entry RSS ke Map cache berbatas ukuran:
+ * membersihkan entry kadaluarsa lebih dulu, lalu mengevict entry paling lama tidak diakses (LRU).
+ */
+export function writeRssCacheEntry(
+  cache: Map<string, RssTextCacheEntry>,
+  url: string,
+  text: string,
+  ttlMs: number = RSS_CACHE_TTL_MS,
+  maxEntries: number = MAX_RSS_CACHE_ENTRIES,
+  nowMs: number = Date.now()
+): void {
+  if (maxEntries <= 0) {
+    cache.clear();
+    return;
+  }
+
+  for (const [key, entry] of cache.entries()) {
+    if (entry.expiresAt <= nowMs) {
+      cache.delete(key);
+    }
+  }
+
+  cache.delete(url);
+  while (cache.size >= maxEntries) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
+
+  cache.set(url, { text, expiresAt: nowMs + ttlMs });
+}
+
+/**
  * Mengambil XML RSS dengan hard timeout 5 detik (mencakup fetch + body read)
- * dan cache in-memory 3 menit + request deduplication agar feed lambat
+ * dan cache in-memory 3 menit + LRU cap + request deduplication agar feed lambat
  * tidak pernah menggantung handler /api/news maupun /api/news/global.
  */
 export async function fetchRssTextCached(url: string): Promise<string> {
   const now = Date.now();
   const cached = rssTextCache.get(url);
   if (cached && cached.expiresAt > now) {
+    rssTextCache.delete(url);
+    rssTextCache.set(url, cached);
     return cached.text;
   }
 
@@ -585,7 +627,7 @@ export async function fetchRssTextCached(url: string): Promise<string> {
         timeoutPromise,
       ]);
 
-      rssTextCache.set(url, { text, expiresAt: Date.now() + RSS_CACHE_TTL_MS });
+      writeRssCacheEntry(rssTextCache, url, text, RSS_CACHE_TTL_MS, MAX_RSS_CACHE_ENTRIES, Date.now());
       return text;
     } finally {
       if (timeoutId !== undefined) clearTimeout(timeoutId);

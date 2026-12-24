@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
 import { resolveAuthoritativePaperPrice } from "@/lib/paper-trading-server";
 import { enforceApiRateLimit } from "@/lib/rate-limit";
+import { MAX_JSON_BYTES_DEFAULT, readJsonWithSizeLimit } from "@/lib/request-guard";
 import {
   executeUserPaperTrade,
   getUserPaperPortfolio,
@@ -11,7 +12,7 @@ import { paperTradeActionSchema } from "@/lib/user-schemas";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, no-cache, must-revalidate" };
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   await connection();
   const auth = await getServerSession();
   if (!auth) {
@@ -20,6 +21,15 @@ export async function GET() {
       { status: 401, headers: NO_STORE_HEADERS }
     );
   }
+
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "paper-trading-read",
+    identifier: `user:${auth.user.id}`,
+    limit: 60,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
 
   try {
     const state = await getUserPaperPortfolio(auth.user.id);
@@ -53,17 +63,15 @@ export async function POST(request: NextRequest) {
   });
   if (rateLimited) return rateLimited;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  const bodyResult = await readJsonWithSizeLimit(request, MAX_JSON_BYTES_DEFAULT);
+  if (!bodyResult.ok) {
     return NextResponse.json(
-      { error: "Format payload JSON tidak valid." },
-      { status: 400, headers: NO_STORE_HEADERS }
+      { error: bodyResult.error },
+      { status: bodyResult.status, headers: NO_STORE_HEADERS }
     );
   }
 
-  const parsed = paperTradeActionSchema.safeParse(body);
+  const parsed = paperTradeActionSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Parameter order tidak valid." },

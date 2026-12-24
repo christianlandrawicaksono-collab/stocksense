@@ -7,6 +7,7 @@ import { getMacroTickersServer } from "@/lib/market-server";
 import { buildLiveMarketBrief, buildMarketBriefPrompt } from "@/lib/news-brief";
 import { getLiveMarketNewsServer } from "@/lib/news-server";
 import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
+import { MAX_JSON_BYTES_AI, readJsonWithSizeLimit } from "@/lib/request-guard";
 import { newsBriefRequestSchema } from "@/lib/user-schemas";
 import { fetchGeminiMarketBriefCached } from "@/lib/yahoo-cache";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
@@ -38,8 +39,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rawBody: unknown = await request.json().catch(() => ({}));
-    const parsed = newsBriefRequestSchema.safeParse(rawBody);
+    const bodyResult = await readJsonWithSizeLimit(request, MAX_JSON_BYTES_AI, {
+      allowEmptyObject: true,
+    });
+    if (!bodyResult.ok) {
+      return NextResponse.json(
+        { error: bodyResult.error },
+        { status: bodyResult.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const parsed = newsBriefRequestSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || "Payload ringkasan berita tidak valid." },
