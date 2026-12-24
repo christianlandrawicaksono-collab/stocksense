@@ -58,6 +58,7 @@ export const EditorialCursorField: React.FC = () => {
     let idleTimerId = 0;
     let isPressed = false;
     let rippleCursor = 0;
+    let lastTarget: EventTarget | null = null;
 
     const trail: TrailPoint[] = [];
 
@@ -197,28 +198,31 @@ export const EditorialCursorField: React.FC = () => {
       }
 
       const target = e.target as HTMLElement | null;
-      const isTextInput = Boolean(target?.closest("input, textarea, select"));
-      const interactive = target?.closest(
-        'button, a, [role="button"], [data-cursor-hint]'
-      ) as HTMLElement | null;
-      const hint = !isTextInput ? interactive?.getAttribute("data-cursor-hint") || "" : "";
+      if (target !== lastTarget) {
+        lastTarget = target;
+        const isTextInput = Boolean(target?.closest("input, textarea, select"));
+        const interactive = target?.closest(
+          'button, a, [role="button"], [data-cursor-hint]'
+        ) as HTMLElement | null;
+        const hint = !isTextInput ? interactive?.getAttribute("data-cursor-hint") || "" : "";
 
-      if (ringElRef.current) {
-        if (isTextInput) {
-          ringElRef.current.dataset.state = "hidden";
-        } else if (interactive) {
-          ringElRef.current.dataset.state = "interactive";
-        } else {
-          ringElRef.current.dataset.state = "idle";
+        if (ringElRef.current) {
+          if (isTextInput) {
+            ringElRef.current.dataset.state = "hidden";
+          } else if (interactive) {
+            ringElRef.current.dataset.state = "interactive";
+          } else {
+            ringElRef.current.dataset.state = "idle";
+          }
         }
-      }
 
-      if (hintElRef.current) {
-        if (hint) {
-          hintElRef.current.textContent = hint;
-          hintElRef.current.style.opacity = "1";
-        } else {
-          hintElRef.current.style.opacity = "0";
+        if (hintElRef.current) {
+          if (hint) {
+            hintElRef.current.textContent = hint;
+            hintElRef.current.style.opacity = "1";
+          } else {
+            hintElRef.current.style.opacity = "0";
+          }
         }
       }
     };
@@ -239,6 +243,7 @@ export const EditorialCursorField: React.FC = () => {
 
     const handleLeave = () => {
       isPressed = false;
+      lastTarget = null;
       if (idleTimerId) window.clearTimeout(idleTimerId);
       fieldOpacity.set(0);
       if (hintElRef.current) hintElRef.current.style.opacity = "0";
@@ -289,7 +294,7 @@ export const EditorialCursorField: React.FC = () => {
           ref={ringElRef}
           data-state="idle"
           data-pressed="false"
-          className="w-6 h-6 rounded-full border-[1.25px] border-[#1D1F23]/25 bg-[#0D7680]/[0.02] transition-[width,height,border-color,background-color,transform,opacity] duration-150 ease-out data-[state=interactive]:w-9 data-[state=interactive]:h-9 data-[state=interactive]:border-[#0D7680]/75 data-[state=interactive]:bg-[#0D7680]/[0.06] data-[state=hidden]:opacity-0 data-[pressed=true]:scale-75 data-[pressed=true]:border-[#990F3D]"
+          className="w-6 h-6 rounded-full border-[1.25px] border-[#1D1F23]/25 bg-[#0D7680]/[0.02] scale-100 transition-[border-color,background-color,transform,opacity] duration-150 ease-out data-[state=interactive]:data-[pressed=false]:scale-150 data-[state=interactive]:border-[#0D7680]/75 data-[state=interactive]:bg-[#0D7680]/[0.06] data-[state=hidden]:opacity-0 data-[pressed=true]:scale-75 data-[pressed=true]:border-[#990F3D]"
         />
         <span
           ref={hintElRef}

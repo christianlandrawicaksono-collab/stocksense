@@ -117,6 +117,8 @@ export const metadata: Metadata = {
   },
 };
 
+const CANVAS_PREPAINT_THEME_SCRIPT = `(function(){try{var p=new URLSearchParams(location.search);if(p.get("mode")!=="canvas")return;var r=localStorage.getItem("stocksense_research_canvas_v1");if(!r)return;var d=JSON.parse(r);var b=d&&Array.isArray(d.boards)&&d.boards;if(!b||!b.length)return;var a=b.find(function(x){return x&&x.id===d.activeBoardId})||b[0];if(a&&a.theme==="obsidian"){document.documentElement.setAttribute("data-canvas-theme","obsidian");}}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -125,8 +127,14 @@ export default function RootLayout({
   return (
     <html
       lang="id"
+      suppressHydrationWarning
       className={`${plexSans.variable} ${plexMono.variable} ${literata.variable} h-full antialiased`}
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{ __html: CANVAS_PREPAINT_THEME_SCRIPT }}
+        />
+      </head>
       <body className="min-h-full flex flex-col font-sans selection:bg-[#1E7B85]/20">
         <UserDataProvider>{children}</UserDataProvider>
       </body>

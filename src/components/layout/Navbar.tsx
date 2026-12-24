@@ -183,7 +183,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header
-      className={`sticky top-0 z-40 w-full transition-colors border-b ${isLight
+      className={`canvas-navbar sticky top-0 z-40 w-full transition-colors border-b ${isLight
           ? "bg-[#FBFBFA]/95 border-[#E5E5DC] text-[#1A1C1E]"
           : "bg-[#0A0D14]/95 border-[#1A2230] text-slate-100"
         } backdrop-blur-md`}
@@ -199,13 +199,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             />
             <div className="flex items-baseline space-x-2 min-w-0">
               <span
-                className={`hidden min-[460px]:inline-block font-serif font-semibold text-base sm:text-[17px] tracking-[0.01em] shrink-0 ${isLight ? "text-[#1A1C1E]" : "text-[#F5F2EB]"
+                className={`canvas-navbar-brand hidden min-[460px]:inline-block font-serif font-semibold text-base sm:text-[17px] tracking-[0.01em] shrink-0 ${isLight ? "text-[#1A1C1E]" : "text-[#F5F2EB]"
                   }`}
               >
                 StocksSense
               </span>
               <span
-                className={`hidden xl:inline-block truncate text-xs font-sans ${isLight ? "text-[#5A6068]" : "text-slate-400"
+                className={`canvas-navbar-subtitle hidden xl:inline-block truncate text-xs font-sans ${isLight ? "text-[#5A6068]" : "text-slate-400"
                   }`}
               >
                 Riset pasar modal Indonesia
@@ -236,7 +236,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       ? "bg-amber-500/12 hover:bg-amber-500/20 text-amber-800 border-amber-500/45"
                       : "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40"
                     : isLight
-                    ? "bg-[#EFEFEA] hover:bg-[#E5E5DC] text-[#5A6068] border-[#D5D5CA]"
+                    ? "canvas-navbar-surface bg-[#EFEFEA] hover:bg-[#E5E5DC] text-[#5A6068] border-[#D5D5CA]"
                     : "bg-[#111622] hover:bg-[#1A2230] text-slate-300 border-[#1E2736]"
                 }`}
                 title="Pusat Sinyal: Alert Harga/Volume, Target Beli Watchlist, Order Pending, & Berita"
@@ -1060,7 +1060,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Toggle Berita / Terminal / Canvas permanen */}
             <div
               className={`flex items-center p-0.5 rounded border ${isLight
-                  ? "bg-[#EFEFEA] border-[#D8D8CF]"
+                  ? "canvas-navbar-surface bg-[#EFEFEA] border-[#D8D8CF]"
                   : "bg-[#111622] border-[#1E2736]"
                 }`}
             >
@@ -1070,7 +1070,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-1.5 min-[430px]:px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "berita"
                     ? "bg-[#1E7B85] text-white shadow-sm"
                     : isLight
-                      ? "text-[#5A6068] hover:text-[#1A1C1E]"
+                      ? "canvas-navbar-tab-inactive text-[#5A6068] hover:text-[#1A1C1E]"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
               >
@@ -1084,7 +1084,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`relative min-h-[36px] sm:min-h-[40px] flex items-center space-x-1 sm:space-x-1.5 px-1.5 min-[430px]:px-2 sm:px-3 py-1.5 sm:py-2 rounded text-xs font-sans font-medium transition ${currentMode === "terminal"
                     ? "bg-[#1E7B85] text-white shadow-sm"
                     : isLight
-                      ? "text-[#5A6068] hover:text-[#1A1C1E]"
+                      ? "canvas-navbar-tab-inactive text-[#5A6068] hover:text-[#1A1C1E]"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
               >

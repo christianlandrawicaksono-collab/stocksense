@@ -105,18 +105,87 @@ body::-webkit-scrollbar {
   outline-offset: 2px;
 }
 
-/* Directional editorial link underline sweep (compositor-only scaleX) */
-.editorial-link-sweep {
-  background-image: linear-gradient(#1E7B85, #1E7B85);
-  background-size: 0% 1.5px;
-  background-position: 0% 100%;
-  background-repeat: no-repeat;
-  transition: background-size 280ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms ease;
+/* Pre-hydration Canvas Obsidian theme sync (prevents Warm Desk SSR flash on reload) */
+html[data-canvas-theme="obsidian"],
+html[data-canvas-theme="obsidian"] body,
+html[data-canvas-theme="obsidian"] .canvas-page-shell {
+  background-color: #080A0F !important;
+  color: #F1F5F9 !important;
 }
 
-.editorial-link-sweep:hover,
-.group:hover .editorial-link-sweep {
-  background-size: 100% 1.5px;
+html[data-canvas-theme="obsidian"] .canvas-chunk-fallback {
+  background-color: #090C12 !important;
+  color: #94A3B8 !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-navbar {
+  background-color: rgba(10, 13, 20, 0.95) !important;
+  border-color: #1A2230 !important;
+  color: #F1F5F9 !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-navbar-brand {
+  color: #F5F2EB !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-navbar-subtitle {
+  color: #94A3B8 !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-navbar-surface {
+  background-color: #111622 !important;
+  border-color: #1E2736 !important;
+  color: #CBD5E1 !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-navbar-tab-inactive {
+  color: #94A3B8 !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-logo-accent-stroke {
+  stroke: #2DD4BF !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-logo-accent-fill {
+  fill: #2DD4BF !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-logo-ink-stroke {
+  stroke: #F5F2EB !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-logo-ink-fill {
+  fill: #F5F2EB !important;
+}
+
+html[data-canvas-theme="obsidian"] .canvas-logo-plate {
+  fill: #0B1019 !important;
+}
+
+/* Directional editorial link underline sweep (compositor-only scaleX) */
+.editorial-link-sweep {
+  position: relative;
+  display: inline-block;
+  transition: color 200ms ease;
+}
+
+.editorial-link-sweep::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  background-color: #1E7B85;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.editorial-link-sweep:hover::after,
+.group:hover .editorial-link-sweep::after {
+  transform: scaleX(1);
 }
 
 /* Running marquee strip for MarketTicker */

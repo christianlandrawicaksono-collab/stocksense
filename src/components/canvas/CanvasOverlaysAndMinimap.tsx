@@ -99,7 +99,11 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
                 : "bg-[#111622]/95 border-[#223045]"
             }`}
           >
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#2DD4BF]">
+            <p
+              className={`font-mono text-[10px] uppercase tracking-[0.18em] ${
+                isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"
+              }`}
+            >
               Meja Investigasi Kosong
             </p>
             <h2 className="text-base font-semibold">Mulai rangkai benang merah riset pasar</h2>
@@ -300,7 +304,10 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
                 : "bg-[#111622]/94 border-[#253349] text-slate-100 hover:border-[#2DD4BF]"
             }`}
           >
-            <span className="text-[#1E7B85] dark:text-[#2DD4BF] font-bold" aria-hidden="true">
+            <span
+              className={`${isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"} font-bold`}
+              aria-hidden="true"
+            >
               {cluster.arrow}
             </span>
             <span className="tnum">
@@ -340,7 +347,11 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
               : "bg-[#0D131E]/96 border-[#2DD4BF]/45 text-slate-100"
           }`}
         >
-          <span className="font-mono font-semibold text-[11px] text-[#1E7B85] dark:text-[#2DD4BF] tnum">
+          <span
+            className={`font-mono font-semibold text-[11px] tnum ${
+              isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"
+            }`}
+          >
             {selectedCount} kartu
           </span>
           {onWrapSelectionInZone && (
@@ -494,7 +505,9 @@ export const CanvasOverlaysAndMinimap: React.FC<CanvasOverlaysAndMinimapProps> =
             }`}
             title="Sesuaikan tampilan ke semua kartu"
           >
-            <Maximize2 className="w-3 h-3 text-[#2DD4BF]" />
+            <Maximize2
+              className={`w-3 h-3 ${isWarm ? "text-[#0D7680]" : "text-[#2DD4BF]"}`}
+            />
             <span>Fit All</span>
           </button>
         </div>

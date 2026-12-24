@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LiveMarketNewsItem } from "@/types/market";
 
 vi.mock("@/components/auth/UserDataProvider", () => ({
@@ -35,8 +35,24 @@ const BASE_STORY: LiveMarketNewsItem = {
 };
 
 describe("NewsReaderDrawer keyboard guards, focus trap, and catalyst caching", () => {
+  const originalSpeechSynthesis = window.speechSynthesis;
+  const originalSpeechSynthesisUtterance = window.SpeechSynthesisUtterance;
+
   beforeEach(() => {
     getCatalystsLedgerMock.mockClear();
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      writable: true,
+      value: originalSpeechSynthesis,
+    });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      configurable: true,
+      writable: true,
+      value: originalSpeechSynthesisUtterance,
+    });
   });
 
   it("ignores browser Alt+Arrow navigation shortcuts while allowing plain Arrow navigation", () => {
@@ -106,5 +122,73 @@ describe("NewsReaderDrawer keyboard guards, focus trap, and catalyst caching", (
 
     fireEvent.keyDown(window, { key: "Tab" });
     expect(document.activeElement).toBe(closeBtn);
+  });
+
+  it("handles catalyst fetch rejection gracefully without staying stuck in loading state", async () => {
+    getCatalystsLedgerMock.mockRejectedValueOnce(new Error("offline"));
+
+    render(
+      <NewsReaderDrawer
+        story={{
+          ...BASE_STORY,
+          id: "story-reject-1",
+          title: "Pembaruan Operasional Harian ADRO",
+          summary: "Ringkasan operasional rutin tanpa agenda aksi korporasi.",
+          tickers: ["ADRO"],
+        }}
+        storyIndex={0}
+        totalStories={1}
+        watchlistSet={new Set()}
+        onClose={vi.fn()}
+        onNavigateStory={vi.fn()}
+        onSelectStockFromNews={vi.fn()}
+      />
+    );
+
+    expect(
+      await screen.findByText(/Belum ada jadwal dividen, RUPS, atau rilis laba terdekat/i)
+    ).toBeInTheDocument();
+  });
+
+  it("stops speech synthesis when Escape closes the drawer", () => {
+    const cancelMock = vi.fn();
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      writable: true,
+      value: {
+        cancel: cancelMock,
+        pause: vi.fn(),
+        resume: vi.fn(),
+        speak: vi.fn(),
+        getVoices: vi.fn().mockReturnValue([]),
+      },
+    });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      configurable: true,
+      writable: true,
+      value: class MockUtterance {
+        text: string;
+        constructor(text: string) {
+          this.text = text;
+        }
+      },
+    });
+    const onClose = vi.fn();
+
+    render(
+      <NewsReaderDrawer
+        story={{ ...BASE_STORY, id: "story-escape-tts" }}
+        storyIndex={0}
+        totalStories={1}
+        watchlistSet={new Set()}
+        onClose={onClose}
+        onNavigateStory={vi.fn()}
+        onSelectStockFromNews={vi.fn()}
+      />
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(cancelMock).toHaveBeenCalled();
   });
 });

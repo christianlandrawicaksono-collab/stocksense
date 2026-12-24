@@ -603,9 +603,11 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                   <div className="relative h-2 rounded-full bg-white/[0.07] overflow-hidden">
                     <motion.div
                       initial={false}
-                      animate={{ width: `${snowflakeData.pos52Pct}%` }}
+                      animate={{
+                        scaleX: Math.max(0, Math.min(1, snowflakeData.pos52Pct / 100)),
+                      }}
                       transition={SPRING_GAUGE}
-                      className="h-full rounded-full bg-gradient-to-r from-[#EF4444] via-[#2DD4BF] to-[#22C55E]"
+                      className="w-full h-full origin-left rounded-full bg-gradient-to-r from-[#EF4444] via-[#2DD4BF] to-[#22C55E]"
                     />
                   </div>
                   <div className="flex items-center justify-between text-[10px] font-mono tnum text-slate-400">
@@ -762,10 +764,12 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                 <div className="absolute inset-0 rounded-full bg-gradient-to-r from-[#EF4444]/60 via-slate-500/40 to-[#22C55E]/60" />
                 <motion.div
                   initial={false}
-                  animate={{ left: `${araArb.positionPct}%` }}
+                  animate={{ x: `${araArb.positionPct}%` }}
                   transition={SPRING_GAUGE}
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white border-2 border-[#2DD4BF] shadow"
-                />
+                  className="absolute inset-0 pointer-events-none"
+                >
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white border-2 border-[#2DD4BF] shadow block" />
+                </motion.div>
               </div>
 
               <div className="flex items-center justify-between text-[9.5px] text-slate-400">

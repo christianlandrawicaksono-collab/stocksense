@@ -475,14 +475,17 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
 
       if (e.key === "Escape") {
         if (readerNewsStory) {
+          e.preventDefault();
           setReaderNewsStory(null);
           return;
         }
         if (isSearchOpen) {
+          e.preventDefault();
           setIsSearchOpen(false);
           return;
         }
         if (insertDrawer.open) {
+          e.preventDefault();
           setInsertDrawer((prev) => ({ ...prev, open: false }));
           return;
         }
