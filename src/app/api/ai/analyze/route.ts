@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
 import { generateWithGeminiFallback } from "@/lib/gemini-client";
 import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
+import { MAX_JSON_BYTES_AI, readJsonWithSizeLimit } from "@/lib/request-guard";
 import { aiAnalyzeRequestSchema } from "@/lib/user-schemas";
 import {
   buildBuiltinSynthesis,
@@ -78,8 +79,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rawBody = await request.json();
-    const parsed = aiAnalyzeRequestSchema.safeParse(rawBody);
+    const bodyResult = await readJsonWithSizeLimit(request, MAX_JSON_BYTES_AI);
+    if (!bodyResult.ok) {
+      return NextResponse.json(
+        { error: bodyResult.error },
+        { status: bodyResult.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const parsed = aiAnalyzeRequestSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || "Payload pertanyaan analisis tidak valid." },

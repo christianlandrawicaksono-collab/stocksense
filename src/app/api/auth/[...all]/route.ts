@@ -2,6 +2,15 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { toNextJsHandler } from "better-auth/next-js";
 import { getAuth, isAuthConfigured } from "@/lib/auth";
 
+let cachedAuthHandler: ReturnType<typeof toNextJsHandler> | null = null;
+
+function getAuthHandler() {
+  if (!cachedAuthHandler) {
+    cachedAuthHandler = toNextJsHandler(getAuth());
+  }
+  return cachedAuthHandler;
+}
+
 export async function GET(request: NextRequest) {
   await connection();
   if (!isAuthConfigured()) {
@@ -17,8 +26,7 @@ export async function GET(request: NextRequest) {
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
-  const handler = toNextJsHandler(getAuth());
-  return handler.GET(request);
+  return getAuthHandler().GET(request);
 }
 
 export async function POST(request: NextRequest) {
@@ -29,6 +37,5 @@ export async function POST(request: NextRequest) {
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
-  const handler = toNextJsHandler(getAuth());
-  return handler.POST(request);
+  return getAuthHandler().POST(request);
 }

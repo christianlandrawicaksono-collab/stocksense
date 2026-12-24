@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeClampedPngDimensions,
+  MAX_PNG_DIMENSION,
+  MAX_PNG_PIXELS,
   serializeBoardToSvg,
   setCachedCanvasStockHistory,
 } from "@/lib/canvas-export";
@@ -106,5 +109,28 @@ describe("canvas-export SVG serializer", () => {
     expect(yahooSvg.svg).toContain(">INV<");
     // BMRI has no cached Yahoo history in this test -> honest unavailable message, not fabricated chart
     expect(yahooSvg.svg).toContain("Grafik BMRI belum tersedia");
+  });
+
+  it("clamps oversized PNG export dimensions while preserving full requested scale for normal boards", () => {
+    const normal = computeClampedPngDimensions(1200, 800, 2);
+    expect(normal).toEqual({
+      canvasWidth: 2400,
+      canvasHeight: 1600,
+      effectiveScale: 2,
+      wasClamped: false,
+    });
+
+    const ultraWide = computeClampedPngDimensions(10_000, 1200, 2);
+    expect(ultraWide.wasClamped).toBe(true);
+    expect(ultraWide.canvasWidth).toBeLessThanOrEqual(MAX_PNG_DIMENSION);
+    expect(ultraWide.canvasHeight).toBeLessThanOrEqual(MAX_PNG_DIMENSION);
+    expect(ultraWide.canvasWidth * ultraWide.canvasHeight).toBeLessThanOrEqual(MAX_PNG_PIXELS);
+    expect(ultraWide.effectiveScale).toBeCloseTo(MAX_PNG_DIMENSION / 10_000, 5);
+
+    const hugeSquare = computeClampedPngDimensions(6000, 6000, 2);
+    expect(hugeSquare.wasClamped).toBe(true);
+    expect(hugeSquare.canvasWidth).toBeLessThanOrEqual(MAX_PNG_DIMENSION);
+    expect(hugeSquare.canvasHeight).toBeLessThanOrEqual(MAX_PNG_DIMENSION);
+    expect(hugeSquare.canvasWidth * hugeSquare.canvasHeight).toBeLessThanOrEqual(MAX_PNG_PIXELS);
   });
 });

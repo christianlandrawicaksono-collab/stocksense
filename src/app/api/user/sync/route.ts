@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
+import { MAX_JSON_BYTES_SYNC, readJsonWithSizeLimit } from "@/lib/request-guard";
 import {
   getUserChartDrawings,
   getUserNewsBookmarks,
@@ -25,17 +27,25 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "user-sync",
+    identifier: `user:${auth.user.id}`,
+    limit: 6,
+    windowSeconds: 600,
+    errorMessage: "Terlalu banyak permintaan sinkronisasi dalam 10 menit. Coba lagi sebentar.",
+  });
+  if (rateLimited) return rateLimited;
+
+  const bodyResult = await readJsonWithSizeLimit(request, MAX_JSON_BYTES_SYNC);
+  if (!bodyResult.ok) {
     return NextResponse.json(
-      { error: "Format payload sinkronisasi tidak valid." },
-      { status: 400, headers: NO_STORE_HEADERS }
+      { error: bodyResult.error },
+      { status: bodyResult.status, headers: NO_STORE_HEADERS }
     );
   }
 
-  const parsed = guestSyncPayloadSchema.safeParse(body);
+  const parsed = guestSyncPayloadSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Data lokal tidak memenuhi format valid." },

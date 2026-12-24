@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, connection } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimit, enforceApiRateLimit } from "@/lib/rate-limit";
+import { MAX_JSON_BYTES_CANVAS, readJsonWithSizeLimit } from "@/lib/request-guard";
 import {
   createUserCanvasSnapshot,
   deleteUserCanvasSnapshot,
@@ -10,7 +11,7 @@ import { canvasShareCreateSchema, canvasShareSlugSchema } from "@/lib/user-schem
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, no-cache, must-revalidate" };
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   await connection();
   const auth = await getServerSession();
   if (!auth) {
@@ -19,6 +20,15 @@ export async function GET() {
       { status: 401, headers: NO_STORE_HEADERS }
     );
   }
+
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "canvas-share-read",
+    identifier: `user:${auth.user.id}`,
+    limit: 60,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
 
   try {
     const snapshots = await listUserCanvasSnapshots(auth.user.id);
@@ -63,17 +73,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  const bodyResult = await readJsonWithSizeLimit(request, MAX_JSON_BYTES_CANVAS);
+  if (!bodyResult.ok) {
     return NextResponse.json(
-      { error: "Format payload JSON tidak valid." },
-      { status: 400, headers: NO_STORE_HEADERS }
+      { error: bodyResult.error },
+      { status: bodyResult.status, headers: NO_STORE_HEADERS }
     );
   }
 
-  const parsed = canvasShareCreateSchema.safeParse(body);
+  const parsed = canvasShareCreateSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Struktur papan Research Canvas tidak valid." },
@@ -116,6 +124,15 @@ export async function DELETE(request: NextRequest) {
       { status: 401, headers: NO_STORE_HEADERS }
     );
   }
+
+  const rateLimited = await enforceApiRateLimit({
+    headers: request.headers,
+    namespace: "canvas-share-delete",
+    identifier: `user:${auth.user.id}`,
+    limit: 20,
+    windowSeconds: 60,
+  });
+  if (rateLimited) return rateLimited;
 
   const id = request.nextUrl.searchParams.get("id")?.trim() ?? "";
   const parsedSlug = canvasShareSlugSchema.safeParse(id);
