@@ -3,9 +3,11 @@ import { getServerSession } from "@/lib/auth-server";
 import { formatPersen } from "@/lib/format";
 import { generateWithGeminiFallback } from "@/lib/gemini-client";
 import { createEpistemicMeta } from "@/lib/epistemic";
+import { getMacroTickersServer } from "@/lib/market-server";
 import { buildLiveMarketBrief, buildMarketBriefPrompt } from "@/lib/news-brief";
 import { getLiveMarketNewsServer } from "@/lib/news-server";
 import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
+import { newsBriefRequestSchema } from "@/lib/user-schemas";
 import { fetchGeminiMarketBriefCached } from "@/lib/yahoo-cache";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 
@@ -36,59 +38,37 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      items?: LiveMarketNewsItem[];
-      macroTickers?: MarketTickerItem[];
-      customApiKey?: string;
-    };
+    const rawBody: unknown = await request.json().catch(() => ({}));
+    const parsed = newsBriefRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Payload ringkasan berita tidak valid." },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
-    const customApiKey = typeof body.customApiKey === "string" ? body.customApiKey.trim() : "";
+    const customApiKey = parsed.data.customApiKey || "";
     const serverApiKey = process.env.GEMINI_API_KEY?.trim() || "";
 
-    // Saat menggunakan GEMINI_API_KEY server + shared cache, selalu ambil feed berita
+    // Saat menggunakan GEMINI_API_KEY server + shared cache, selalu ambil berita & indikator makro
     // server-authoritative agar client tidak bisa melakukan prompt injection / cache poisoning.
-    const sanitizeClientItems = (raw: unknown): LiveMarketNewsItem[] => {
-      if (!Array.isArray(raw)) return [];
-      return raw
-        .filter((x): x is LiveMarketNewsItem => Boolean(x && typeof x === "object"))
-        .slice(0, 12)
-        .map((item) => ({
-          ...item,
-          title: typeof item.title === "string" ? item.title.replace(/[\r\n]+/g, " ").slice(0, 200) : "",
-          publisher:
-            typeof item.publisher === "string"
-              ? item.publisher.replace(/[\r\n]+/g, " ").slice(0, 60)
-              : "Berita Pasar",
-          sentiment: (
-            item.sentiment === "BULLISH" || item.sentiment === "BEARISH"
-              ? item.sentiment
-              : "NEUTRAL"
-          ) as LiveMarketNewsItem["sentiment"],
-          tickers: Array.isArray(item.tickers)
-            ? item.tickers
-                .filter((t): t is string => typeof t === "string" && /^[A-Z]{2,5}$/.test(t))
-                .slice(0, 6)
-            : [],
-        }))
-        .filter((item) => item.title.length > 0);
-    };
+    let items: LiveMarketNewsItem[];
+    let macroTickers: MarketTickerItem[];
 
-    const rawClientItems = customApiKey ? sanitizeClientItems(body.items) : [];
-    const items = rawClientItems.length > 0 ? rawClientItems : await getLiveMarketNewsServer();
-
-    const macroTickers: MarketTickerItem[] = Array.isArray(body.macroTickers)
-      ? body.macroTickers
-          .filter((m): m is MarketTickerItem => Boolean(m && typeof m === "object"))
-          .slice(0, 6)
-          .map((m) => ({
-            symbol: typeof m.symbol === "string" ? m.symbol.replace(/[\r\n]+/g, " ").slice(0, 24) : "",
-            name: typeof m.name === "string" ? m.name.replace(/[\r\n]+/g, " ").slice(0, 40) : "",
-            value: typeof m.value === "string" ? m.value.replace(/[\r\n]+/g, " ").slice(0, 32) : "",
-            change: typeof m.change === "number" && Number.isFinite(m.change) ? m.change : 0,
-            isPositive: Boolean(m.isPositive),
-          }))
-          .filter((m) => m.symbol.length > 0 && m.value.length > 0)
-      : [];
+    if (customApiKey) {
+      items =
+        parsed.data.items.length > 0
+          ? parsed.data.items
+          : await getLiveMarketNewsServer();
+      macroTickers = parsed.data.macroTickers.slice(0, 6);
+    } else {
+      const [serverItems, serverMacro] = await Promise.all([
+        getLiveMarketNewsServer(),
+        getMacroTickersServer(),
+      ]);
+      items = serverItems;
+      macroTickers = serverMacro.tickers.slice(0, 6);
+    }
 
     const baseBrief = buildLiveMarketBrief(items, macroTickers);
     if (items.length === 0) {
@@ -130,7 +110,23 @@ export async function POST(request: NextRequest) {
           customApiKey
         );
         if (!directResult.ok) {
-          throw new Error(directResult.error);
+          console.warn(
+            "[API /api/news/brief] Direct Gemini API failed:",
+            directResult.error
+          );
+          const warning =
+            directResult.code === "timeout"
+              ? "Ringkasan AI melewati batas waktu; menampilkan sintesis langsung."
+              : directResult.status === 401 || directResult.status === 403
+              ? "API Key Gemini tidak valid atau ditolak; menampilkan sintesis langsung."
+              : "Ringkasan AI sedang tidak tersedia; menampilkan sintesis langsung.";
+          return NextResponse.json(
+            {
+              brief: baseBrief,
+              warning,
+            },
+            { headers: { "Cache-Control": "no-store" } }
+          );
         }
 
         return NextResponse.json(
@@ -169,17 +165,20 @@ export async function POST(request: NextRequest) {
         { headers: { "Cache-Control": "no-store" } }
       );
     } catch (aiErr: unknown) {
-      const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
+      console.warn("[API /api/news/brief] Cached Gemini brief failed:", aiErr);
       return NextResponse.json(
         {
           brief: baseBrief,
-          warning: `Ringkasan AI belum tersedia (${msg}); menampilkan sintesis langsung.`,
+          warning: "Ringkasan AI sedang tidak tersedia; menampilkan sintesis langsung.",
         },
         { headers: { "Cache-Control": "no-store" } }
       );
     }
   } catch (error: unknown) {
-    const errMsg = error instanceof Error ? error.message : "Invalid request payload";
-    return NextResponse.json({ error: errMsg }, { status: 400 });
+    console.error("[API /api/news/brief] Unexpected request error:", error);
+    return NextResponse.json(
+      { error: "Permintaan ringkasan berita tidak dapat diproses." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
   }
 }

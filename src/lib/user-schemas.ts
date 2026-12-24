@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AiMarketContext } from "./ai-context";
 import {
   defaultDrawingLabel,
   MAX_DRAWINGS_PER_TICKER,
@@ -6,6 +7,7 @@ import {
   type ChartDrawingsMap,
   type ChartHorizontalLine,
 } from "./chart-drawings";
+import type { EvidenceTier } from "./epistemic";
 import { MAX_BOOKMARKED_NEWS } from "./news-bookmarks";
 import { MAX_PENDING_ORDERS } from "./paper-orders";
 import { MAX_PAPER_HISTORY } from "./paper-trading";
@@ -377,6 +379,123 @@ export const guestSyncPayloadSchema = z.object({
   priceAlerts: z.array(priceAlertRuleSchema).max(MAX_PRICE_ALERTS).optional().default([]),
 });
 
+export const MAX_AI_WATCHLIST_PEERS = MAX_CUSTOM_WATCHLIST + 9;
+export const MAX_AI_MACRO_TICKERS = 20;
+export const MAX_AI_ALLOCATION_SUMMARY_LENGTH = 2400;
+
+function sanitizeSingleLineString(raw: string): string {
+  return raw.replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function sanitizeMultilineString(raw: string): string {
+  return raw
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]+/g, " ")
+    .trim();
+}
+
+const singleLineText = (maxLen: number, message?: string) =>
+  z.string().transform(sanitizeSingleLineString).pipe(z.string().max(maxLen, message));
+
+const requiredSingleLineText = (maxLen: number, message?: string) =>
+  z.string().transform(sanitizeSingleLineString).pipe(z.string().min(1, message).max(maxLen, message));
+
+const multilineText = (maxLen: number, message?: string) =>
+  z.string().transform(sanitizeMultilineString).pipe(z.string().max(maxLen, message));
+
+const evidenceTierSchema: z.ZodType<EvidenceTier> = z.enum([
+  "verified_live",
+  "open_feed_event",
+  "media_claim",
+  "scheduled_catalyst",
+  "model_estimate",
+  "not_observable",
+]);
+
+export const epistemicMetaSchema = z.object({
+  tier: evidenceTierSchema,
+  asOf: singleLineText(48),
+  sourceLabel: singleLineText(80),
+  methodNote: singleLineText(200).optional(),
+  unobservableReason: singleLineText(200).optional(),
+});
+
+const aiStockContextSchema = z.object({
+  ticker: idxTickerSchema,
+  name: requiredSingleLineText(120, "Nama emiten pada konteks AI tidak valid."),
+  sector: singleLineText(80),
+  price: z.number().finite().min(0).max(100_000_000),
+  changePercent: z.number().finite().min(-1000).max(1000),
+  peRatio: z.number().finite().min(-100_000).max(100_000),
+  historicalPeMean: z.number().finite().min(0).max(100_000),
+  targetMeanPrice: z.number().finite().min(0).max(100_000_000).optional(),
+  pbvRatio: z.number().finite().min(-10_000).max(10_000),
+  dividendYield: z.number().finite().min(0).max(1000),
+  roe: z.number().finite().min(-10_000).max(10_000).optional(),
+  der: z.number().finite().min(-10_000).max(10_000).optional(),
+  isLive: z.boolean().optional(),
+  isCurated: z.boolean().optional(),
+  isInWatchlist: z.boolean().optional(),
+  targetBuyPrice: z.number().finite().min(0).max(100_000_000).optional(),
+  watchlistNote: singleLineText(MAX_WATCHLIST_NOTE_LENGTH).optional(),
+  strengths: z.array(singleLineText(240)).max(8).optional(),
+  risks: z.array(singleLineText(240)).max(8).optional(),
+  epistemic: epistemicMetaSchema.optional(),
+});
+
+const aiPeerContextItemSchema = z.object({
+  ticker: idxTickerSchema,
+  sector: singleLineText(80),
+  price: z.number().finite().min(0).max(100_000_000),
+  changePercent: z.number().finite().min(-1000).max(1000),
+  peRatio: z.number().finite().min(-100_000).max(100_000),
+  pbvRatio: z.number().finite().min(-10_000).max(10_000),
+  dividendYield: z.number().finite().min(0).max(1000),
+  isLive: z.boolean().optional(),
+  isInCustomWatchlist: z.boolean().optional(),
+  targetBuyPrice: z.number().finite().min(0).max(100_000_000).optional(),
+  watchlistNote: singleLineText(MAX_WATCHLIST_NOTE_LENGTH).optional(),
+  epistemic: epistemicMetaSchema.optional(),
+});
+
+const aiArticleContextSchema = z.object({
+  title: requiredSingleLineText(300, "Judul artikel pada konteks AI tidak valid."),
+  category: singleLineText(40),
+  catalyst: singleLineText(240),
+  summary: multilineText(1200),
+  overallImpact: singleLineText(300),
+  isLive: z.boolean().optional(),
+  publisher: singleLineText(120).optional(),
+  publishedWib: singleLineText(64).optional(),
+  link: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine(isSafeHttpUrl, "URL artikel harus menggunakan protokol http:// atau https://.")
+    .optional(),
+  tickers: z.array(idxTickerSchema).max(6).optional(),
+  epistemic: epistemicMetaSchema.optional(),
+});
+
+const aiMacroContextItemSchema = z.object({
+  symbol: requiredSingleLineText(24, "Simbol makro tidak valid."),
+  value: requiredSingleLineText(32, "Nilai makro tidak valid."),
+  change: z.number().finite().min(-1000).max(1000),
+  epistemic: epistemicMetaSchema.optional(),
+});
+
+export const aiMarketContextSchema: z.ZodType<AiMarketContext> = z.object({
+  mode: z.enum(["berita", "terminal"]).optional(),
+  provider: z.enum(["illustrative", "yahoo"]).optional(),
+  stock: aiStockContextSchema.optional(),
+  watchlistPeers: z.array(aiPeerContextItemSchema).max(MAX_AI_WATCHLIST_PEERS).optional(),
+  customWatchlist: z.array(idxTickerSchema).max(MAX_CUSTOM_WATCHLIST).optional(),
+  allocationSummary: multilineText(MAX_AI_ALLOCATION_SUMMARY_LENGTH).optional(),
+  article: aiArticleContextSchema.optional(),
+  macroTickers: z.array(aiMacroContextItemSchema).max(MAX_AI_MACRO_TICKERS).optional(),
+  epistemic: epistemicMetaSchema.optional(),
+});
+
 export const aiAnalyzeRequestSchema = z.object({
   prompt: z
     .string()
@@ -393,9 +512,58 @@ export const aiAnalyzeRequestSchema = z.object({
     .max(16)
     .optional(),
   customApiKey: z.string().trim().max(200).optional(),
-  context: z.unknown().optional(),
+  context: aiMarketContextSchema.optional(),
+});
+
+const newsCategoryEnumSchema = z.enum([
+  "CORPORATE",
+  "MONETARY_CURRENCY",
+  "GLOBAL_MACRO",
+  "DOMESTIC_POLITICS",
+  "COMMODITIES",
+]);
+
+const newsBriefItemSchema = z.object({
+  id: singleLineText(160).optional().default(""),
+  title: requiredSingleLineText(240, "Judul berita tidak valid."),
+  link: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((v) => v === "" || isSafeHttpUrl(v), "URL berita harus menggunakan http:// atau https://.")
+    .optional()
+    .default(""),
+  publisher: singleLineText(80).optional().default("Berita Pasar"),
+  sourceDomain: singleLineText(160).optional(),
+  imageUrl: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((v) => v === "" || isSafeHttpUrl(v), "URL gambar harus menggunakan http:// atau https://.")
+    .optional(),
+  publishedAt: singleLineText(64).optional().default(""),
+  publishedWib: singleLineText(64).optional().default(""),
+  summary: multilineText(600).optional().default(""),
+  category: newsCategoryEnumSchema.optional().default("CORPORATE"),
+  sentiment: z.enum(["BULLISH", "BEARISH", "NEUTRAL"]).optional().default("NEUTRAL"),
+  tickers: z.array(idxTickerSchema).max(6).optional().default([]),
+});
+
+const newsBriefMacroItemSchema = z.object({
+  symbol: requiredSingleLineText(24, "Simbol indikator makro tidak valid."),
+  name: singleLineText(64).optional().default(""),
+  value: requiredSingleLineText(32, "Nilai indikator makro tidak valid."),
+  change: z.number().finite().min(-1000).max(1000).optional().default(0),
+  isPositive: z.boolean().optional().default(false),
+});
+
+export const newsBriefRequestSchema = z.object({
+  items: z.array(newsBriefItemSchema).max(12).optional().default([]),
+  macroTickers: z.array(newsBriefMacroItemSchema).max(MAX_AI_MACRO_TICKERS).optional().default([]),
+  customApiKey: z.string().trim().max(200).optional(),
 });
 
 export type PaperTradeActionInput = z.infer<typeof paperTradeActionSchema>;
 export type PaperPendingOrderInput = z.infer<typeof paperPendingOrderSchema>;
 export type GuestSyncPayloadInput = z.infer<typeof guestSyncPayloadSchema>;
+export type NewsBriefRequestInput = z.infer<typeof newsBriefRequestSchema>;
