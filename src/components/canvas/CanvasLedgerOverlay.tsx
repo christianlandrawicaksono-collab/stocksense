@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
@@ -29,6 +29,7 @@ import {
 } from "@/lib/research-canvas";
 import type { MarketTickerItem } from "@/types/market";
 import { EDGE_RELATION_META, EVIDENCE_UI_META, RAIL_FOCUS_RING } from "./canvasConstants";
+import { useDialogFocusTrap } from "./useDialogFocusTrap";
 
 interface CanvasLedgerOverlayProps {
   isOpen: boolean;
@@ -90,6 +91,22 @@ export const CanvasLedgerOverlay: React.FC<CanvasLedgerOverlayProps> = ({
 }) => {
   const shouldReduceMotion = useReducedMotion() ?? false;
   const [searchQuery, setSearchQuery] = useState("");
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useDialogFocusTrap({
+    isOpen,
+    containerRef: dialogRef,
+    initialFocusRef: searchInputRef,
+    onEscape: (event) => {
+      event.preventDefault();
+      if (activeTickerFilter !== null) {
+        onChangeTickerFilter(null);
+      } else {
+        onClose();
+      }
+    },
+  });
 
   const macroBySymbol = useMemo(
     () => new Map(macroTickers.map((m) => [m.symbol.trim().toUpperCase(), m])),
@@ -139,6 +156,8 @@ export const CanvasLedgerOverlay: React.FC<CanvasLedgerOverlayProps> = ({
           }`}
         >
           <motion.section
+            ref={dialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={`The Ledger — ${boardTitle}`}
@@ -231,6 +250,7 @@ export const CanvasLedgerOverlay: React.FC<CanvasLedgerOverlayProps> = ({
                 >
                   <Search className="w-3.5 h-3.5 opacity-55 shrink-0" aria-hidden="true" />
                   <input
+                    ref={searchInputRef}
                     id="canvas-ledger-search"
                     name="canvasLedgerSearch"
                     type="text"

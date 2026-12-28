@@ -474,6 +474,7 @@ export const ResearchCanvasWorkspace: React.FC<ResearchCanvasWorkspaceProps> = (
       }
 
       if (e.key === "Escape") {
+        if (e.defaultPrevented) return;
         if (readerNewsStory) {
           e.preventDefault();
           setReaderNewsStory(null);

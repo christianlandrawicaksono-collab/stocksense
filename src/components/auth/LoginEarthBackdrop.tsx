@@ -1,8 +1,30 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { computeSunDirectionLocal, latLonToSphereCoords } from "@/lib/globe-math";
+
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function subscribeReducedMotion(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mq = window.matchMedia(REDUCED_MOTION_QUERY);
+  mq.addEventListener("change", onStoreChange);
+  return () => mq.removeEventListener("change", onStoreChange);
+}
+
+function getReducedMotionSnapshot(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+function getReducedMotionServerSnapshot(): boolean {
+  return false;
+}
 
 interface LoginEarthBackdropProps {
   reducedMotion?: boolean;
@@ -218,6 +240,13 @@ export const LoginEarthBackdrop: React.FC<LoginEarthBackdropProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const enteringRef = useRef<boolean>(isEnteringAuth);
   const [webglFailed, setWebglFailed] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
+  const systemReducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    getReducedMotionServerSnapshot
+  );
+  const effectiveReducedMotion = reducedMotion || systemReducedMotion;
 
   useEffect(() => {
     enteringRef.current = isEnteringAuth;
@@ -465,15 +494,17 @@ export const LoginEarthBackdrop: React.FC<LoginEarthBackdropProps> = ({
     window.addEventListener("pointermove", handleWindowPointerMove, { passive: true });
     window.addEventListener("pointerup", handleWindowPointerUp);
 
-    // Render Loop (auto-pause saat tab tidak aktif)
+    // Render Loop (auto-pause saat tab hidden, keluar viewport, atau GPU context lost)
     let rafId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
+    let isContextLost = false;
+    let isInView = true;
 
     const renderFrame = (now: number) => {
-      if (document.hidden) {
+      rafId = 0;
+      if (document.hidden || !isInView || isContextLost) {
         lastTime = now;
-        rafId = window.requestAnimationFrame(renderFrame);
         return;
       }
 
@@ -482,11 +513,11 @@ export const LoginEarthBackdrop: React.FC<LoginEarthBackdropProps> = ({
       elapsed += dt;
 
       // Micro-parallax lembut (melunak ketika kursor berada di atas kartu login)
-      const parallaxGain = reducedMotion ? 0 : isOverCard ? 0.045 : 0.14;
+      const parallaxGain = effectiveReducedMotion ? 0 : isOverCard ? 0.045 : 0.14;
       smoothPointerX += (targetPointerX * parallaxGain - smoothPointerX) * Math.min(1, dt * 4.5);
       smoothPointerY += (targetPointerY * parallaxGain - smoothPointerY) * Math.min(1, dt * 4.5);
 
-      if (!reducedMotion && !isDragging) {
+      if (!effectiveReducedMotion && !isDragging) {
         // Rotasi bumi sangat tenang + peluruhan inersia pasca drag
         earthGroup.rotation.y += dt * 0.042 + dragVelX;
         dragVelX *= 0.92;
@@ -517,14 +548,78 @@ export const LoginEarthBackdrop: React.FC<LoginEarthBackdropProps> = ({
       rafId = window.requestAnimationFrame(renderFrame);
     };
 
-    if (reducedMotion) {
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const startLoop = () => {
+      if (effectiveReducedMotion || isContextLost || !isInView || document.hidden || rafId !== 0) {
+        return;
+      }
+      lastTime = performance.now();
+      rafId = window.requestAnimationFrame(renderFrame);
+    };
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      isContextLost = true;
+      stopLoop();
+      setContextLost(true);
+    };
+
+    const handleContextRestored = () => {
+      isContextLost = false;
+      setContextLost(false);
+      handleResize();
+      if (effectiveReducedMotion) {
+        renderer.render(scene, camera);
+      } else {
+        startLoop();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else if (!effectiveReducedMotion) {
+        startLoop();
+      }
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        isInView = Boolean(entries[0]?.isIntersecting);
+        if (!isInView) {
+          stopLoop();
+        } else if (!effectiveReducedMotion) {
+          startLoop();
+        }
+      },
+      { threshold: 0.01 }
+    );
+    io.observe(container);
+
+    renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
+    renderer.domElement.addEventListener("webglcontextrestored", handleContextRestored);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    if (effectiveReducedMotion) {
       // Render sekali saja (tetap tampilkan bumi siang-malam real-time tanpa animasi gerak)
-      const checkTexReady = window.setTimeout(() => renderer.render(scene, camera), 350);
+      const checkTexReady = window.setTimeout(() => {
+        if (!isContextLost) renderer.render(scene, camera);
+      }, 350);
       renderer.render(scene, camera);
       return () => {
         window.clearTimeout(checkTexReady);
         window.clearInterval(sunInterval);
+        io.disconnect();
         resizeObserver.disconnect();
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
+        renderer.domElement.removeEventListener("webglcontextrestored", handleContextRestored);
         renderer.domElement.removeEventListener("pointerdown", handleCanvasPointerDown);
         window.removeEventListener("pointermove", handleWindowPointerMove);
         window.removeEventListener("pointerup", handleWindowPointerUp);
@@ -533,39 +628,47 @@ export const LoginEarthBackdrop: React.FC<LoginEarthBackdropProps> = ({
       };
     }
 
-    rafId = window.requestAnimationFrame(renderFrame);
+    startLoop();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      stopLoop();
       window.clearInterval(sunInterval);
+      io.disconnect();
       resizeObserver.disconnect();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
+      renderer.domElement.removeEventListener("webglcontextrestored", handleContextRestored);
       renderer.domElement.removeEventListener("pointerdown", handleCanvasPointerDown);
       window.removeEventListener("pointermove", handleWindowPointerMove);
       window.removeEventListener("pointerup", handleWindowPointerUp);
       for (const d of disposables) d.dispose();
       renderer.dispose();
     };
-  }, [reducedMotion]);
-
-  if (webglFailed) {
-    return (
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
-        style={{
-          background:
-            "radial-gradient(circle at 74% 56%, rgba(45, 212, 191, 0.22) 0%, rgba(16, 54, 72, 0.42) 24%, rgba(8, 10, 15, 0.96) 56%)",
-        }}
-      />
-    );
-  }
+  }, [effectiveReducedMotion]);
 
   return (
-    <div
-      ref={containerRef}
-      data-cursor-hint="Drag · Putar Bumi"
-      aria-label="Visualisasi Bumi 3D Siang-Malam Real-Time"
-      className="fixed inset-0 z-0 overflow-hidden"
-    />
+    <>
+      {(webglFailed || contextLost) && (
+        <div
+          aria-hidden="true"
+          data-testid="login-earth-fallback"
+          className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+          style={{
+            background:
+              "radial-gradient(circle at 74% 56%, rgba(45, 212, 191, 0.22) 0%, rgba(16, 54, 72, 0.42) 24%, rgba(8, 10, 15, 0.96) 56%)",
+          }}
+        />
+      )}
+      {!webglFailed && (
+        <div
+          ref={containerRef}
+          data-cursor-hint="Drag · Putar Bumi"
+          aria-label="Visualisasi Bumi 3D Siang-Malam Real-Time"
+          className={`fixed inset-0 z-0 overflow-hidden ${
+            contextLost ? "opacity-0 pointer-events-none" : ""
+          }`}
+        />
+      )}
+    </>
   );
 };

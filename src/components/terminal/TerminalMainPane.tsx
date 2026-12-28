@@ -39,6 +39,7 @@ import { TerminalSpotlightCard } from "./terminalMotion";
 import { TerminalOriginNewsBanner } from "./TerminalOriginNewsBanner";
 import { TerminalTabsBar } from "./TerminalTabsBar";
 import { useStockAnalysisData } from "./useStockAnalysisData";
+import { WorkspaceErrorBoundary } from "@/components/layout/WorkspaceErrorBoundary";
 
 const TimeMachine3DPane = dynamic(
   () => import("./TimeMachine3DPane").then((m) => m.TimeMachine3DPane),
@@ -525,30 +526,37 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             notationAssessment={notationAssessment}
           />
 
-          <LightweightPriceChart
-            ticker={selectedTicker}
-            points={historyPoints}
-            timeframe={chartTf}
-            onTimeframeChange={(tf) => updateChartPreferencesStorage({ timeframe: tf })}
-            provider={provider}
-            isFallback={isHistoryFallback}
-            isLoading={isHistoryLoading}
-            currentPrice={quote?.price ?? stock.currentPrice}
-            quoteOpen={quote?.open}
-            quoteDayHigh={quote?.dayHigh}
-            quoteDayLow={quote?.dayLow}
-            marketState={quote?.marketState ?? (marketStatus?.isOpen ? "OPEN" : "CLOSED")}
-            changePercent={quote?.changePercent ?? stock.change1D}
-            lastUpdated={quote?.lastUpdated || marketStatus?.formattedTime}
-            fairValuePrice={targetMeanPrice}
-            targetBuyPrice={activeEntryMeta?.targetBuyPrice}
-            catalystEvents={chartCatalystEvents}
-            liveNewsItems={combinedTickerLiveNews}
-            error={effectiveHistoryError}
-            onRetry={handleRetry}
-            onApplyTradeSetup={onApplySetupToRiskDesk}
-            customWatchlist={customWatchlist}
-          />
+          <WorkspaceErrorBoundary
+            label="Grafik Harga"
+            theme="dark"
+            compact
+            resetKey={`${selectedTicker}-${chartTf}`}
+          >
+            <LightweightPriceChart
+              ticker={selectedTicker}
+              points={historyPoints}
+              timeframe={chartTf}
+              onTimeframeChange={(tf) => updateChartPreferencesStorage({ timeframe: tf })}
+              provider={provider}
+              isFallback={isHistoryFallback}
+              isLoading={isHistoryLoading}
+              currentPrice={quote?.price ?? stock.currentPrice}
+              quoteOpen={quote?.open}
+              quoteDayHigh={quote?.dayHigh}
+              quoteDayLow={quote?.dayLow}
+              marketState={quote?.marketState ?? (marketStatus?.isOpen ? "OPEN" : "CLOSED")}
+              changePercent={quote?.changePercent ?? stock.change1D}
+              lastUpdated={quote?.lastUpdated || marketStatus?.formattedTime}
+              fairValuePrice={targetMeanPrice}
+              targetBuyPrice={activeEntryMeta?.targetBuyPrice}
+              catalystEvents={chartCatalystEvents}
+              liveNewsItems={combinedTickerLiveNews}
+              error={effectiveHistoryError}
+              onRetry={handleRetry}
+              onApplyTradeSetup={onApplySetupToRiskDesk}
+              customWatchlist={customWatchlist}
+            />
+          </WorkspaceErrorBoundary>
         </div>
       </TerminalSpotlightCard>
 
@@ -661,24 +669,31 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
 
             {/* TAB 3: TIME MACHINE 3D PROBABILITY TERRAIN */}
             {activeTab === "timemachine" && (
-              <TimeMachine3DPane
-                ticker={selectedTicker}
-                sector={stock.sector}
-                currentPrice={activePrice}
-                fairValuePrice={targetMeanPrice > 0 ? targetMeanPrice : undefined}
-                historyPoints={
-                  chartTf === "15m"
-                    ? dailyCalibration?.ticker === selectedTicker
-                      ? dailyCalibration.points
-                      : simYahooData.ticker === selectedTicker
-                      ? simYahooData.stockPoints
+              <WorkspaceErrorBoundary
+                label="Time Machine 3D"
+                theme="dark"
+                compact
+                resetKey={selectedTicker}
+              >
+                <TimeMachine3DPane
+                  ticker={selectedTicker}
+                  sector={stock.sector}
+                  currentPrice={activePrice}
+                  fairValuePrice={targetMeanPrice > 0 ? targetMeanPrice : undefined}
+                  historyPoints={
+                    chartTf === "15m"
+                      ? dailyCalibration?.ticker === selectedTicker
+                        ? dailyCalibration.points
+                        : simYahooData.ticker === selectedTicker
+                        ? simYahooData.stockPoints
+                        : historyPoints
                       : historyPoints
-                    : historyPoints
-                }
-                provider={provider}
-                syncedSetup={syncedTradeSetup}
-                onApplySetupToRiskDesk={onApplySetupToRiskDesk}
-              />
+                  }
+                  provider={provider}
+                  syncedSetup={syncedTradeSetup}
+                  onApplySetupToRiskDesk={onApplySetupToRiskDesk}
+                />
+              </WorkspaceErrorBoundary>
             )}
 
             {/* TAB 4: PROFIL FUNDAMENTAL */}
