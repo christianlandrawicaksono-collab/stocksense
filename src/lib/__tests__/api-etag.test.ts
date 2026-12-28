@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { buildWeakEtag, matchesIfNoneMatch } from "../http-etag";
+import { buildWeakEtag, matchesIfNoneMatch, respondWithWeakEtag } from "../http-etag";
 import { enforceApiRateLimit, resetMemoryRateLimitsForTest } from "../rate-limit";
 
 vi.mock("next/server", async (importOriginal) => {
@@ -182,5 +182,37 @@ describe("http-etag & unified market API Weak ETag 304 contracts", () => {
     expect(g3?.status).toBe(429);
     expect(Number(g3?.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(g3?.headers.get("x-ratelimit-remaining")).toBe("0");
+  });
+
+  it("handles lowercase weak prefixes, whitespace lists, and direct respondWithWeakEtag 200/304", async () => {
+    const tag = buildWeakEtag("macro", { v: 42 });
+    const lowerWeak = `w/${tag.slice(2)}`;
+    expect(matchesIfNoneMatch(lowerWeak, tag)).toBe(true);
+    expect(matchesIfNoneMatch(`  "stale" ,  ${lowerWeak}  `, tag)).toBe(true);
+
+    const freshReq = new Request("http://localhost/api/macro");
+    const res200 = respondWithWeakEtag(freshReq, {
+      domain: "macro",
+      fingerprint: { v: 42 },
+      payload: { ok: true },
+      cacheControl: "private, max-age=10",
+      status: 201,
+    });
+    expect(res200.status).toBe(201);
+    expect(res200.headers.get("etag")).toBe(tag);
+    expect(res200.headers.get("cache-control")).toBe("private, max-age=10");
+    expect(await res200.json()).toEqual({ ok: true });
+
+    const cachedReq = new Request("http://localhost/api/macro", {
+      headers: { "if-none-match": ` "old" , ${lowerWeak} ` },
+    });
+    const res304 = respondWithWeakEtag(cachedReq, {
+      domain: "macro",
+      fingerprint: { v: 42 },
+      payload: { ok: true },
+    });
+    expect(res304.status).toBe(304);
+    expect(res304.headers.get("etag")).toBe(tag);
+    expect(await res304.text()).toBe("");
   });
 });

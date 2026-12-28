@@ -26,24 +26,9 @@ import {
 import { MAX_JOURNAL_ENTRIES, MAX_JOURNAL_NOTE_LENGTH, type TradeJournalMap } from "./trade-journal";
 import { IDX_REGULAR_MIN_PRICE, snapToIdxTick } from "./trading-tools";
 import { MAX_CUSTOM_WATCHLIST, MAX_WATCHLIST_NOTE_LENGTH, normalizeIdxTicker } from "./watchlist";
+import { isSafeHttpUrl, isSafeHttpsUrl } from "./url-safety";
 
-export function isSafeHttpUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-
-export function isSafeHttpsUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
+export { isSafeHttpUrl, isSafeHttpsUrl };
 
 export const idxTickerSchema = z
   .string()

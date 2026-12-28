@@ -6,9 +6,12 @@
 
 import { createEpistemicMeta, type EpistemicMeta } from "@/lib/epistemic";
 import { haversineKm, type GeoPoint } from "@/lib/globe-math";
+import { sanitizeHttpUrl as sanitizeExternalHttpUrl } from "@/lib/url-safety";
 import type { GlobalMarketId } from "@/lib/global-markets";
 import type { GlobalNewsPinId } from "@/lib/global-news";
 import type { MarketTickerItem } from "@/types/market";
+
+export { sanitizeExternalHttpUrl };
 
 export type CorridorKind = "maritime" | "commodity" | "digital_ai";
 export type CorridorAlertStatus = "normal" | "elevated" | "disrupted";
@@ -603,21 +606,6 @@ export function isValidCoordinate(lat: unknown, lon: unknown): boolean {
     lon >= -180 &&
     lon <= 180
   );
-}
-
-export function sanitizeExternalHttpUrl(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.toString();
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 export function sanitizePlainText(raw: unknown, maxLen: number = 140): string {

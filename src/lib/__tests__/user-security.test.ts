@@ -5,6 +5,7 @@ import {
   buildRateLimitKey,
   checkMemoryRateLimit,
   extractClientIp,
+  pruneExpiredRateLimits,
   resetMemoryRateLimitsForTest,
 } from "../rate-limit";
 import {
@@ -336,6 +337,44 @@ describe("Rate limiter hashing & sliding window", () => {
     const r4 = checkMemoryRateLimit(key, 2, 60, t0 + 61_000);
     expect(r4.allowed).toBe(true);
     expect(r4.remaining).toBe(1);
+  });
+
+  it("falls back to x-real-ip and anonymous-local in extractClientIp", () => {
+    expect(extractClientIp(new Headers({ "x-real-ip": "203.0.113.9" }))).toBe("203.0.113.9");
+    expect(extractClientIp(new Headers())).toBe("anonymous-local");
+  });
+
+  it("prunes expired memory rate-limit buckets once size exceeds 500 while preserving active ones", () => {
+    resetMemoryRateLimitsForTest();
+    const t0 = 1_700_000_000_000;
+    const expiredKey = buildRateLimitKey("prune-test", "expired-0");
+    checkMemoryRateLimit(expiredKey, 1, 60, t0);
+
+    for (let i = 1; i <= 500; i += 1) {
+      checkMemoryRateLimit(buildRateLimitKey("prune-test", `u-${i}`), 1, 60, t0 + 5_000);
+    }
+
+    const activeKey = buildRateLimitKey("prune-test", "active-keep");
+    checkMemoryRateLimit(activeKey, 1, 60, t0 + 30_000);
+
+    // Triggers prune (> 500 entries) at t0 + 61s: expiredKey should reset while activeKey stays blocked
+    checkMemoryRateLimit(buildRateLimitKey("prune-test", "trigger"), 1, 60, t0 + 61_000);
+
+    expect(checkMemoryRateLimit(expiredKey, 1, 60, t0 + 61_000).allowed).toBe(true);
+    expect(checkMemoryRateLimit(activeKey, 1, 60, t0 + 61_000).allowed).toBe(false);
+    resetMemoryRateLimitsForTest();
+  });
+
+  it("returns 0 from pruneExpiredRateLimits safely when DATABASE_URL is unset", async () => {
+    const prevDbUrl = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
+    try {
+      expect(await pruneExpiredRateLimits(3600)).toBe(0);
+    } finally {
+      if (prevDbUrl !== undefined) {
+        process.env.DATABASE_URL = prevDbUrl;
+      }
+    }
   });
 });
 
