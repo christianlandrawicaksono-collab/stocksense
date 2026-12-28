@@ -7,6 +7,7 @@
 import type { LiveMarketNewsItem, MarketTickerItem, SentimentType } from "@/types/market";
 import type { MarketQuote } from "@/lib/market-data";
 import { IDX_UNIVERSE_BY_TICKER } from "@/lib/idx-universe";
+import { sanitizeHttpUrl } from "@/lib/url-safety";
 import {
   createEpistemicMeta,
   isCanvasEvidenceStatus,
@@ -676,16 +677,7 @@ function readCleanStr(v: unknown, maxLen: number, fallback: string = ""): string
 }
 
 function sanitizeSafeUrl(raw: unknown): string {
-  if (typeof raw !== "string") return "";
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol === "https:" || u.protocol === "http:") {
-      return u.toString();
-    }
-  } catch {
-    return "";
-  }
-  return "";
+  return sanitizeHttpUrl(raw) ?? "";
 }
 
 function sanitizeThesisPrice(raw: unknown): number | undefined {

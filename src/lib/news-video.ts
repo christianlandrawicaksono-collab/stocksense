@@ -3,6 +3,8 @@
  * Seluruh input XML/HTML diperlakukan sebagai untrusted content dengan sanitasi ketat.
  */
 
+import { sanitizeHttpsUrl } from "@/lib/url-safety";
+
 export type NewsVideoChannelId = "idx-channel" | "cnbc-indonesia";
 
 export interface NewsVideoChannelConfig {
@@ -256,17 +258,9 @@ function readXmlTag(block: string, tagName: string): string {
 }
 
 function sanitizeHttpsThumbnail(rawUrl: string, fallbackVideoId: string): string {
-  if (rawUrl) {
-    try {
-      const u = new URL(rawUrl.trim());
-      if (u.protocol === "https:") {
-        return u.toString();
-      }
-    } catch {
-      // Fallback below
-    }
-  }
-  return `https://i.ytimg.com/vi/${fallbackVideoId}/hqdefault.jpg`;
+  return (
+    sanitizeHttpsUrl(rawUrl) ?? `https://i.ytimg.com/vi/${fallbackVideoId}/hqdefault.jpg`
+  );
 }
 
 function formatWibTimestamp(isoDate: string): string {

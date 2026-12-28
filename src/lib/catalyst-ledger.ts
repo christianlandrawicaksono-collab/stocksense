@@ -6,10 +6,12 @@
 
 import { IDX_UNIVERSE_BY_TICKER } from "@/lib/idx-universe";
 import { getJakartaDateKey } from "@/lib/format";
+import { sanitizeHttpUrl } from "@/lib/url-safety";
 import type { EpistemicMeta, EvidenceTier } from "@/lib/epistemic";
 import type { LiveMarketNewsItem } from "@/types/market";
 
 export type { EpistemicMeta, EvidenceTier };
+export { sanitizeHttpUrl };
 
 export type IdxCatalystKind =
   | "DIVIDEND"
@@ -74,24 +76,6 @@ const ID_MONTHS_SHORT = [
   "Nov",
   "Des",
 ] as const;
-
-/**
- * Hanya mengizinkan URL http/https agar tautan eksternal aman dari XSS (`javascript:`, `data:`).
- */
-export function sanitizeHttpUrl(rawUrl?: string | null): string | undefined {
-  if (!rawUrl) return undefined;
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return undefined;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.toString();
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export function getCatalystKindMeta(kind: IdxCatalystKind): CatalystKindMeta {
   return KIND_META_MAP[kind];

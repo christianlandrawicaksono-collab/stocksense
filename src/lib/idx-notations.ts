@@ -1,4 +1,5 @@
 import { createEpistemicMeta, type EpistemicMeta } from "@/lib/epistemic";
+import { sanitizeHttpUrl } from "@/lib/url-safety";
 import type { IdxBoardRegime } from "@/lib/trading-tools";
 import type { LiveMarketNewsItem } from "@/types/market";
 
@@ -97,16 +98,6 @@ export interface IdxNotationDetectionResult {
   suggestedRegime: IdxBoardRegime;
   signals: IdxNotationSignal[];
   primaryLabel: string | null;
-}
-
-function safeExternalUrl(raw?: string): string | undefined {
-  if (!raw) return undefined;
-  try {
-    const u = new URL(raw.trim());
-    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 interface NewsNotationRule {
@@ -238,7 +229,7 @@ export function detectIdxNotationAndFca(params: {
         summary: rule.summary,
         sourceTitle: item.title,
         publishedWib: item.publishedWib,
-        sourceUrl: safeExternalUrl(item.link),
+        sourceUrl: sanitizeHttpUrl(item.link),
         epistemic: createEpistemicMeta({
           tier: "media_claim",
           asOf: item.publishedAt || nowIso,

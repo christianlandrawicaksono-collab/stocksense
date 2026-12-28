@@ -9,6 +9,7 @@ import { LiveMarketNewsItem, LiveNewsCategory, SentimentType } from "@/types/mar
 import { IDX_LQ45_UNIVERSE } from "./idx-universe";
 import { filterNewsByTicker } from "./news-brief";
 import { MAX_NEWS_WATCHLIST_ENRICHMENT, sanitizeWatchlistTickers } from "./watchlist";
+import { isSafeHttpUrl } from "./url-safety";
 import { fetchRssTextCached } from "./yahoo-cache";
 
 export const MAX_NEWS_AGE_DAYS = 3;
@@ -566,15 +567,6 @@ function extractSourceDomain(rawItem: string, link: string): string | undefined 
     return host;
   } catch {
     return undefined;
-  }
-}
-
-function isSafeHttpUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl.trim());
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
   }
 }
 
