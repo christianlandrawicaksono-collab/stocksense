@@ -926,6 +926,15 @@ export class PersistentGlobeEngine {
     let isVisible = true;
     let isTabVisible = !document.hidden;
     let lastFrameMs = performance.now();
+    const reducedMotionMq =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    let osPrefersReducedMotion = Boolean(reducedMotionMq?.matches);
+    const onReducedMotionChange = (e: MediaQueryListEvent) => {
+      osPrefersReducedMotion = e.matches;
+    };
+    reducedMotionMq?.addEventListener("change", onReducedMotionChange);
 
     const animate = () => {
       if (this.activeToken !== token || !isVisible || !isTabVisible || this.contextLost) {
@@ -939,7 +948,7 @@ export class PersistentGlobeEngine {
       lastFrameMs = nowMs;
       this.elapsedSec += dt;
       const elapsed = this.elapsedSec;
-      const isReduced = binding.reducedMotionRef.current;
+      const isReduced = binding.reducedMotionRef.current || osPrefersReducedMotion;
 
       if (nowMs - this.lastSunSyncMs > 30_000) {
         this.lastSunSyncMs = nowMs;
@@ -1161,6 +1170,7 @@ export class PersistentGlobeEngine {
       io.disconnect();
       resizeObserver.disconnect();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      reducedMotionMq?.removeEventListener("change", onReducedMotionChange);
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);

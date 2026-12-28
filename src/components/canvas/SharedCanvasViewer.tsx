@@ -102,6 +102,7 @@ export const SharedCanvasViewer: React.FC<SharedCanvasViewerProps> = ({ snapshot
         return;
       }
       if (e.key === "Escape") {
+        if (e.defaultPrevented) return;
         if (isLedgerOpen) {
           if (ledgerTickerFilter !== null) {
             setLedgerTickerFilter(null);

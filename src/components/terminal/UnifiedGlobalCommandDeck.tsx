@@ -33,6 +33,7 @@ import type { WatchlistEntryMeta } from "@/lib/watchlist";
 import type { LiveMarketNewsItem, MarketTickerItem } from "@/types/market";
 import { MarketOverviewPane } from "./MarketOverviewPane";
 import { EASE_TERMINAL, SPRING_SNAP, TerminalSpotlightCard } from "./terminalMotion";
+import { WorkspaceErrorBoundary } from "@/components/layout/WorkspaceErrorBoundary";
 
 const WorldGlobe3D = dynamic(
   () => import("./WorldGlobe3D").then((m) => m.WorldGlobe3D),
@@ -268,21 +269,23 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
               {/* KIRI: 3D World Globe + Quick-Jump Strip */}
               <div className="lg:col-span-6 xl:col-span-7 flex flex-col gap-2">
                 <div className="relative h-[340px] sm:h-[405px] rounded-lg border border-white/[0.07] overflow-hidden">
-                  <WorldGlobe3D
-                    hubs={hubs}
-                    selectedHubId={selectedHubId}
-                    onSelectHub={handleSelectHub}
-                    corridors={corridorSnapshot?.corridors}
-                    physicalHubs={corridorSnapshot?.hubs}
-                    physicalEvents={corridorSnapshot?.events}
-                    corridorAlerts={corridorSnapshot?.activeCorridorAlerts}
-                    onSelectBeiStock={(ticker) => {
-                      onSelectBeiStock(ticker);
-                      onJumpToResearch();
-                    }}
-                    scrollProgressRef={scrollProgressRef}
-                    reducedMotion={Boolean(shouldReduceMotion)}
-                  />
+                  <WorkspaceErrorBoundary label="World Globe 3D" theme="dark" compact>
+                    <WorldGlobe3D
+                      hubs={hubs}
+                      selectedHubId={selectedHubId}
+                      onSelectHub={handleSelectHub}
+                      corridors={corridorSnapshot?.corridors}
+                      physicalHubs={corridorSnapshot?.hubs}
+                      physicalEvents={corridorSnapshot?.events}
+                      corridorAlerts={corridorSnapshot?.activeCorridorAlerts}
+                      onSelectBeiStock={(ticker) => {
+                        onSelectBeiStock(ticker);
+                        onJumpToResearch();
+                      }}
+                      scrollProgressRef={scrollProgressRef}
+                      reducedMotion={Boolean(shouldReduceMotion)}
+                    />
+                  </WorkspaceErrorBoundary>
                 </div>
 
                 {/* Strip Quick-Jump 10 Negara */}

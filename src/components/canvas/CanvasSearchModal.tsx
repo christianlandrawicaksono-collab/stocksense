@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import type { CanvasNode } from "@/lib/research-canvas";
+import { useDialogFocusTrap } from "./useDialogFocusTrap";
 
 interface CanvasSearchModalProps {
   isOpen: boolean;
@@ -34,10 +35,25 @@ export const CanvasSearchModal: React.FC<CanvasSearchModalProps> = ({
   onFocusNode,
   onClose,
 }) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useDialogFocusTrap({
+    isOpen,
+    containerRef: dialogRef,
+    initialFocusRef: searchInputRef,
+    onEscape: (event) => {
+      event.preventDefault();
+      onClose();
+    },
+  });
+
   return (
     <AnimatePresence>
       {isOpen && (
         <motion.div
+          ref={dialogRef}
+          tabIndex={-1}
           key="canvas-inboard-search"
           data-canvas-scrollable="true"
           onPointerDown={(e) => e.stopPropagation()}
@@ -46,6 +62,7 @@ export const CanvasSearchModal: React.FC<CanvasSearchModalProps> = ({
           exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
           transition={{ duration: 0.16 }}
           role="dialog"
+          aria-modal="true"
           aria-label="Cari kartu di papan Canvas"
           className={`absolute top-3 left-1/2 -translate-x-1/2 z-50 w-[min(420px,calc(100vw-88px))] rounded-[8px] border shadow-2xl overflow-hidden ${
             isWarm
@@ -60,20 +77,16 @@ export const CanvasSearchModal: React.FC<CanvasSearchModalProps> = ({
           >
             <Search className="w-3.5 h-3.5 opacity-60 shrink-0" aria-hidden="true" />
             <input
+              ref={searchInputRef}
               id="canvas-inboard-search-input"
               name="canvasInboardSearch"
               type="text"
-              autoFocus
               value={query}
               onChange={(e) => onChangeQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && results.length > 0) {
                   e.preventDefault();
                   onFocusNode(results[0]);
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  onClose();
                 }
               }}
               placeholder="Cari kode saham, berita, makro, atau catatan di papan ini..."

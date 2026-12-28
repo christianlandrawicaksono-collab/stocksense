@@ -214,6 +214,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
   const [playProgress, setPlayProgress] = useState<number>(1); // 0..1 horizon scrubber
   const [applyConfirmed, setApplyConfirmed] = useState<boolean>(false);
   const [webglStatus, setWebglStatus] = useState<"webgl" | "fallback">("webgl");
+  const [isContextLost, setIsContextLost] = useState<boolean>(false);
   const [renderMetrics, setRenderMetrics] = useState<{ fps: number; calls: number }>({
     fps: 60,
     calls: 8,
@@ -234,6 +235,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
   const playProgressRef = useRef<number>(playProgress);
   const isPlayingRef = useRef<boolean>(isPlaying);
   const isVisibleRef = useRef<boolean>(true);
+  const contextLostRef = useRef<boolean>(false);
 
   useEffect(() => {
     simRef.current = simulation;
@@ -571,8 +573,31 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
       setHoverReadout(null);
     };
 
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      contextLostRef.current = true;
+      setIsContextLost(true);
+      setHoverReadout(null);
+      renderer.domElement.style.display = "none";
+    };
+
+    const onContextRestored = () => {
+      contextLostRef.current = false;
+      setIsContextLost(false);
+      renderer.domElement.style.display = "block";
+      const w = Math.max(320, host.clientWidth || 720);
+      const h = Math.max(280, host.clientHeight || 440);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      lastTime = performance.now();
+      renderer.render(scene, camera);
+    };
+
     renderer.domElement.addEventListener("pointermove", onPointerMove);
     renderer.domElement.addEventListener("pointerleave", onPointerLeave);
+    renderer.domElement.addEventListener("webglcontextlost", onContextLost);
+    renderer.domElement.addEventListener("webglcontextrestored", onContextRestored);
 
     // ResizeObserver keeps stage responsive when sidebars collapse/expand
     const ro = new ResizeObserver((entries) => {
@@ -606,7 +631,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
 
     const tick = (now: number) => {
       animId = requestAnimationFrame(tick);
-      if (document.hidden || !isVisibleRef.current) {
+      if (document.hidden || !isVisibleRef.current || contextLostRef.current) {
         lastTime = now;
         return;
       }
@@ -697,6 +722,8 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
       controls.dispose();
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerleave", onPointerLeave);
+      renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
+      renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored);
 
       if (handles.pathsLine) {
         handles.pathsLine.geometry.dispose();
@@ -855,9 +882,9 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
     h.pathsGroup.add(medianLine);
   }, [simulation, webglStatus]);
 
-  // --- Canvas 2D Fallback Renderer (only runs if WebGL is unavailable) ---
+  // --- Canvas 2D Fallback Renderer (runs when WebGL is unavailable or context is lost) ---
   useEffect(() => {
-    if (webglStatus !== "fallback") return;
+    if (webglStatus !== "fallback" && !isContextLost) return;
     const canvas = fallbackCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -941,7 +968,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
       ctx.fillText(label, padX + 4, labelYs[key] ?? yLine - 4);
       ctx.restore();
     }
-  }, [simulation, webglStatus]);
+  }, [simulation, webglStatus, isContextLost]);
 
   const selectCameraPreset = useCallback((id: CameraPresetId) => {
     setCameraPreset(id);
@@ -998,8 +1025,18 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
           className="relative w-full h-[330px] md:h-[465px] select-none"
           aria-label={`Time Machine 3D Probability Terrain untuk ${ticker}`}
         >
-          {webglStatus === "fallback" && (
+          {(webglStatus === "fallback" || isContextLost) && (
             <canvas ref={fallbackCanvasRef} className="w-full h-full block" />
+          )}
+
+          {isContextLost && (
+            <div
+              role="status"
+              data-testid="timemachine-context-lost-banner"
+              className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-30 rounded-lg border border-amber-500/35 bg-[#0B1018]/92 px-3 py-1.5 text-[10.5px] font-mono text-amber-200 shadow-lg backdrop-blur-md"
+            >
+              GPU context terputus — tampilan 2D aktif
+            </div>
           )}
 
           {/* Raycasted Glass Hover Tooltip */}
@@ -1094,9 +1131,15 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
             {/* Right: FPS Badge, HUD Visibility Toggle & (?) Interactive Help */}
             <div className="pointer-events-auto flex items-center gap-1.5">
               <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#080A0F]/82 backdrop-blur-xl border border-white/[0.09] font-mono text-[9.5px] text-slate-400 tnum">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
-                {webglStatus === "webgl"
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    webglStatus === "webgl" && !isContextLost ? "bg-[#22C55E]" : "bg-amber-400"
+                  }`}
+                />
+                {webglStatus === "webgl" && !isContextLost
                   ? `${renderMetrics.fps} FPS · ${renderMetrics.calls} calls`
+                  : isContextLost
+                  ? "Canvas 2D Fallback (GPU Lost)"
                   : "Canvas 2D Fallback"}
               </span>
 

@@ -10,6 +10,7 @@ import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { MarketTicker } from "@/components/layout/MarketTicker";
 import { Navbar } from "@/components/layout/Navbar";
 import { SmartTransitionCurtain } from "@/components/layout/SmartTransitionCurtain";
+import { WorkspaceErrorBoundary } from "@/components/layout/WorkspaceErrorBoundary";
 import type { NewsChapterJumpRequest } from "@/components/news/NewsWorldScrollytelling";
 import type { CustomStockAiMetrics, TerminalTab } from "@/components/terminal/TerminalMainPane";
 import type { TerminalWorkspacePreset } from "@/components/terminal/TerminalTopBar";
@@ -492,113 +493,127 @@ function HomeContent() {
         }`}
       >
         {currentMode === "canvas" ? (
-          <ResearchCanvasWorkspace
-            provider={provider}
-            quotes={quotes}
-            liveNewsItems={liveNews.items}
-            macroTickers={macroTickers}
-            requestedBoardId={requestedBoardId}
-            onActiveBoardChange={handleCanvasBoardChange}
-            onOpenTickerInTerminal={handleSelectTicker}
-          />
+          <WorkspaceErrorBoundary
+            label="Kanvas Riset"
+            theme={isLight ? "light" : "dark"}
+            resetKey={`${currentMode}-${canvasTheme}`}
+          >
+            <ResearchCanvasWorkspace
+              provider={provider}
+              quotes={quotes}
+              liveNewsItems={liveNews.items}
+              macroTickers={macroTickers}
+              requestedBoardId={requestedBoardId}
+              onActiveBoardChange={handleCanvasBoardChange}
+              onOpenTickerInTerminal={handleSelectTicker}
+            />
+          </WorkspaceErrorBoundary>
         ) : currentMode === "terminal" ? (
-          <TerminalWorkspaceShell
-            selectedTicker={selectedTicker}
-            provider={provider}
-            marketStatus={marketStatus}
-            isLoading={isLoading}
-            marketError={marketError}
-            retryMarketData={retryMarketData}
-            syncStatus={syncStatus}
-            syncError={syncError}
-            refreshCloudData={refreshCloudData}
-            quotes={quotes}
-            macroTickers={macroTickers}
-            customWatchlist={customWatchlist}
-            watchlistNotes={watchlistNotes}
-            isWatchlistFull={isWatchlistFull}
-            liveNewsItems={liveNews.items}
-            originLiveNews={originLiveNews}
-            setOriginLiveNews={setOriginLiveNews}
-            globalMarkets={globalMarkets}
-            corridorSnapshot={physicalCorridors.snapshot}
-            preferBeiOverviewTab={preferBeiOverviewTab}
-            isGlobalDeckOpen={isGlobalDeckOpen}
-            toggleGlobalDeck={toggleGlobalDeck}
-            scrollToResearchWorkstation={scrollToResearchWorkstation}
-            scrollToGlobalDeck={scrollToGlobalDeck}
-            workspacePreset={workspacePreset}
-            onSelectWorkspacePreset={handleSelectWorkspacePreset}
-            isCommandSearchOpen={isCommandSearchOpen}
-            setIsCommandSearchOpen={setIsCommandSearchOpen}
-            isWatchlistCollapsed={isWatchlistCollapsed}
-            setIsWatchlistCollapsed={setIsWatchlistCollapsed}
-            isQuickRailOpen={isQuickRailOpen}
-            setIsQuickRailOpen={setIsQuickRailOpen}
-            isMobileDeskDrawerOpen={isMobileDeskDrawerOpen}
-            setIsMobileDeskDrawerOpen={setIsMobileDeskDrawerOpen}
-            isXlDesktop={isXlDesktop}
-            isAiModalOpen={isAiModalOpen}
-            setIsAiModalOpen={setIsAiModalOpen}
-            activeHistoryState={activeHistoryState}
-            onActiveHistoryChange={handleActiveHistoryChange}
-            quickRailStockMeta={quickRailStockMeta}
-            watchlistBuySummary={watchlistBuySummary}
-            ihsgChangePercent={ihsgChangePercent}
-            timeMachineToDeskSetup={timeMachineToDeskSetup}
-            setTimeMachineToDeskSetup={setTimeMachineToDeskSetup}
-            deskToTimeMachineSetup={deskToTimeMachineSetup}
-            setDeskToTimeMachineSetup={setDeskToTimeMachineSetup}
-            terminalTabJump={terminalTabJump}
-            setTerminalTabJump={setTerminalTabJump}
-            pendingOrderToast={pendingOrderToast}
-            dismissPendingOrderToast={dismissPendingOrderToast}
-            onSelectTicker={handleSelectTicker}
-            onToggleWatchlist={toggleWatchlist}
-            onAddToWatchlist={addToWatchlist}
-            onSaveWatchlistMeta={handleSaveWatchlistMeta}
-            onAddPriceAlertRule={addPriceAlertRule}
-            onBackToLiveNews={handleBackToLiveNews}
-            onSwitchToNews={() => handleModeChange("berita")}
-            onOpenCanvas={handleOpenCanvasBoard}
-            onAskAiGlobalHub={handleAskAiGlobalHub}
-            onRunAiAnalysis={runAiAnalysis}
-            setActiveLiveNewsForAi={setActiveLiveNewsForAi}
-            setAllocationAiSummary={setAllocationAiSummary}
-            onCustomAiMetrics={setCustomAiMetrics}
-          />
+          <WorkspaceErrorBoundary
+            label="Terminal Saham BEI"
+            theme="dark"
+            resetKey={selectedTicker}
+          >
+            <TerminalWorkspaceShell
+              selectedTicker={selectedTicker}
+              provider={provider}
+              marketStatus={marketStatus}
+              isLoading={isLoading}
+              marketError={marketError}
+              retryMarketData={retryMarketData}
+              syncStatus={syncStatus}
+              syncError={syncError}
+              refreshCloudData={refreshCloudData}
+              quotes={quotes}
+              macroTickers={macroTickers}
+              customWatchlist={customWatchlist}
+              watchlistNotes={watchlistNotes}
+              isWatchlistFull={isWatchlistFull}
+              liveNewsItems={liveNews.items}
+              originLiveNews={originLiveNews}
+              setOriginLiveNews={setOriginLiveNews}
+              globalMarkets={globalMarkets}
+              corridorSnapshot={physicalCorridors.snapshot}
+              preferBeiOverviewTab={preferBeiOverviewTab}
+              isGlobalDeckOpen={isGlobalDeckOpen}
+              toggleGlobalDeck={toggleGlobalDeck}
+              scrollToResearchWorkstation={scrollToResearchWorkstation}
+              scrollToGlobalDeck={scrollToGlobalDeck}
+              workspacePreset={workspacePreset}
+              onSelectWorkspacePreset={handleSelectWorkspacePreset}
+              isCommandSearchOpen={isCommandSearchOpen}
+              setIsCommandSearchOpen={setIsCommandSearchOpen}
+              isWatchlistCollapsed={isWatchlistCollapsed}
+              setIsWatchlistCollapsed={setIsWatchlistCollapsed}
+              isQuickRailOpen={isQuickRailOpen}
+              setIsQuickRailOpen={setIsQuickRailOpen}
+              isMobileDeskDrawerOpen={isMobileDeskDrawerOpen}
+              setIsMobileDeskDrawerOpen={setIsMobileDeskDrawerOpen}
+              isXlDesktop={isXlDesktop}
+              isAiModalOpen={isAiModalOpen}
+              setIsAiModalOpen={setIsAiModalOpen}
+              activeHistoryState={activeHistoryState}
+              onActiveHistoryChange={handleActiveHistoryChange}
+              quickRailStockMeta={quickRailStockMeta}
+              watchlistBuySummary={watchlistBuySummary}
+              ihsgChangePercent={ihsgChangePercent}
+              timeMachineToDeskSetup={timeMachineToDeskSetup}
+              setTimeMachineToDeskSetup={setTimeMachineToDeskSetup}
+              deskToTimeMachineSetup={deskToTimeMachineSetup}
+              setDeskToTimeMachineSetup={setDeskToTimeMachineSetup}
+              terminalTabJump={terminalTabJump}
+              setTerminalTabJump={setTerminalTabJump}
+              pendingOrderToast={pendingOrderToast}
+              dismissPendingOrderToast={dismissPendingOrderToast}
+              onSelectTicker={handleSelectTicker}
+              onToggleWatchlist={toggleWatchlist}
+              onAddToWatchlist={addToWatchlist}
+              onSaveWatchlistMeta={handleSaveWatchlistMeta}
+              onAddPriceAlertRule={addPriceAlertRule}
+              onBackToLiveNews={handleBackToLiveNews}
+              onSwitchToNews={() => handleModeChange("berita")}
+              onOpenCanvas={handleOpenCanvasBoard}
+              onAskAiGlobalHub={handleAskAiGlobalHub}
+              onRunAiAnalysis={runAiAnalysis}
+              setActiveLiveNewsForAi={setActiveLiveNewsForAi}
+              setAllocationAiSummary={setAllocationAiSummary}
+              onCustomAiMetrics={setCustomAiMetrics}
+            />
+          </WorkspaceErrorBoundary>
         ) : (
-          <BeritaWorkspaceShell
-            provider={provider}
-            quotes={quotes}
-            macroTickers={macroTickers}
-            isMacroFallback={isMacroFallback}
-            isMacroLoading={isLoading}
-            corridorSnapshot={physicalCorridors.snapshot}
-            globalNews={globalNews}
-            liveNews={liveNews}
-            customWatchlist={customWatchlist}
-            watchlistNotes={watchlistNotes}
-            aiCustomApiKey={aiCustomApiKey}
-            isAiModalOpen={isAiModalOpen}
-            newsChapterJump={newsChapterJump}
-            onSelectTicker={handleSelectTicker}
-            onSelectStockFromNews={handleSelectStockFromNews}
-            onAskAiGlobalNews={handleAskAiGlobalNews}
-            onJumpToEditorial={scrollToEditorialPaper}
-            onBackToGlobe={scrollToNewsWorldHero}
-            onOpenTerminalWatchlist={() => handleModeChange("terminal")}
-            onOpenCanvasBoard={(boardId) => handleOpenCanvasBoard(boardId)}
-            onBuildThesisBoardFromNews={(story) => {
-              const res = buildThesisBoardFromNews(story, quotes, macroTickers);
-              if (res.created) {
-                handleModeChange("canvas");
-              }
-            }}
-            setActiveLiveNewsForAi={setActiveLiveNewsForAi}
-            setAllocationAiSummary={setAllocationAiSummary}
-            onRunAiAnalysis={runAiAnalysis}
-          />
+          <WorkspaceErrorBoundary label="Berita Global & Atlas" theme="light">
+            <BeritaWorkspaceShell
+              provider={provider}
+              quotes={quotes}
+              macroTickers={macroTickers}
+              isMacroFallback={isMacroFallback}
+              isMacroLoading={isLoading}
+              corridorSnapshot={physicalCorridors.snapshot}
+              globalNews={globalNews}
+              liveNews={liveNews}
+              customWatchlist={customWatchlist}
+              watchlistNotes={watchlistNotes}
+              aiCustomApiKey={aiCustomApiKey}
+              isAiModalOpen={isAiModalOpen}
+              newsChapterJump={newsChapterJump}
+              onSelectTicker={handleSelectTicker}
+              onSelectStockFromNews={handleSelectStockFromNews}
+              onAskAiGlobalNews={handleAskAiGlobalNews}
+              onJumpToEditorial={scrollToEditorialPaper}
+              onBackToGlobe={scrollToNewsWorldHero}
+              onOpenTerminalWatchlist={() => handleModeChange("terminal")}
+              onOpenCanvasBoard={(boardId) => handleOpenCanvasBoard(boardId)}
+              onBuildThesisBoardFromNews={(story) => {
+                const res = buildThesisBoardFromNews(story, quotes, macroTickers);
+                if (res.created) {
+                  handleModeChange("canvas");
+                }
+              }}
+              setActiveLiveNewsForAi={setActiveLiveNewsForAi}
+              setAllocationAiSummary={setAllocationAiSummary}
+              onRunAiAnalysis={runAiAnalysis}
+            />
+          </WorkspaceErrorBoundary>
         )}
       </main>
 

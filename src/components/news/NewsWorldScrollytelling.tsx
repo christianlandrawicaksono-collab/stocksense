@@ -41,6 +41,7 @@ import { formatPersen } from "@/lib/format";
 import type { GlobeVisualTheme } from "@/components/terminal/WorldGlobe3D";
 import type { LiveMarketNewsItem, MarketTickerItem, SentimentType } from "@/types/market";
 import { LoggedInBriefHero } from "./LoggedInBriefHero";
+import { WorkspaceErrorBoundary } from "@/components/layout/WorkspaceErrorBoundary";
 
 const WorldGlobe3D = dynamic(
   () => import("@/components/terminal/WorldGlobe3D").then((m) => m.WorldGlobe3D),
@@ -662,29 +663,31 @@ export const NewsWorldScrollytelling: React.FC<NewsWorldScrollytellingProps> = (
           }}
         />
 
-        <WorldGlobe3D
-          newsPins={pins}
-          selectedNewsPinId={activePinId}
-          onSelectNewsPin={handleSelectNewsPin}
-          corridors={corridorSnapshot?.corridors}
-          physicalHubs={corridorSnapshot?.hubs}
-          physicalEvents={corridorSnapshot?.events}
-          corridorAlerts={corridorSnapshot?.activeCorridorAlerts}
-          onSelectBeiStock={onSelectBeiStock}
-          cameraZoomBias={0.34}
-          scrollBehavior="scrollytelling"
-          scrollProgressRef={scrollProgressRef}
-          viewOffsetXRatioRef={viewOffsetXRef}
-          viewOffsetYRatioRef={viewOffsetYRef}
-          visualTheme={globeStyle}
-          seamless
-          onToggleEditorialStyle={handleToggleGlobeStyle}
-          isExploreMode={isExploreMode}
-          onToggleExploreMode={handleToggleExploreMode}
-          showFixedDock={isGlobeDockVisible}
-          avoidLeftRail={!isExploreMode && isPastOpeningHero}
-          reducedMotion={prefersReducedMotion}
-        />
+        <WorkspaceErrorBoundary label="Atlas Globe 3D" theme="light" compact>
+          <WorldGlobe3D
+            newsPins={pins}
+            selectedNewsPinId={activePinId}
+            onSelectNewsPin={handleSelectNewsPin}
+            corridors={corridorSnapshot?.corridors}
+            physicalHubs={corridorSnapshot?.hubs}
+            physicalEvents={corridorSnapshot?.events}
+            corridorAlerts={corridorSnapshot?.activeCorridorAlerts}
+            onSelectBeiStock={onSelectBeiStock}
+            cameraZoomBias={0.34}
+            scrollBehavior="scrollytelling"
+            scrollProgressRef={scrollProgressRef}
+            viewOffsetXRatioRef={viewOffsetXRef}
+            viewOffsetYRatioRef={viewOffsetYRef}
+            visualTheme={globeStyle}
+            seamless
+            onToggleEditorialStyle={handleToggleGlobeStyle}
+            isExploreMode={isExploreMode}
+            onToggleExploreMode={handleToggleExploreMode}
+            showFixedDock={isGlobeDockVisible}
+            avoidLeftRail={!isExploreMode && isPastOpeningHero}
+            reducedMotion={prefersReducedMotion}
+          />
+        </WorkspaceErrorBoundary>
 
         {/* 1A: VERTICAL EDITORIAL TIMELINE RAIL (Muncul progresif saat masuk tur Bab 01–05, nol tabrakan di Stage 0) */}
         <AnimatePresence>
