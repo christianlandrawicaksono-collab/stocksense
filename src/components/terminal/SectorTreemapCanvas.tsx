@@ -9,6 +9,7 @@ import {
   hitTestSectorTreemap,
   type SectorTreemapTileRect,
 } from "@/lib/treemap";
+import { useHoveredTicker, useSetHoveredTicker } from "./TerminalHoverLinkContext";
 
 interface SectorTreemapCanvasProps {
   sectorGroups: SectorHeatmapGroup[];
@@ -69,6 +70,8 @@ export const SectorTreemapCanvas: React.FC<SectorTreemapCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [canvasWidth, setCanvasWidth] = useState<number>(compact ? 360 : 520);
   const [hoverState, setHoverState] = useState<HoverState | null>(null);
+  const externalHoveredTicker = useHoveredTicker();
+  const setExternalHoveredTicker = useSetHoveredTicker();
 
   useEffect(() => {
     const el = containerRef.current;
@@ -98,7 +101,7 @@ export const SectorTreemapCanvas: React.FC<SectorTreemapCanvasProps> = ({
     [sectorGroups, canvasWidth, height, compact]
   );
 
-  const hoveredTicker = hoverState?.tileRect.tile.ticker ?? null;
+  const hoveredTicker = hoverState?.tileRect.tile.ticker ?? externalHoveredTicker;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -241,16 +244,19 @@ export const SectorTreemapCanvas: React.FC<SectorTreemapCanvasProps> = ({
       const hit = hitTestSectorTreemap(layout, x, y);
       if (hit) {
         setHoverState({ tileRect: hit, pointerX: x, pointerY: y });
+        setExternalHoveredTicker(hit.tile.ticker);
       } else {
         setHoverState((prev) => (prev ? null : prev));
+        setExternalHoveredTicker(null);
       }
     },
-    [layout]
+    [layout, setExternalHoveredTicker]
   );
 
   const handlePointerLeave = useCallback(() => {
     setHoverState(null);
-  }, []);
+    setExternalHoveredTicker(null);
+  }, [setExternalHoveredTicker]);
 
   const handleClick = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -271,7 +277,7 @@ export const SectorTreemapCanvas: React.FC<SectorTreemapCanvasProps> = ({
     return (
       <div
         style={{ height }}
-        className="w-full rounded-lg bg-[#080A0F] border border-white/[0.06] flex items-center justify-center text-slate-400 text-xs"
+        className="w-full rounded-lg bg-[var(--term-bg)] border border-[var(--term-border)] flex items-center justify-center text-slate-400 text-xs"
       >
         Belum ada data emiten untuk divisualisasikan pada Treemap.
       </div>
@@ -296,7 +302,7 @@ export const SectorTreemapCanvas: React.FC<SectorTreemapCanvasProps> = ({
     <div className="space-y-2">
       <div
         ref={containerRef}
-        className="relative w-full rounded-lg overflow-hidden border border-white/[0.07] bg-[#080A0F] select-none"
+        className="relative w-full rounded-lg overflow-hidden border border-[var(--term-border)] bg-[var(--term-bg)] select-none"
         style={{ height }}
       >
         <canvas
@@ -332,8 +338,8 @@ export const SectorTreemapCanvas: React.FC<SectorTreemapCanvasProps> = ({
               <span
                 className={`font-mono font-bold tnum shrink-0 ${
                   hoverState.tileRect.tile.changePercent >= 0
-                    ? "text-[#22C55E]"
-                    : "text-[#EF4444]"
+                    ? "text-[var(--term-bull)]"
+                    : "text-[var(--term-bear)]"
                 }`}
               >
                 {formatPersen(hoverState.tileRect.tile.changePercent, 2, true)}
@@ -344,7 +350,7 @@ export const SectorTreemapCanvas: React.FC<SectorTreemapCanvasProps> = ({
               {hoverState.tileRect.tile.name}
             </div>
 
-            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 mt-1.5 pt-1.5 border-t border-white/[0.07] font-mono text-[10px] tnum">
+            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 mt-1.5 pt-1.5 border-t border-[var(--term-border)] font-mono text-[10px] tnum">
               <div className="text-slate-400">
                 Harga:{" "}
                 <span className="text-slate-100 font-semibold">
@@ -367,9 +373,9 @@ export const SectorTreemapCanvas: React.FC<SectorTreemapCanvasProps> = ({
                   </span>
                 </span>
                 {hoverState.tileRect.tile.targetStatus === "hit" ? (
-                  <span className="text-[#22C55E] font-semibold">● Area Beli</span>
+                  <span className="text-[var(--term-bull)] font-semibold">● Area Beli</span>
                 ) : hoverState.tileRect.tile.isInWatchlist ? (
-                  <span className="text-[#2DD4BF]">● Watchlist</span>
+                  <span className="text-[var(--term-teal-bright)]">● Watchlist</span>
                 ) : (
                   <span className="text-slate-500">Klik buka</span>
                 )}
@@ -406,11 +412,11 @@ export const SectorTreemapCanvas: React.FC<SectorTreemapCanvasProps> = ({
 
         <div className="flex items-center gap-2.5 text-[10px]">
           <span className="inline-flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#2DD4BF]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--term-teal-bright)]" />
             <span>Watchlist</span>
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--term-bull)]" />
             <span>Area Beli</span>
           </span>
         </div>

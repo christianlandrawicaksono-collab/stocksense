@@ -35,12 +35,12 @@ function getTierBadge(tier: EvidenceTier): { label: string; className: string } 
     case "verified_live":
       return {
         label: "● Terverifikasi",
-        className: "text-[#22C55E] bg-[#22C55E]/10 border-[#22C55E]/30",
+        className: "text-[var(--term-bull)] bg-[#22C55E]/10 border-[#22C55E]/30",
       };
     case "scheduled_catalyst":
       return {
         label: "◌ Estimasi Kalender",
-        className: "text-[#2DD4BF] bg-[#1E7B85]/15 border-[#2DD4BF]/30",
+        className: "text-[var(--term-teal-bright)] bg-[#1E7B85]/15 border-[#2DD4BF]/30",
       };
     case "media_claim":
       return {
@@ -56,10 +56,10 @@ function getTierBadge(tier: EvidenceTier): { label: string; className: string } 
 }
 
 function getKindClass(tone: "emerald" | "teal" | "amber" | "crimson"): string {
-  if (tone === "emerald") return "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/30";
+  if (tone === "emerald") return "bg-[#22C55E]/15 text-[var(--term-bull)] border-[#22C55E]/30";
   if (tone === "amber") return "bg-amber-500/15 text-amber-300 border-amber-500/30";
   if (tone === "crimson") return "bg-[#EF4444]/15 text-[#F87171] border-[#EF4444]/30";
-  return "bg-[#1E7B85]/20 text-[#2DD4BF] border-[#2DD4BF]/30";
+  return "bg-[#1E7B85]/20 text-[var(--term-teal-bright)] border-[#2DD4BF]/30";
 }
 
 export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
@@ -126,13 +126,13 @@ export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
     <div className="flex flex-col space-y-2 h-full min-h-0">
       {/* Toolbar Filter Scope & Jenis Katalis */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div className="inline-flex bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[10px]">
+        <div className="inline-flex bg-[var(--term-bg)] p-0.5 rounded-md border border-[var(--term-border)] text-[10px]">
           <button
             type="button"
             onClick={() => setScope("all")}
             className={`px-2 py-0.5 rounded transition ${
               scope === "all"
-                ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
@@ -143,7 +143,7 @@ export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
             onClick={() => setScope("watchlist")}
             className={`px-2 py-0.5 rounded transition ${
               scope === "watchlist"
-                ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
@@ -160,8 +160,8 @@ export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
               onClick={() => setKindFilter(kf.id)}
               className={`px-1.5 py-0.5 rounded border text-[10px] transition ${
                 kindFilter === kf.id
-                  ? "bg-[#1E7B85]/25 border-[#2DD4BF]/45 text-[#2DD4BF] font-semibold"
-                  : "bg-[#080A0F] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                  ? "bg-[#1E7B85]/25 border-[#2DD4BF]/45 text-[var(--term-teal-bright)] font-semibold"
+                  : "bg-[var(--term-bg)] border-[var(--term-border)] text-slate-400 hover:text-slate-200"
               }`}
             >
               {kf.label}
@@ -172,7 +172,7 @@ export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
 
       {/* Daftar Katalis Kronologis */}
       <div
-        className={`divide-y divide-white/[0.05] overflow-y-auto terminal-scroll rounded-lg border border-white/[0.06] bg-[#0B0E15] ${
+        className={`divide-y divide-[var(--term-border)] overflow-y-auto terminal-scroll rounded-lg border border-[var(--term-border)] bg-[var(--term-elevated)] ${
           compact ? "max-h-[268px]" : "max-h-[340px]"
         }`}
       >
@@ -181,7 +181,7 @@ export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
             {[1, 2, 3].map((idx) => (
               <div
                 key={idx}
-                className="h-11 rounded bg-[#111622] border border-white/[0.04] animate-pulse"
+                className="h-11 rounded bg-[var(--term-surface)] border border-white/[0.04] animate-pulse"
               />
             ))}
           </div>
@@ -208,7 +208,7 @@ export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectStock(ev.ticker)}
-                      className="px-1.5 py-0.5 rounded bg-[#161C29] hover:bg-[#1E7B85] border border-white/[0.10] font-mono text-[10.5px] font-bold text-white transition"
+                      className="px-1.5 py-0.5 rounded bg-[var(--term-hover)] hover:bg-[var(--term-teal)] border border-white/[0.10] font-mono text-[10.5px] font-bold text-white transition"
                       title={`Buka ${ev.ticker} di Terminal`}
                     >
                       {ev.ticker}
@@ -231,7 +231,7 @@ export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectStock(ev.ticker)}
-                    className="block text-left text-[11.5px] font-medium text-slate-100 hover:text-[#2DD4BF] leading-snug transition line-clamp-1"
+                    className="block text-left text-[11.5px] font-medium text-slate-100 hover:text-[var(--term-teal-bright)] leading-snug transition line-clamp-1"
                   >
                     {ev.title}
                   </button>
@@ -243,7 +243,7 @@ export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
                         href={ev.sourceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-0.5 text-[#2DD4BF] hover:underline shrink-0"
+                        className="inline-flex items-center gap-0.5 text-[var(--term-teal-bright)] hover:underline shrink-0"
                       >
                         <span>Sumber</span>
                         <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
@@ -253,7 +253,7 @@ export const CatalystCalendarPanel: React.FC<CatalystCalendarPanelProps> = ({
                 </div>
 
                 <div className="text-right shrink-0 font-mono tnum">
-                  <span className="inline-block px-2 py-0.5 rounded bg-[#080A0F] border border-white/[0.07] text-[10px] font-semibold text-slate-200">
+                  <span className="inline-block px-2 py-0.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)] text-[10px] font-semibold text-slate-200">
                     {ev.dateLabel}
                   </span>
                 </div>

@@ -40,8 +40,8 @@ const WorldGlobe3D = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="w-full h-full min-h-[340px] sm:min-h-[410px] rounded-lg bg-[#080B12] border border-white/[0.06] flex flex-col items-center justify-center gap-2 text-xs text-slate-400 font-sans">
-        <Globe className="w-6 h-6 text-[#2DD4BF] animate-spin" style={{ animationDuration: "5s" }} />
+      <div className="w-full h-full min-h-[340px] sm:min-h-[410px] rounded-lg bg-[var(--term-bg)] border border-[var(--term-border)] flex flex-col items-center justify-center gap-2 text-xs text-slate-400 font-sans">
+        <Globe className="w-6 h-6 text-[var(--term-teal-bright)] animate-spin" style={{ animationDuration: "5s" }} />
         <span>Menyiapkan 3D World Globe...</span>
       </div>
     ),
@@ -157,9 +157,9 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
 
   const moodPillClass =
     sentiment.moodTone === "emerald"
-      ? "bg-[#22C55E]/12 border-[#22C55E]/35 text-[#22C55E]"
+      ? "bg-[#22C55E]/12 border-[#22C55E]/35 text-[var(--term-bull)]"
       : sentiment.moodTone === "coral"
-      ? "bg-[#EF4444]/12 border-[#EF4444]/35 text-[#EF4444]"
+      ? "bg-[#EF4444]/12 border-[#EF4444]/35 text-[var(--term-bear)]"
       : "bg-amber-500/12 border-amber-500/35 text-amber-300";
 
   return (
@@ -193,11 +193,11 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
         <TerminalSpotlightCard className="rounded-xl overflow-hidden">
           <div className="relative z-10 p-3 sm:p-3.5 space-y-2.5">
             {/* Bar Header Command Deck */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--term-border)]">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="inline-flex items-center gap-1.5">
                   <span className="w-6 h-6 rounded-md bg-[#1E7B85]/20 border border-[#2DD4BF]/35 flex items-center justify-center">
-                    <Globe className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
+                    <Globe className="w-3.5 h-3.5 text-[var(--term-teal-bright)]" aria-hidden="true" />
                   </span>
                   <div>
                     <h2 className="text-xs sm:text-sm font-semibold text-white leading-tight">
@@ -217,15 +217,15 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                   {sentiment.moodLabel} &bull; {sentiment.advancingCount}/{sentiment.totalCount} Naik
                 </span>
 
-                <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0B0E15] border border-white/[0.06] text-[10.5px] font-mono text-slate-300 tnum">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
+                <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--term-elevated)] border border-[var(--term-border)] text-[10.5px] font-mono text-slate-300 tnum">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--term-bull)]" />
                   <span>{sentiment.openCount} Bursa Buka</span>
                 </span>
               </div>
 
               <div className="flex items-center gap-1.5">
                 {/* Filter Region */}
-                <div className="hidden sm:inline-flex bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[10.5px]">
+                <div className="hidden sm:inline-flex bg-[var(--term-bg)] p-0.5 rounded-md border border-[var(--term-border)] text-[10.5px]">
                   {REGION_OPTIONS.map((reg) => (
                     <button
                       key={reg.id}
@@ -233,7 +233,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                       onClick={() => handleSelectRegion(reg.id)}
                       className={`px-2 py-1 rounded transition ${
                         regionFilter === reg.id
-                          ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                          ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold"
                           : "text-slate-400 hover:text-slate-200"
                       }`}
                     >
@@ -248,7 +248,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                   disabled={isGlobalLoading}
                   title="Segarkan harga pasar global"
                   aria-label="Segarkan harga pasar global"
-                  className="p-1.5 rounded-md bg-[#0B0E15] hover:bg-[#161C29] border border-white/[0.07] text-slate-300 hover:text-[#2DD4BF] transition disabled:opacity-50"
+                  className="p-1.5 rounded-md bg-[var(--term-elevated)] hover:bg-[var(--term-hover)] border border-[var(--term-border)] text-slate-300 hover:text-[var(--term-teal-bright)] transition disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isGlobalLoading ? "animate-spin" : ""}`} />
                 </button>
@@ -256,7 +256,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                 <button
                   type="button"
                   onClick={onJumpToResearch}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#161C29] hover:bg-[#1E7B85] border border-white/[0.08] hover:border-[#2DD4BF]/50 text-[11px] font-medium text-slate-200 hover:text-white transition"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[var(--term-hover)] hover:bg-[var(--term-teal)] border border-[var(--term-border)] hover:border-[#2DD4BF]/50 text-[11px] font-medium text-slate-200 hover:text-white transition"
                 >
                   <span>Ke Riset BEI</span>
                   <ArrowDown className="w-3 h-3" aria-hidden="true" />
@@ -268,7 +268,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
               {/* KIRI: 3D World Globe + Quick-Jump Strip */}
               <div className="lg:col-span-6 xl:col-span-7 flex flex-col gap-2">
-                <div className="relative h-[340px] sm:h-[405px] rounded-lg border border-white/[0.07] overflow-hidden">
+                <div className="relative h-[340px] sm:h-[405px] rounded-lg border border-[var(--term-border)] overflow-hidden">
                   <WorkspaceErrorBoundary label="World Globe 3D" theme="dark" compact>
                     <WorldGlobe3D
                       hubs={hubs}
@@ -302,7 +302,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                           className={`relative z-10 shrink-0 px-2 py-1 rounded-md border text-[10.5px] font-mono tnum transition-colors flex items-center gap-1 ${
                             isActive
                               ? "border-[#2DD4BF]/60 text-white font-semibold"
-                              : "bg-[#0B0E15] border-white/[0.06] text-slate-300 hover:border-white/[0.16] hover:text-white"
+                              : "bg-[var(--term-elevated)] border-[var(--term-border)] text-slate-300 hover:border-white/[0.16] hover:text-white"
                           }`}
                         >
                           {isActive && (
@@ -316,11 +316,11 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                           <span
                             aria-hidden="true"
                             className={`w-1.5 h-1.5 rounded-full ${
-                              hub.session.isOpen ? "bg-[#22C55E]" : "bg-slate-600"
+                              hub.session.isOpen ? "bg-[var(--term-bull)]" : "bg-slate-600"
                             }`}
                           />
                           <span>{hub.id}</span>
-                          <span className={isUp ? "text-[#22C55E]" : "text-[#EF4444]"}>
+                          <span className={isUp ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]"}>
                             {formatPersen(hub.primaryIndex.changePercent, 1, true)}
                           </span>
                         </button>
@@ -335,10 +335,10 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
               </div>
 
               {/* KANAN: Unified Intelligence Panel (Negara Terpilih | Ikhtisar BEI) */}
-              <div className="lg:col-span-6 xl:col-span-5 flex flex-col rounded-lg bg-[#0B0E15]/85 border border-white/[0.07] p-3">
+              <div className="lg:col-span-6 xl:col-span-5 flex flex-col rounded-lg bg-[#0B0E15]/85 border border-[var(--term-border)] p-3">
                 {/* Switcher Lensa Panel Kanan */}
-                <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-white/[0.06]">
-                  <div className="inline-flex bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[11px]">
+                <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[var(--term-border)]">
+                  <div className="inline-flex bg-[var(--term-bg)] p-0.5 rounded-md border border-[var(--term-border)] text-[11px]">
                     <button
                       type="button"
                       onClick={() => setRightTab("country")}
@@ -353,7 +353,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                           layoutId="command-deck-right-tab"
                           transition={SPRING_SNAP}
                           aria-hidden="true"
-                          className="absolute inset-0 rounded bg-[#1E7B85] -z-10"
+                          className="absolute inset-0 rounded bg-[var(--term-teal)] -z-10"
                         />
                       )}
                       <Globe className="w-3 h-3" aria-hidden="true" />
@@ -373,7 +373,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                           layoutId="command-deck-right-tab"
                           transition={SPRING_SNAP}
                           aria-hidden="true"
-                          className="absolute inset-0 rounded bg-[#1E7B85] -z-10"
+                          className="absolute inset-0 rounded bg-[var(--term-teal)] -z-10"
                         />
                       )}
                       <Flame className="w-3 h-3" aria-hidden="true" />
@@ -408,7 +408,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                               <h3 className="text-sm font-bold text-white">
                                 {selectedHub.countryName}
                               </h3>
-                              <span className="px-1.5 py-0.5 rounded bg-[#161C29] border border-white/[0.08] font-mono text-[10px] text-[#2DD4BF]">
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--term-hover)] border border-[var(--term-border)] font-mono text-[10px] text-[var(--term-teal-bright)]">
                                 {selectedHub.exchange}
                               </span>
                             </div>
@@ -420,8 +420,8 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                           <span
                             className={`px-2 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${
                               selectedHub.session.isOpen
-                                ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[#22C55E]"
-                                : "bg-[#161C29] border-white/[0.08] text-slate-400"
+                                ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[var(--term-bull)]"
+                                : "bg-[var(--term-hover)] border-[var(--term-border)] text-slate-400"
                             }`}
                           >
                             {selectedHub.session.statusLabel}
@@ -434,7 +434,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                             selectedHub.secondaryIndex ? "grid-cols-2" : "grid-cols-1"
                           }`}
                         >
-                          <div className="p-2.5 rounded-lg bg-[#0F131C] border border-white/[0.07]">
+                          <div className="p-2.5 rounded-lg bg-[var(--term-surface)] border border-[var(--term-border)]">
                             <span className="text-[10px] font-sans text-slate-400 block">
                               {selectedHub.primaryIndex.name} ({selectedHub.primaryIndex.symbol})
                             </span>
@@ -445,8 +445,8 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                               <span
                                 className={`text-xs font-semibold ${
                                   selectedHub.primaryIndex.changePercent >= 0
-                                    ? "text-[#22C55E]"
-                                    : "text-[#EF4444]"
+                                    ? "text-[var(--term-bull)]"
+                                    : "text-[var(--term-bear)]"
                                 }`}
                               >
                                 {formatPersen(selectedHub.primaryIndex.changePercent, 2, true)}
@@ -455,7 +455,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                           </div>
 
                           {selectedHub.secondaryIndex && (
-                            <div className="p-2.5 rounded-lg bg-[#0F131C] border border-white/[0.07]">
+                            <div className="p-2.5 rounded-lg bg-[var(--term-surface)] border border-[var(--term-border)]">
                               <span className="text-[10px] font-sans text-slate-400 block">
                                 {selectedHub.secondaryIndex.name} (
                                 {selectedHub.secondaryIndex.symbol})
@@ -467,8 +467,8 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                                 <span
                                   className={`text-xs font-semibold ${
                                     selectedHub.secondaryIndex.changePercent >= 0
-                                      ? "text-[#22C55E]"
-                                      : "text-[#EF4444]"
+                                      ? "text-[var(--term-bull)]"
+                                      : "text-[var(--term-bear)]"
                                   }`}
                                 >
                                   {formatPersen(
@@ -493,7 +493,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                             </span>
                           </div>
 
-                          <div className="divide-y divide-white/[0.05] rounded-lg border border-white/[0.07] bg-[#0F131C] overflow-hidden">
+                          <div className="divide-y divide-[var(--term-border)] rounded-lg border border-[var(--term-border)] bg-[var(--term-surface)] overflow-hidden">
                             {selectedHub.stocks.map((stock) => {
                               const isUp = stock.changePercent >= 0;
                               const isBeiClickable = Boolean(stock.idxTicker);
@@ -509,7 +509,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                                       </span>
                                       {isBeiClickable && (
                                         <ArrowUpRight
-                                          className="w-3 h-3 text-[#2DD4BF] shrink-0"
+                                          className="w-3 h-3 text-[var(--term-teal-bright)] shrink-0"
                                           aria-hidden="true"
                                         />
                                       )}
@@ -524,7 +524,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                                     </div>
                                     <div
                                       className={`text-[10.5px] font-semibold ${
-                                        isUp ? "text-[#22C55E]" : "text-[#EF4444]"
+                                        isUp ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]"
                                       }`}
                                     >
                                       {formatPersen(stock.changePercent, 2, true)}
@@ -542,7 +542,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                                       onSelectBeiStock(stock.idxTicker!);
                                       onJumpToResearch();
                                     }}
-                                    className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-[#161C29] text-left transition"
+                                    className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-[var(--term-hover)] text-left transition"
                                   >
                                     {rowContent}
                                   </button>
@@ -566,7 +566,7 @@ export const UnifiedGlobalCommandDeck: React.FC<UnifiedGlobalCommandDeckProps> =
                       <button
                         type="button"
                         onClick={() => onAskAiGlobalHub(selectedHub)}
-                        className="w-full py-2 px-3 rounded-lg bg-[#1E7B85]/20 hover:bg-[#1E7B85] border border-[#2DD4BF]/35 text-[#2DD4BF] hover:text-white text-xs font-semibold transition flex items-center justify-center gap-1.5"
+                        className="w-full py-2 px-3 rounded-lg bg-[#1E7B85]/20 hover:bg-[var(--term-teal)] border border-[#2DD4BF]/35 text-[var(--term-teal-bright)] hover:text-white text-xs font-semibold transition flex items-center justify-center gap-1.5"
                       >
                         <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>

@@ -61,6 +61,41 @@ import type { PhysicalFeedsSnapshot } from "@/lib/corridor-trackers";
 import { CatalystCalendarPanel } from "./CatalystCalendarPanel";
 import { MacroSensitivityMatrix } from "./MacroSensitivityMatrix";
 import { SectorTreemapCanvas } from "./SectorTreemapCanvas";
+import { useIsTickerHovered, useSetHoveredTicker } from "./TerminalHoverLinkContext";
+
+interface OverviewHoverLinkButtonProps {
+  ticker: string;
+  onClick: () => void;
+  title?: string;
+  className: string;
+  linkedClassName?: string;
+  children: React.ReactNode;
+}
+
+const OverviewHoverLinkButton: React.FC<OverviewHoverLinkButtonProps> = ({
+  ticker,
+  onClick,
+  title,
+  className,
+  linkedClassName = "ring-1 ring-inset ring-[#2DD4BF]/70 brightness-110",
+  children,
+}) => {
+  const isLinkedHovered = useIsTickerHovered(ticker);
+  const setHoveredTicker = useSetHoveredTicker();
+  return (
+    <button
+      type="button"
+      data-linked-hover={isLinkedHovered ? "true" : undefined}
+      onClick={onClick}
+      onMouseEnter={() => setHoveredTicker(ticker)}
+      onMouseLeave={() => setHoveredTicker(null)}
+      title={title}
+      className={`${className} ${isLinkedHovered ? linkedClassName : ""}`}
+    >
+      {children}
+    </button>
+  );
+};
 
 interface MarketOverviewPaneProps {
   provider: MarketProvider;
@@ -124,7 +159,7 @@ function getHeatmapTileStyle(changePercent: number): {
     };
   }
   return {
-    bg: "bg-[#171F2C] hover:bg-[#1E2736]",
+    bg: "bg-[var(--term-hover)] hover:bg-[var(--term-hover)]",
     border: "border-[#28354A]",
     text: "text-slate-300",
   };
@@ -379,23 +414,23 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
       <div className="flex flex-col h-full space-y-2.5 text-xs font-sans">
         {/* Ringkasan Denyut BEI Compact */}
         <div className="grid grid-cols-3 gap-1.5">
-          <div className="px-2.5 py-2 rounded-lg bg-[#0B0E15] border border-white/[0.06]">
+          <div className="px-2.5 py-2 rounded-lg bg-[var(--term-elevated)] border border-[var(--term-border)]">
             <span className="text-[10px] text-slate-400 block">Naik / Turun</span>
             <div className="font-mono text-xs font-semibold tnum mt-0.5">
-              <span className="text-[#22C55E]">{pulseSummary.advancers}</span>
+              <span className="text-[var(--term-bull)]">{pulseSummary.advancers}</span>
               <span className="text-slate-600 mx-1">/</span>
-              <span className="text-[#EF4444]">{pulseSummary.decliners}</span>
+              <span className="text-[var(--term-bear)]">{pulseSummary.decliners}</span>
             </div>
           </div>
-          <div className="px-2.5 py-2 rounded-lg bg-[#0B0E15] border border-white/[0.06]">
+          <div className="px-2.5 py-2 rounded-lg bg-[var(--term-elevated)] border border-[var(--term-border)]">
             <span className="text-[10px] text-slate-400 block">Sektor Kuat</span>
             <span className="text-[11px] font-semibold text-slate-100 truncate block mt-0.5">
               {pulseSummary.strongestSector?.sector || "-"}
             </span>
           </div>
-          <div className="px-2.5 py-2 rounded-lg bg-[#0B0E15] border border-white/[0.06]">
+          <div className="px-2.5 py-2 rounded-lg bg-[var(--term-elevated)] border border-[var(--term-border)]">
             <span className="text-[10px] text-slate-400 block">Area Beli</span>
-            <span className="font-mono text-xs font-semibold text-[#2DD4BF] tnum block mt-0.5">
+            <span className="font-mono text-xs font-semibold text-[var(--term-teal-bright)] tnum block mt-0.5">
               {pulseSummary.buyZoneCount} saham
             </span>
           </div>
@@ -403,7 +438,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
 
         {/* Sub-tab Compact BEI Overview */}
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="inline-flex bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[10.5px]">
+          <div className="inline-flex bg-[var(--term-bg)] p-0.5 rounded-md border border-[var(--term-border)] text-[10.5px]">
             {(
               [
                 { id: "heatmap", label: "Treemap BEI" },
@@ -419,7 +454,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 onClick={() => setCompactSubTab(tab.id)}
                 className={`px-2 py-1 rounded transition ${
                   compactSubTab === tab.id
-                    ? "bg-[#161C29] text-[#2DD4BF] font-semibold border border-[#1E7B85]/50"
+                    ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold border border-[#1E7B85]/50"
                     : "text-slate-400 hover:text-slate-200 border border-transparent"
                 }`}
               >
@@ -431,7 +466,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
           {compactSubTab === "heatmap" && (
             <div className="flex flex-wrap items-center gap-1">
               <div
-                className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]"
+                className="inline-flex bg-[var(--term-bg)] p-0.5 rounded border border-[var(--term-border)] text-[10px]"
                 role="group"
                 aria-label="Semesta saham treemap"
               >
@@ -445,7 +480,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                     }}
                     className={`px-1.5 py-0.5 rounded transition ${
                       universeScope === opt.id
-                        ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                        ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold"
                         : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
@@ -453,13 +488,13 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]">
+              <div className="inline-flex bg-[var(--term-bg)] p-0.5 rounded border border-[var(--term-border)] text-[10px]">
                 <button
                   type="button"
                   onClick={() => setHeatmapViewMode("treemap")}
                   className={`px-1.5 py-0.5 rounded transition ${
                     heatmapViewMode === "treemap"
-                      ? "bg-[#1E7B85] text-white font-semibold"
+                      ? "bg-[var(--term-teal)] text-white font-semibold"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                   title="Tampilan Squarified Treemap Canvas 2D"
@@ -471,7 +506,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   onClick={() => setHeatmapViewMode("grid")}
                   className={`px-1.5 py-0.5 rounded transition ${
                     heatmapViewMode === "grid"
-                      ? "bg-[#1E7B85] text-white font-semibold"
+                      ? "bg-[var(--term-teal)] text-white font-semibold"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                   title="Tampilan Grid Sektor"
@@ -483,7 +518,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 <button
                   type="button"
                   onClick={onOpenScreener}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1E7B85]/20 hover:bg-[#1E7B85] border border-[#2DD4BF]/35 text-[#2DD4BF] hover:text-white text-[10px] font-medium transition"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1E7B85]/20 hover:bg-[var(--term-teal)] border border-[#2DD4BF]/35 text-[var(--term-teal-bright)] hover:text-white text-[10px] font-medium transition"
                   title="Buka Screener Kuantitatif IDX30/LQ45"
                 >
                   <SlidersHorizontal className="w-2.5 h-2.5" aria-hidden="true" />
@@ -497,7 +532,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   aria-label="Filter sektor heat map"
                   value={effectiveSector}
                   onChange={(e) => setSelectedSector(e.target.value)}
-                  className="max-w-[110px] px-1.5 py-1 rounded bg-[#080A0F] border border-white/[0.08] text-[10px] text-slate-200 focus:outline-none focus:border-[#2DD4BF] truncate"
+                  className="max-w-[110px] px-1.5 py-1 rounded bg-[var(--term-bg)] border border-[var(--term-border)] text-[10px] text-slate-200 focus:outline-none focus:border-[var(--term-teal-bright)] truncate"
                 >
                   <option value="ALL">Semua Sektor</option>
                   {sectorNames.map((sec) => (
@@ -519,8 +554,8 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
               onClick={() => setThematicBasket("ALL")}
               className={`px-1.5 py-0.5 rounded border text-[9.5px] transition ${
                 thematicBasket === "ALL"
-                  ? "bg-[#161C29] border-[#2DD4BF]/40 text-[#2DD4BF] font-semibold"
-                  : "bg-[#080A0F] border-white/[0.07] text-slate-400 hover:text-slate-200"
+                  ? "bg-[var(--term-hover)] border-[#2DD4BF]/40 text-[var(--term-teal-bright)] font-semibold"
+                  : "bg-[var(--term-bg)] border-[var(--term-border)] text-slate-400 hover:text-slate-200"
               }`}
             >
               Semua Tema
@@ -540,8 +575,8 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   title={b.description}
                   className={`px-1.5 py-0.5 rounded border text-[9.5px] transition ${
                     isSelected
-                      ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
-                      : "bg-[#080A0F] border-white/[0.07] text-slate-300 hover:text-white"
+                      ? "bg-[var(--term-teal)] border-[var(--term-teal-bright)] text-white font-semibold"
+                      : "bg-[var(--term-bg)] border-[var(--term-border)] text-slate-300 hover:text-white"
                   }`}
                 >
                   {b.shortLabel}
@@ -568,7 +603,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                     <span className="font-medium text-slate-300 truncate">{group.sector}</span>
                     <span
                       className={`font-mono tnum ${
-                        group.avgChangePercent >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
+                        group.avgChangePercent >= 0 ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]"
                       }`}
                     >
                       {formatPersen(group.avgChangePercent, 1, true)}
@@ -578,9 +613,9 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                     {group.tiles.map((tile) => {
                       const style = getHeatmapTileStyle(tile.changePercent);
                       return (
-                        <button
+                        <OverviewHoverLinkButton
                           key={tile.ticker}
-                          type="button"
+                          ticker={tile.ticker}
                           onClick={() => onSelectStock(tile.ticker)}
                           className={`px-2 py-1.5 rounded-md border text-left transition ${style.bg} ${style.border}`}
                           title={`Buka ${tile.ticker} (${tile.name}) di Workstation Riset`}
@@ -591,7 +626,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                             </span>
                             {tile.targetStatus === "hit" && (
                               <span
-                                className="w-1.5 h-1.5 rounded-full bg-[#22C55E]"
+                                className="w-1.5 h-1.5 rounded-full bg-[var(--term-bull)]"
                                 title="Masuk Area Beli"
                               />
                             )}
@@ -602,7 +637,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                           <div className="text-[9.5px] text-slate-300/80 font-mono tnum">
                             {formatRupiah(tile.price)}
                           </div>
-                        </button>
+                        </OverviewHoverLinkButton>
                       );
                     })}
                   </div>
@@ -628,13 +663,13 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
 
         {compactSubTab === "movers" && (
           <div className="flex-1 flex flex-col space-y-2 min-h-0">
-            <div className="grid grid-cols-3 gap-1 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[10.5px]">
+            <div className="grid grid-cols-3 gap-1 bg-[var(--term-bg)] p-0.5 rounded-md border border-[var(--term-border)] text-[10.5px]">
               <button
                 type="button"
                 onClick={() => setMoverMode("gainers")}
                 className={`py-1 rounded transition flex items-center justify-center space-x-1 ${
                   moverMode === "gainers"
-                    ? "bg-[#22C55E]/20 text-[#22C55E] font-semibold"
+                    ? "bg-[#22C55E]/20 text-[var(--term-bull)] font-semibold"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -646,7 +681,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 onClick={() => setMoverMode("losers")}
                 className={`py-1 rounded transition flex items-center justify-center space-x-1 ${
                   moverMode === "losers"
-                    ? "bg-[#EF4444]/20 text-[#EF4444] font-semibold"
+                    ? "bg-[#EF4444]/20 text-[var(--term-bear)] font-semibold"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -658,7 +693,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 onClick={() => setMoverMode("buy_zone")}
                 className={`py-1 rounded transition flex items-center justify-center space-x-1 ${
                   moverMode === "buy_zone"
-                    ? "bg-[#1E7B85] text-white font-semibold"
+                    ? "bg-[var(--term-teal)] text-white font-semibold"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -667,7 +702,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
               </button>
             </div>
 
-            <div className="divide-y divide-white/[0.05] overflow-y-auto terminal-scroll max-h-[268px] rounded-lg border border-white/[0.06] bg-[#0B0E15]">
+            <div className="divide-y divide-[var(--term-border)] overflow-y-auto terminal-scroll max-h-[268px] rounded-lg border border-[var(--term-border)] bg-[var(--term-elevated)]">
               {movers.length === 0 ? (
                 <div className="p-5 text-center text-slate-400 text-[11px]">
                   {moverMode === "buy_zone"
@@ -676,11 +711,12 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 </div>
               ) : (
                 movers.slice(0, 8).map((m) => (
-                  <button
+                  <OverviewHoverLinkButton
                     key={m.ticker}
-                    type="button"
+                    ticker={m.ticker}
                     onClick={() => onSelectStock(m.ticker)}
-                    className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-[#161C29] text-left transition"
+                    linkedClassName="bg-[#2DD4BF]/[0.08] ring-1 ring-inset ring-[#2DD4BF]/45"
+                    className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-[var(--term-hover)] text-left transition"
                   >
                     <div className="min-w-0">
                       <span className="font-mono font-bold text-slate-100">{m.ticker}</span>
@@ -692,11 +728,11 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                         className={`text-[10.5px] font-semibold ${
                           moverMode === "buy_zone"
                             ? m.targetStatus === "hit"
-                              ? "text-[#22C55E]"
+                              ? "text-[var(--term-bull)]"
                               : "text-amber-300"
                             : m.changePercent >= 0
-                            ? "text-[#22C55E]"
-                            : "text-[#EF4444]"
+                            ? "text-[var(--term-bull)]"
+                            : "text-[var(--term-bear)]"
                         }`}
                       >
                         {moverMode === "buy_zone"
@@ -704,7 +740,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                           : formatPersen(m.changePercent, 1, true)}
                       </div>
                     </div>
-                  </button>
+                  </OverviewHoverLinkButton>
                 ))
               )}
             </div>
@@ -724,13 +760,13 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
         )}
 
         {compactSubTab === "benchmark" && (
-          <div className="flex-1 flex flex-col space-y-2 rounded-lg bg-[#0B0E15] border border-white/[0.06] p-2.5">
+          <div className="flex-1 flex flex-col space-y-2 rounded-lg bg-[var(--term-elevated)] border border-[var(--term-border)] p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tnum">
                 {normalizedBenchmarks.map((s, idx) => (
                   <span
                     key={s.ticker}
-                    className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-[#0F131C] border border-white/[0.06]"
+                    className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-[var(--term-surface)] border border-[var(--term-border)]"
                   >
                     <span
                       className="w-1.5 h-1.5 rounded-full"
@@ -742,7 +778,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                     <span className="text-slate-200 font-semibold">{s.ticker}</span>
                     <span
                       className={
-                        s.totalReturnPct >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
+                        s.totalReturnPct >= 0 ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]"
                       }
                     >
                       {formatPersen(s.totalReturnPct, 1, true)}
@@ -750,7 +786,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   </span>
                 ))}
               </div>
-              <div className="flex items-center space-x-0.5 bg-[#080A0F] p-0.5 rounded border border-white/[0.06]">
+              <div className="flex items-center space-x-0.5 bg-[var(--term-bg)] p-0.5 rounded border border-[var(--term-border)]">
                 {OVERVIEW_RANGES.map((r) => (
                   <button
                     key={r}
@@ -758,7 +794,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                     onClick={() => setChartRange(r)}
                     className={`px-1.5 py-0.5 rounded text-[10px] transition ${
                       chartRange === r
-                        ? "bg-[#1E7B85] text-white font-medium"
+                        ? "bg-[var(--term-teal)] text-white font-medium"
                         : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
@@ -781,7 +817,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
             )}
 
             {curveQuickCandidates.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-white/[0.05] text-[9.5px] font-mono">
+              <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[var(--term-border)] text-[9.5px] font-mono">
                 <span className="text-slate-500 font-sans">Overlay BEI:</span>
                 {curveQuickCandidates.map((t) => {
                   const isOn = extraCurveTickers.includes(t);
@@ -792,8 +828,8 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                       onClick={() => toggleExtraCurveTicker(t)}
                       className={`px-1.5 py-0.2 rounded border transition ${
                         isOn
-                          ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
-                          : "bg-[#080A0F] border-white/[0.08] text-slate-300 hover:text-white"
+                          ? "bg-[var(--term-teal)] border-[var(--term-teal-bright)] text-white font-semibold"
+                          : "bg-[var(--term-bg)] border-[var(--term-border)] text-slate-300 hover:text-white"
                       }`}
                     >
                       {isOn ? `✓ ${t}` : `+ ${t}`}
@@ -813,11 +849,11 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
       {/* Baris Atas: Grafik Perbandingan Indeks/Makro (Kiri) + Denyut Pasar & Indikator Makro (Kanan) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         {/* Perbandingan Indeks & Komoditas */}
-        <div className="xl:col-span-7 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg">
-          <div className="px-4 py-3 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
+        <div className="xl:col-span-7 bg-[var(--term-surface)] border border-[var(--term-border)] rounded-xl overflow-hidden shadow-lg">
+          <div className="px-4 py-3 border-b border-[var(--term-border)] bg-[var(--term-elevated)] flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-slate-100 flex items-center space-x-2">
-                <Globe className="w-4 h-4 text-[#2DD4BF]" />
+                <Globe className="w-4 h-4 text-[var(--term-teal-bright)]" />
                 <span>
                   {provider === "yahoo"
                     ? "Indeks & Komoditas Acuan (% Relatif)"
@@ -828,7 +864,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 {normalizedBenchmarks.map((s, idx) => (
                   <span
                     key={s.ticker}
-                    className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-[#0C1017] border border-[#20293A]"
+                    className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-[var(--term-surface)] border border-[var(--term-border)]"
                   >
                     <span
                       className="w-2 h-2 rounded-full"
@@ -860,8 +896,8 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                         onClick={() => toggleExtraCurveTicker(t)}
                         className={`px-1.5 py-0.5 rounded border transition ${
                           isOn
-                            ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
-                            : "bg-[#080B10] border-[#20293A] text-slate-300 hover:text-white"
+                            ? "bg-[var(--term-teal)] border-[var(--term-teal-bright)] text-white font-semibold"
+                            : "bg-[var(--term-bg)] border-[var(--term-border)] text-slate-300 hover:text-white"
                         }`}
                       >
                         {isOn ? `✓ ${t}` : `+ ${t}`}
@@ -872,7 +908,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
               )}
             </div>
 
-            <div className="flex items-center space-x-1 bg-[#080B10] p-1 rounded-lg border border-[#1E2736]">
+            <div className="flex items-center space-x-1 bg-[var(--term-bg)] p-1 rounded-lg border border-[var(--term-border)]">
               {OVERVIEW_RANGES.map((r) => (
                 <button
                   key={r}
@@ -880,7 +916,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   onClick={() => setChartRange(r)}
                   className={`px-2 py-1 rounded text-[11px] transition ${
                     chartRange === r
-                      ? "bg-[#1E7B85] text-white font-medium"
+                      ? "bg-[var(--term-teal)] text-white font-medium"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -890,7 +926,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
             </div>
           </div>
 
-          <div className="p-3 bg-[#0C1017]">
+          <div className="p-3 bg-[var(--term-surface)]">
             {isChartLoading && normalizedBenchmarks.length === 0 ? (
               <div className="h-[220px] flex items-center justify-center text-slate-400">
                 Memuat kurva perbandingan indeks &amp; komoditas...
@@ -906,8 +942,8 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
         </div>
 
         {/* Kartu Ringkasan Sinyal & Grid Indikator Makro (Pengganti World Map) */}
-        <div className="xl:col-span-5 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg flex flex-col">
-          <div className="px-4 py-3 border-b border-[#1E2736] bg-[#0E131C] flex items-center justify-between">
+        <div className="xl:col-span-5 bg-[var(--term-surface)] border border-[var(--term-border)] rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div className="px-4 py-3 border-b border-[var(--term-border)] bg-[var(--term-elevated)] flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-100 flex items-center space-x-2">
               <Activity className="w-4 h-4 text-[#2EB886]" />
               <span>Indikator Makro &amp; Denyut Pantauan</span>
@@ -920,7 +956,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
           <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
             {/* Ringkasan Luas Pasar & Area Beli */}
             <div className="grid grid-cols-3 gap-2">
-              <div className="p-2.5 rounded-lg bg-[#0C1017] border border-[#1E2736]">
+              <div className="p-2.5 rounded-lg bg-[var(--term-surface)] border border-[var(--term-border)]">
                 <span className="text-[10px] text-slate-400 block">Menguat / Turun</span>
                 <div className="font-mono text-xs font-semibold tnum mt-0.5">
                   <span className="text-[#2EB886]">{pulseSummary.advancers}</span>
@@ -928,13 +964,13 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   <span className="text-[#DC525F]">{pulseSummary.decliners}</span>
                 </div>
               </div>
-              <div className="p-2.5 rounded-lg bg-[#0C1017] border border-[#1E2736]">
+              <div className="p-2.5 rounded-lg bg-[var(--term-surface)] border border-[var(--term-border)]">
                 <span className="text-[10px] text-slate-400 block">Sektor Terkuat</span>
                 <span className="text-[11px] font-semibold text-slate-100 truncate block mt-0.5">
                   {pulseSummary.strongestSector?.sector || "-"}
                 </span>
               </div>
-              <div className="p-2.5 rounded-lg bg-[#0C1017] border border-[#1E2736]">
+              <div className="p-2.5 rounded-lg bg-[var(--term-surface)] border border-[var(--term-border)]">
                 <span className="text-[10px] text-slate-400 block">Sinyal Area Beli</span>
                 <span className="font-mono text-xs font-semibold text-[#2EB886] tnum block mt-0.5">
                   {pulseSummary.buyZoneCount} saham
@@ -972,10 +1008,10 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
       {/* Baris Bawah: 3 Panel Sejajar (Heat Map Sektor | Berita Teratas | Top Movers) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* 1. Heat Map Sektor (Squarified Treemap Canvas 2D + Grid Toggle) */}
-        <div className="lg:col-span-5 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg flex flex-col">
-          <div className="px-3.5 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
+        <div className="lg:col-span-5 bg-[var(--term-surface)] border border-[var(--term-border)] rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div className="px-3.5 py-2.5 border-b border-[var(--term-border)] bg-[var(--term-elevated)] flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-slate-200 flex items-center space-x-1.5">
-              <Flame className="w-3.5 h-3.5 text-[#F59E0B]" />
+              <Flame className="w-3.5 h-3.5 text-[var(--term-amber)]" />
               <span>
                 Treemap Sektor{" "}
                 {universeScope === "idx30"
@@ -1001,8 +1037,8 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                     title={b.description}
                     className={`px-1.5 py-0.5 rounded border text-[10px] transition ${
                       isSelected
-                        ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
-                        : "bg-[#080B10] border-[#20293A] text-slate-300 hover:text-white"
+                        ? "bg-[var(--term-teal)] border-[var(--term-teal-bright)] text-white font-semibold"
+                        : "bg-[var(--term-bg)] border-[var(--term-border)] text-slate-300 hover:text-white"
                     }`}
                   >
                     {b.shortLabel}
@@ -1010,7 +1046,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 );
               })}
               <div
-                className="inline-flex bg-[#080B10] p-0.5 rounded border border-[#20293A] text-[10.5px]"
+                className="inline-flex bg-[var(--term-bg)] p-0.5 rounded border border-[var(--term-border)] text-[10.5px]"
                 role="group"
                 aria-label="Semesta saham treemap"
               >
@@ -1024,7 +1060,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                     }}
                     className={`px-2 py-0.5 rounded transition ${
                       universeScope === opt.id
-                        ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                        ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold"
                         : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
@@ -1036,19 +1072,19 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 <button
                   type="button"
                   onClick={onOpenScreener}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1E7B85]/20 hover:bg-[#1E7B85] border border-[#2DD4BF]/35 text-[#2DD4BF] hover:text-white text-[10.5px] font-medium transition"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1E7B85]/20 hover:bg-[var(--term-teal)] border border-[#2DD4BF]/35 text-[var(--term-teal-bright)] hover:text-white text-[10.5px] font-medium transition"
                 >
                   <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
                   <span>Screener BEI</span>
                 </button>
               )}
-              <div className="inline-flex bg-[#080B10] p-0.5 rounded border border-[#20293A] text-[10.5px]">
+              <div className="inline-flex bg-[var(--term-bg)] p-0.5 rounded border border-[var(--term-border)] text-[10.5px]">
                 <button
                   type="button"
                   onClick={() => setHeatmapViewMode("treemap")}
                   className={`px-2 py-0.5 rounded transition ${
                     heatmapViewMode === "treemap"
-                      ? "bg-[#1E7B85] text-white font-semibold"
+                      ? "bg-[var(--term-teal)] text-white font-semibold"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -1059,7 +1095,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   onClick={() => setHeatmapViewMode("grid")}
                   className={`px-2 py-0.5 rounded transition inline-flex items-center gap-1 ${
                     heatmapViewMode === "grid"
-                      ? "bg-[#1E7B85] text-white font-semibold"
+                      ? "bg-[var(--term-teal)] text-white font-semibold"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -1074,7 +1110,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                   aria-label="Filter sektor heat map"
                   value={effectiveSector}
                   onChange={(e) => setSelectedSector(e.target.value)}
-                  className="max-w-[130px] px-2 py-1 rounded bg-[#080B10] border border-[#20293A] text-[11px] text-slate-200 focus:outline-none focus:border-[#1E7B85] truncate"
+                  className="max-w-[130px] px-2 py-1 rounded bg-[var(--term-bg)] border border-[var(--term-border)] text-[11px] text-slate-200 focus:outline-none focus:border-[#1E7B85] truncate"
                 >
                   <option value="ALL">Semua Sektor</option>
                   {sectorNames.map((sec) => (
@@ -1116,9 +1152,9 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                       {group.tiles.map((tile) => {
                         const style = getHeatmapTileStyle(tile.changePercent);
                         return (
-                          <button
+                          <OverviewHoverLinkButton
                             key={tile.ticker}
-                            type="button"
+                            ticker={tile.ticker}
                             onClick={() => onSelectStock(tile.ticker)}
                             className={`p-2 rounded-lg border text-left transition ${style.bg} ${style.border}`}
                             title={`Buka ${tile.ticker} (${tile.name}) di Riset Saham`}
@@ -1140,7 +1176,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                             <div className="text-[10px] text-slate-300/80 font-mono tnum">
                               {formatRupiah(tile.price)}
                             </div>
-                          </button>
+                          </OverviewHoverLinkButton>
                         );
                       })}
                     </div>
@@ -1152,17 +1188,17 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
         </div>
 
         {/* 2. Berita Teratas (RSS Live) */}
-        <div className="lg:col-span-4 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg flex flex-col">
-          <div className="px-3.5 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex items-center justify-between">
+        <div className="lg:col-span-4 bg-[var(--term-surface)] border border-[var(--term-border)] rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div className="px-3.5 py-2.5 border-b border-[var(--term-border)] bg-[var(--term-elevated)] flex items-center justify-between">
             <span className="font-semibold text-slate-200 flex items-center space-x-1.5">
-              <Newspaper className="w-3.5 h-3.5 text-[#2DD4BF]" />
+              <Newspaper className="w-3.5 h-3.5 text-[var(--term-teal-bright)]" />
               <span>Berita Pasar Teratas</span>
             </span>
             {onSwitchToNews && (
               <button
                 type="button"
                 onClick={onSwitchToNews}
-                className="text-[11px] text-[#2DD4BF] hover:underline"
+                className="text-[11px] text-[var(--term-teal-bright)] hover:underline"
               >
                 Buka Semua →
               </button>
@@ -1180,7 +1216,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
               liveNewsItems.slice(0, 7).map((item) => (
                 <div key={item.id} className="p-3 hover:bg-[#151C2A]/70 transition space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                    <span className="text-[#2DD4BF] font-medium truncate">
+                    <span className="text-[var(--term-teal-bright)] font-medium truncate">
                       {item.publisher} &bull; {formatNewsCategoryLabel(item.category)}
                     </span>
                     <span className="shrink-0">
@@ -1191,7 +1227,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                     href={item.link}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="block text-xs font-medium text-slate-100 hover:text-[#2DD4BF] line-clamp-2 leading-snug"
+                    className="block text-xs font-medium text-slate-100 hover:text-[var(--term-teal-bright)] line-clamp-2 leading-snug"
                   >
                     {item.title}
                   </a>
@@ -1199,14 +1235,15 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                     <div className="flex items-center justify-between pt-0.5">
                       <div className="flex flex-wrap gap-1 font-mono text-[10px]">
                         {item.tickers.slice(0, 3).map((t) => (
-                          <button
+                          <OverviewHoverLinkButton
                             key={t}
-                            type="button"
+                            ticker={t}
                             onClick={() => onSelectStock(t)}
-                            className="px-1.5 py-0.2 rounded bg-[#171F2C] hover:bg-[#1E7B85] text-slate-300 hover:text-white border border-[#25354A] transition"
+                            linkedClassName="border-[var(--term-teal-bright)] bg-[var(--term-teal)] text-white"
+                            className="px-1.5 py-0.2 rounded bg-[var(--term-hover)] hover:bg-[var(--term-teal)] text-slate-300 hover:text-white border border-[var(--term-border-strong)] transition"
                           >
                             {t}
-                          </button>
+                          </OverviewHoverLinkButton>
                         ))}
                       </div>
                       <a
@@ -1227,13 +1264,13 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
         </div>
 
         {/* 3. Top Movers (Kurasi + Watchlist) */}
-        <div className="lg:col-span-3 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg flex flex-col">
-          <div className="px-3.5 py-2.5 border-b border-[#1E2736] bg-[#0E131C] space-y-2">
+        <div className="lg:col-span-3 bg-[var(--term-surface)] border border-[var(--term-border)] rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div className="px-3.5 py-2.5 border-b border-[var(--term-border)] bg-[var(--term-elevated)] space-y-2">
             <span className="font-semibold text-slate-200 flex items-center space-x-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-[#2EB886]" />
               <span>Penggerak Pantauan</span>
             </span>
-            <div className="grid grid-cols-3 gap-1 bg-[#080B10] p-0.5 rounded-lg border border-[#20293A] text-[11px]">
+            <div className="grid grid-cols-3 gap-1 bg-[var(--term-bg)] p-0.5 rounded-lg border border-[var(--term-border)] text-[11px]">
               <button
                 type="button"
                 onClick={() => setMoverMode("gainers")}
@@ -1263,7 +1300,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                 onClick={() => setMoverMode("buy_zone")}
                 className={`py-1 rounded-md transition flex items-center justify-center space-x-1 ${
                   moverMode === "buy_zone"
-                    ? "bg-[#1E7B85] text-white font-semibold"
+                    ? "bg-[var(--term-teal)] text-white font-semibold"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -1282,11 +1319,12 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
               </div>
             ) : (
               movers.map((m) => (
-                <button
+                <OverviewHoverLinkButton
                   key={m.ticker}
-                  type="button"
+                  ticker={m.ticker}
                   onClick={() => onSelectStock(m.ticker)}
-                  className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-[#172030] text-left transition"
+                  linkedClassName="bg-[#2DD4BF]/[0.08] ring-1 ring-inset ring-[#2DD4BF]/45"
+                  className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-[var(--term-hover)] text-left transition"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center space-x-1.5">
@@ -1317,7 +1355,7 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
                         : formatPersen(m.changePercent, 1, true)}
                     </div>
                   </div>
-                </button>
+                </OverviewHoverLinkButton>
               ))
             )}
           </div>
@@ -1326,10 +1364,10 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
 
       {/* Baris Kuantitatif: Kalender Katalis IDX + Matriks Transmisi Makro Global -> Sektor BEI */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        <div className="xl:col-span-5 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg flex flex-col">
-          <div className="px-4 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
+        <div className="xl:col-span-5 bg-[var(--term-surface)] border border-[var(--term-border)] rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div className="px-4 py-2.5 border-b border-[var(--term-border)] bg-[var(--term-elevated)] flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs sm:text-sm font-semibold text-slate-100 flex items-center space-x-2">
-              <Calendar className="w-4 h-4 text-[#2DD4BF]" />
+              <Calendar className="w-4 h-4 text-[var(--term-teal-bright)]" />
               <span>Kalender Aksi Korporasi &amp; Katalis</span>
             </h2>
             <span className="text-[10.5px] text-slate-400">
@@ -1346,10 +1384,10 @@ export const MarketOverviewPane: React.FC<MarketOverviewPaneProps> = ({
           </div>
         </div>
 
-        <div className="xl:col-span-7 bg-[#111622] border border-[#1E2736] rounded-xl overflow-hidden shadow-lg flex flex-col">
-          <div className="px-4 py-2.5 border-b border-[#1E2736] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
+        <div className="xl:col-span-7 bg-[var(--term-surface)] border border-[var(--term-border)] rounded-xl overflow-hidden shadow-lg flex flex-col">
+          <div className="px-4 py-2.5 border-b border-[var(--term-border)] bg-[var(--term-elevated)] flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs sm:text-sm font-semibold text-slate-100 flex items-center space-x-2">
-              <Compass className="w-4 h-4 text-[#2DD4BF]" />
+              <Compass className="w-4 h-4 text-[var(--term-teal-bright)]" />
               <span>Matriks Transmisi Makro &rarr; Sektor BEI</span>
             </h2>
             <span className="text-[10.5px] text-slate-400">

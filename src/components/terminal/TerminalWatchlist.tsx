@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { STOCKS_DATA } from "@/data/stocksData";
-import { useSetHoveredTicker } from "./TerminalHoverLinkContext";
+import { useIsTickerHovered, useSetHoveredTicker } from "./TerminalHoverLinkContext";
 import { SPRING_SNAP } from "./terminalMotion";
 import { formatNumber, formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
 import {
@@ -120,6 +120,51 @@ function buildWatchlistRow(
     hasQuoteData: hasCustomQuote,
   };
 }
+
+interface WatchlistRowShellProps {
+  ticker: string;
+  isSelected: boolean;
+  targetStatus: string;
+  onSelect: () => void;
+  onHover: (ticker: string | null) => void;
+  children: React.ReactNode;
+}
+
+const WatchlistRowShell: React.FC<WatchlistRowShellProps> = ({
+  ticker,
+  isSelected,
+  targetStatus,
+  onSelect,
+  onHover,
+  children,
+}) => {
+  const isLinkedHovered = useIsTickerHovered(ticker);
+  const stateClasses = isSelected
+    ? "bg-[var(--term-elevated)] border-l-2 border-[var(--term-teal-bright)]"
+    : targetStatus === "hit"
+    ? `bg-[#22C55E]/[0.05] hover:bg-[#22C55E]/[0.09] border-l-2 border-[var(--term-bull)] ${
+        isLinkedHovered ? "bg-[#2DD4BF]/[0.08] ring-1 ring-inset ring-[#2DD4BF]/40" : ""
+      }`
+    : targetStatus === "near"
+    ? `bg-amber-500/[0.03] hover:bg-[var(--term-hover)] border-l-2 border-amber-400/70 ${
+        isLinkedHovered ? "bg-[#2DD4BF]/[0.08] ring-1 ring-inset ring-[#2DD4BF]/40" : ""
+      }`
+    : isLinkedHovered
+    ? "bg-[#2DD4BF]/[0.08] border-l-2 border-[#2DD4BF]/75 ring-1 ring-inset ring-[#2DD4BF]/35"
+    : "hover:bg-[var(--term-hover)] border-l-2 border-transparent";
+
+  return (
+    <div
+      data-linked-hover={isLinkedHovered ? "true" : undefined}
+      onClick={onSelect}
+      onMouseEnter={() => onHover(ticker)}
+      onMouseLeave={() => onHover(null)}
+      className={`grid grid-cols-[minmax(0,1.55fr)_minmax(0,0.85fr)_minmax(0,0.72fr)_minmax(0,0.88fr)] gap-1 px-2.5 py-1.5 min-h-[44px] sm:min-h-[38px] items-center cursor-pointer transition-colors select-none text-xs ${stateClasses}`}
+    >
+      {children}
+    </div>
+  );
+};
 
 export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
   selectedTicker,
@@ -388,14 +433,14 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#0D1118] border border-[#1B2230] rounded-[4px] overflow-hidden font-sans">
+    <div className="h-full flex flex-col bg-[var(--term-surface)] border border-[var(--term-border)] rounded-[4px] overflow-hidden font-sans">
       {/* Pane Header, Tab Pemisah & Search */}
-      <div className="p-2 border-b border-[#1B2230] bg-[#0B0E15] space-y-1.5">
+      <div className="p-2 border-b border-[var(--term-border)] bg-[var(--term-elevated)] space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center space-x-2">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                provider === "yahoo" ? "bg-[#22C55E]" : "bg-[#2DD4BF]"
+                provider === "yahoo" ? "bg-[var(--term-bull)]" : "bg-[var(--term-teal-bright)]"
               }`}
             ></span>
             <span className="text-[11px] font-mono uppercase tracking-wider font-semibold text-slate-300">
@@ -408,7 +453,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
         </div>
 
         {/* Pemisah Tegas: Watchlist Saya vs Saham Kurasi dengan layoutId */}
-        <div className="grid grid-cols-2 gap-0.5 bg-[#080A0F] p-0.5 rounded-[3px] border border-[#1B2230] text-[11px]">
+        <div className="grid grid-cols-2 gap-0.5 bg-[var(--term-bg)] p-0.5 rounded-[3px] border border-[var(--term-border)] text-[11px]">
           <button
             type="button"
             onClick={() => setListTabPref("watchlist")}
@@ -423,7 +468,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                 layoutId="watchlist-tab-pill"
                 transition={SPRING_SNAP}
                 aria-hidden="true"
-                className="absolute inset-0 rounded-[2px] bg-[#161E2B] border border-[#2A3446] -z-10"
+                className="absolute inset-0 rounded-[2px] bg-[var(--term-hover)] border border-[var(--term-border-strong)] -z-10"
               />
             )}
             <Star
@@ -455,7 +500,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                 layoutId="watchlist-tab-pill"
                 transition={SPRING_SNAP}
                 aria-hidden="true"
-                className="absolute inset-0 rounded-[2px] bg-[#161E2B] border border-[#2A3446] -z-10"
+                className="absolute inset-0 rounded-[2px] bg-[var(--term-hover)] border border-[var(--term-border-strong)] -z-10"
               />
             )}
             <Bookmark className="w-3 h-3 shrink-0" />
@@ -470,7 +515,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
         {isViewingTemporaryExternal && (
           <div className="px-2.5 py-1.5 rounded-lg bg-[#172332]/70 border border-[#1E7B85]/40 flex items-center justify-between gap-2 text-[11px]">
             <span className="text-slate-300 truncate">
-              Dibuka: <strong className="font-mono text-[#2DD4BF]">{selectedTicker}</strong>
+              Dibuka: <strong className="font-mono text-[var(--term-teal-bright)]">{selectedTicker}</strong>
             </span>
             {onAddToWatchlist && (
               <button
@@ -480,7 +525,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                   onAddToWatchlist(selectedTicker);
                   setListTabPref("watchlist");
                 }}
-                className="shrink-0 inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-[#1E7B85]/25 hover:bg-[#1E7B85] text-[#2DD4BF] hover:text-white border border-[#1E7B85]/50 font-medium transition disabled:opacity-50"
+                className="shrink-0 inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-[#1E7B85]/25 hover:bg-[var(--term-teal)] text-[var(--term-teal-bright)] hover:text-white border border-[#1E7B85]/50 font-medium transition disabled:opacity-50"
               >
                 <Plus className="w-3 h-3" />
                 <span>{isWatchlistFull ? "Penuh" : "Simpan ke Watchlist"}</span>
@@ -505,7 +550,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
               }
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-7 pr-6 py-1 bg-[#080A0F] border border-[#1B2230] rounded-[3px] text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#2DD4BF]/60"
+              className="w-full pl-7 pr-6 py-1 bg-[var(--term-bg)] border border-[var(--term-border)] rounded-[3px] text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#2DD4BF]/60"
             />
             {search.length > 0 && (
               <button
@@ -528,7 +573,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
               onChange={(e) => setSelectedSector(e.target.value)}
               aria-label="Filter sektor saham"
               title="Filter berdasarkan sektor"
-              className="max-w-[106px] px-1.5 py-1 bg-[#080A0F] border border-[#1B2230] rounded-[3px] text-[11px] text-slate-300 focus:outline-none focus:border-[#2DD4BF]/60 truncate"
+              className="max-w-[106px] px-1.5 py-1 bg-[var(--term-bg)] border border-[var(--term-border)] rounded-[3px] text-[11px] text-slate-300 focus:outline-none focus:border-[#2DD4BF]/60 truncate"
             >
               <option value="ALL">Semua Sektor</option>
               {availableSectors.map((sector) => (
@@ -568,11 +613,11 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                 className={`min-h-[32px] sm:min-h-0 px-2 sm:px-1.5 py-1 sm:py-0.5 rounded-[3px] text-[10.5px] border transition inline-flex items-center gap-1 ${
                   isActive
                     ? isTargetChip
-                      ? "bg-[#22C55E]/20 border-[#22C55E]/45 text-[#22C55E] font-semibold"
-                      : "bg-[#161E2B] border-[#2A3446] text-[#2DD4BF] font-medium"
+                      ? "bg-[#22C55E]/20 border-[#22C55E]/45 text-[var(--term-bull)] font-semibold"
+                      : "bg-[var(--term-hover)] border-[var(--term-border-strong)] text-[var(--term-teal-bright)] font-medium"
                     : isTargetChip && targetOpportunityCount > 0
-                    ? "bg-[#22C55E]/10 text-[#22C55E] hover:bg-[#22C55E]/18 border-[#22C55E]/30"
-                    : "bg-[#111622] text-slate-400 hover:text-slate-200 border-[#1B2230]"
+                    ? "bg-[#22C55E]/10 text-[var(--term-bull)] hover:bg-[#22C55E]/18 border-[#22C55E]/30"
+                    : "bg-[var(--term-surface)] text-slate-400 hover:text-slate-200 border-[var(--term-border)]"
                 }`}
               >
                 {isTargetChip && <Target className="w-2.5 h-2.5 shrink-0" />}
@@ -584,7 +629,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
       </div>
 
       {/* Table Column Headers */}
-      <div className="grid grid-cols-[minmax(0,1.55fr)_minmax(0,0.85fr)_minmax(0,0.72fr)_minmax(0,0.88fr)] gap-1 px-2.5 py-1 bg-[#0B0E15] border-b border-[#1B2230] text-[10px] font-mono uppercase tracking-wider text-slate-500 select-none">
+      <div className="grid grid-cols-[minmax(0,1.55fr)_minmax(0,0.85fr)_minmax(0,0.72fr)_minmax(0,0.88fr)] gap-1 px-2.5 py-1 bg-[var(--term-elevated)] border-b border-[var(--term-border)] text-[10px] font-mono uppercase tracking-wider text-slate-500 select-none">
         <button
           onClick={() => handleSort("ticker")}
           className="flex items-center space-x-1 text-left hover:text-slate-200"
@@ -628,7 +673,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
       {/* Table Rows (Dense 2-Line Institutional Rows) */}
       <div
         onMouseLeave={() => setHoveredTicker(null)}
-        className="flex-1 overflow-y-auto terminal-scroll divide-y divide-[#161C28]"
+        className="flex-1 overflow-y-auto terminal-scroll divide-y divide-[var(--term-border)]"
       >
         {filteredAndSortedStocks.map((stock) => {
           const isSelected = selectedTicker === stock.ticker;
@@ -638,20 +683,13 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
           const isDown = stock.change1D < 0;
 
           return (
-            <div
+            <WatchlistRowShell
               key={stock.ticker}
-              onClick={() => onSelectTicker(stock.ticker)}
-              onMouseEnter={() => setHoveredTicker(stock.ticker)}
-              onMouseLeave={() => setHoveredTicker(null)}
-              className={`grid grid-cols-[minmax(0,1.55fr)_minmax(0,0.85fr)_minmax(0,0.72fr)_minmax(0,0.88fr)] gap-1 px-2.5 py-1.5 min-h-[44px] sm:min-h-[38px] items-center cursor-pointer transition-colors select-none text-xs ${
-                isSelected
-                  ? "bg-[#141B27] border-l-2 border-[#2DD4BF]"
-                  : targetEval.status === "hit"
-                  ? "bg-[#22C55E]/[0.05] hover:bg-[#22C55E]/[0.09] border-l-2 border-[#22C55E]"
-                  : targetEval.status === "near"
-                  ? "bg-amber-500/[0.03] hover:bg-[#131924] border-l-2 border-amber-400/70"
-                  : "hover:bg-[#131924] border-l-2 border-transparent"
-              }`}
+              ticker={stock.ticker}
+              isSelected={isSelected}
+              targetStatus={targetEval.status}
+              onSelect={() => onSelectTicker(stock.ticker)}
+              onHover={setHoveredTicker}
             >
               <div className="flex items-center space-x-1.5 min-w-0 pr-1">
                 {onToggleWatchlist && (
@@ -671,7 +709,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                         ? `Hapus ${stock.ticker} dari Watchlist Saya`
                         : `Simpan ${stock.ticker} ke Watchlist Saya`
                     }
-                    className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-0.5 -ml-1.5 sm:-ml-0.5 rounded-[2px] hover:bg-[#1E2736] transition disabled:opacity-35 shrink-0"
+                    className="min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 sm:p-0.5 -ml-1.5 sm:-ml-0.5 rounded-[2px] hover:bg-[var(--term-hover)] transition disabled:opacity-35 shrink-0"
                   >
                     <Star
                       className={`w-3 h-3 ${
@@ -693,7 +731,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                       {stock.ticker}
                     </span>
                     {!stock.isCurated && (
-                      <span className="text-[8.5px] font-sans px-1 py-0 rounded-[2px] bg-[#161E2B] text-[#2DD4BF] border border-[#2A3446] shrink-0">
+                      <span className="text-[8.5px] font-sans px-1 py-0 rounded-[2px] bg-[var(--term-hover)] text-[var(--term-teal-bright)] border border-[var(--term-border-strong)] shrink-0">
                         BEI
                       </span>
                     )}
@@ -798,14 +836,14 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                     : "Div -"}
                 </span>
               </div>
-            </div>
+            </WatchlistRowShell>
           );
         })}
 
         {/* Empty state Watchlist Saya saat belum ada saham dipilih */}
         {activeTab === "watchlist" && customWatchlist.length === 0 && !trimmedSearch && (
           <div className="p-6 text-center space-y-3">
-            <div className="w-9 h-9 mx-auto rounded-full bg-[#171F2C] border border-[#232F42] flex items-center justify-center">
+            <div className="w-9 h-9 mx-auto rounded-full bg-[var(--term-hover)] border border-[var(--term-border-strong)] flex items-center justify-center">
               <Star className="w-4 h-4 text-amber-400" />
             </div>
             <div className="space-y-1">
@@ -821,7 +859,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
               <button
                 type="button"
                 onClick={() => setListTabPref("curated")}
-                className="px-3 py-1.5 rounded-lg bg-[#1E7B85] hover:bg-[#1E7B85]/85 text-white text-xs font-medium transition"
+                className="px-3 py-1.5 rounded-lg bg-[var(--term-teal)] hover:bg-[#1E7B85]/85 text-white text-xs font-medium transition"
               >
                 Pilih dari Saham Kurasi
               </button>
@@ -831,9 +869,9 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                   setIsImportOpen(true);
                   setTransferNotice(null);
                 }}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-[#171F2C] hover:bg-[#1E2736] text-slate-200 border border-[#232F42] text-xs font-medium transition"
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-[var(--term-hover)] hover:bg-[var(--term-hover)] text-slate-200 border border-[var(--term-border-strong)] text-xs font-medium transition"
               >
-                <Upload className="w-3.5 h-3.5 text-[#2DD4BF]" />
+                <Upload className="w-3.5 h-3.5 text-[var(--term-teal-bright)]" />
                 <span>Impor JSON</span>
               </button>
             </div>
@@ -843,9 +881,9 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
         {/* Pencarian Live Bursa BEI (Yahoo) */}
         {provider === "yahoo" && trimmedSearch.length >= 2 && (
           <div className="bg-[#0C111B]">
-            <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-400 border-b border-[#1A2230] flex items-center justify-between">
+            <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-400 border-b border-[var(--term-border)] flex items-center justify-between">
               <span>Pencarian Saham BEI (Yahoo)</span>
-              {isRemoteSearching && <Loader2 className="w-3 h-3 animate-spin text-[#2DD4BF]" />}
+              {isRemoteSearching && <Loader2 className="w-3 h-3 animate-spin text-[var(--term-teal-bright)]" />}
             </div>
 
             {externalSearchResults.map((item) => {
@@ -855,18 +893,18 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                   key={item.ticker}
                   type="button"
                   onClick={() => handleAddAndOpenFromSearch(item.ticker)}
-                  className="w-full px-3 py-2.5 flex items-center justify-between hover:bg-[#151C2A] text-left transition text-xs border-b border-[#171F2C]/60"
+                  className="w-full px-3 py-2.5 flex items-center justify-between hover:bg-[var(--term-hover)] text-left transition text-xs border-b border-[#171F2C]/60"
                 >
                   <div className="min-w-0 pr-2">
                     <div className="flex items-center space-x-1.5">
-                      <span className="font-mono font-bold text-[#2DD4BF]">{item.ticker}</span>
+                      <span className="font-mono font-bold text-[var(--term-teal-bright)]">{item.ticker}</span>
                       {item.sector && (
                         <span className="text-[10px] text-slate-400 truncate">&bull; {item.sector}</span>
                       )}
                     </div>
                     <span className="text-[11px] text-slate-300 truncate block">{item.name}</span>
                   </div>
-                  <span className="inline-flex items-center space-x-1 px-2 py-1 rounded bg-[#1E7B85]/20 text-[#2DD4BF] border border-[#1E7B85]/40 text-[11px] shrink-0">
+                  <span className="inline-flex items-center space-x-1 px-2 py-1 rounded bg-[#1E7B85]/20 text-[var(--term-teal-bright)] border border-[#1E7B85]/40 text-[11px] shrink-0">
                     {alreadySaved ? (
                       <span>Buka</span>
                     ) : isWatchlistFull ? (
@@ -909,7 +947,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                     setSelectedSector("ALL");
                     setSearch("");
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-[#171F2C] hover:bg-[#1E2736] text-slate-200 border border-[#232F42] text-[11px] font-medium transition"
+                  className="px-3 py-1.5 rounded-lg bg-[var(--term-hover)] hover:bg-[var(--term-hover)] text-slate-200 border border-[var(--term-border-strong)] text-[11px] font-medium transition"
                 >
                   Reset Filter
                 </button>
@@ -920,13 +958,13 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
 
       {/* Drawer Impor Watchlist JSON */}
       {activeTab === "watchlist" && isImportOpen && (
-        <div className="p-3 border-t border-[#1E2736] bg-[#0B1018] space-y-2.5 text-xs">
+        <div className="p-3 border-t border-[var(--term-border)] bg-[#0B1018] space-y-2.5 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-slate-200">Impor Backup Watchlist</span>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center space-x-1 px-2 py-1 rounded bg-[#171F2C] hover:bg-[#1E2736] text-[#2DD4BF] border border-[#232F42] text-[11px] font-medium transition"
+              className="inline-flex items-center space-x-1 px-2 py-1 rounded bg-[var(--term-hover)] hover:bg-[var(--term-hover)] text-[var(--term-teal-bright)] border border-[var(--term-border-strong)] text-[11px] font-medium transition"
             >
               <Upload className="w-3 h-3" />
               <span>Pilih File .json</span>
@@ -954,18 +992,18 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
               if (transferNotice?.kind === "error") setTransferNotice(null);
             }}
             placeholder='Tempel isi JSON backup (atau ["BBCA","BBRI"])...'
-            className="w-full px-2.5 py-1.5 bg-[#080B10] border border-[#20293A] rounded-lg text-[11px] font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#1E7B85]"
+            className="w-full px-2.5 py-1.5 bg-[var(--term-bg)] border border-[var(--term-border)] rounded-lg text-[11px] font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#1E7B85]"
           />
 
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-slate-400">Mode impor:</span>
-            <div className="inline-flex rounded-lg bg-[#080B10] p-0.5 border border-[#20293A] text-[11px]">
+            <div className="inline-flex rounded-lg bg-[var(--term-bg)] p-0.5 border border-[var(--term-border)] text-[11px]">
               <button
                 type="button"
                 onClick={() => setImportMode("merge")}
                 className={`px-2 py-0.5 rounded-md transition ${
                   importMode === "merge"
-                    ? "bg-[#1E7B85] text-white font-medium"
+                    ? "bg-[var(--term-teal)] text-white font-medium"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -1008,7 +1046,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                 setIsImportOpen(false);
                 setTransferNotice(null);
               }}
-              className="px-2.5 py-1 rounded-lg bg-[#111622] hover:bg-[#171F2C] text-slate-400 hover:text-slate-200 border border-[#20293A] text-[11px] transition"
+              className="px-2.5 py-1 rounded-lg bg-[var(--term-surface)] hover:bg-[var(--term-hover)] text-slate-400 hover:text-slate-200 border border-[var(--term-border)] text-[11px] transition"
             >
               Batal
             </button>
@@ -1016,7 +1054,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
               type="button"
               disabled={!importPreview?.ok}
               onClick={handleApplyImport}
-              className="px-3 py-1 rounded-lg bg-[#1E7B85] hover:bg-[#1E7B85]/85 disabled:bg-slate-800 disabled:text-slate-500 text-white font-medium text-[11px] transition"
+              className="px-3 py-1 rounded-lg bg-[var(--term-teal)] hover:bg-[#1E7B85]/85 disabled:bg-slate-800 disabled:text-slate-500 text-white font-medium text-[11px] transition"
             >
               Terapkan Impor
             </button>
@@ -1025,7 +1063,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
       )}
 
       {/* Pane Footer Note */}
-      <div className="p-2.5 border-t border-[#1E2736] bg-[#0E131C] text-[11px] text-slate-400 flex flex-col gap-1.5">
+      <div className="p-2.5 border-t border-[var(--term-border)] bg-[var(--term-elevated)] text-[11px] text-slate-400 flex flex-col gap-1.5">
         {transferNotice && !isImportOpen && (
           <div
             className={`px-2 py-1 rounded text-[11px] flex items-center justify-between gap-2 ${
@@ -1057,13 +1095,13 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                   type="button"
                   disabled={customWatchlist.length === 0}
                   onClick={handleExportWatchlist}
-                  className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-[#171F2C] hover:bg-[#1E2736] disabled:opacity-45 disabled:pointer-events-none text-slate-300 hover:text-white border border-[#232F42] text-[11px] transition"
+                  className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-[var(--term-hover)] hover:bg-[var(--term-hover)] disabled:opacity-45 disabled:pointer-events-none text-slate-300 hover:text-white border border-[var(--term-border-strong)] text-[11px] transition"
                   title="Ekspor Watchlist & Target Beli ke file JSON"
                 >
                   {transferNotice?.kind === "success" && transferNotice.text.startsWith("Terekspor") ? (
                     <Check className="w-3 h-3 text-[#2EB886]" />
                   ) : (
-                    <Download className="w-3 h-3 text-[#2DD4BF]" />
+                    <Download className="w-3 h-3 text-[var(--term-teal-bright)]" />
                   )}
                   <span>Ekspor</span>
                 </button>
@@ -1075,12 +1113,12 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
                   }}
                   className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded border text-[11px] transition ${
                     isImportOpen
-                      ? "bg-[#1E7B85]/25 border-[#1E7B85] text-[#2DD4BF]"
-                      : "bg-[#171F2C] hover:bg-[#1E2736] text-slate-300 hover:text-white border-[#232F42]"
+                      ? "bg-[#1E7B85]/25 border-[#1E7B85] text-[var(--term-teal-bright)]"
+                      : "bg-[var(--term-hover)] hover:bg-[var(--term-hover)] text-slate-300 hover:text-white border-[var(--term-border-strong)]"
                   }`}
                   title="Impor daftar Watchlist & Target Beli dari file JSON"
                 >
-                  <Upload className="w-3 h-3 text-[#2DD4BF]" />
+                  <Upload className="w-3 h-3 text-[var(--term-teal-bright)]" />
                   <span>Impor</span>
                 </button>
               </div>

@@ -126,9 +126,9 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
               ? "bg-[#990F3D]"
               : "bg-[#0F5499]"
           : pin.sentiment === "BULLISH"
-            ? "bg-[#22C55E]"
+            ? "bg-[var(--term-bull)]"
             : pin.sentiment === "BEARISH"
-              ? "bg-[#EF4444]"
+              ? "bg-[var(--term-bear)]"
               : "bg-[#38BDF8]";
         const secondaryClass = isEditorialLight
           ? pin.sentiment === "BULLISH"
@@ -184,10 +184,10 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         accentHexNum,
         dotClass: hub.session.isOpen
           ? isUp
-            ? "bg-[#22C55E]"
-            : "bg-[#EF4444]"
+            ? "bg-[var(--term-bull)]"
+            : "bg-[var(--term-bear)]"
           : "bg-slate-500",
-        secondaryClass: isUp ? "text-[#22C55E]" : "text-[#EF4444]",
+        secondaryClass: isUp ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]",
         spikeHeight: computeMarketSpikeHeight(hub.primaryIndex.changePercent, isSelected),
         isJakartaOrigin: hub.id === "ID",
       };
@@ -227,22 +227,22 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
         severity === "critical"
           ? isEditorialLight
             ? "bg-[#990F3D]"
-            : "bg-[#EF4444]"
+            : "bg-[var(--term-bear)]"
           : severity === "elevated"
             ? isEditorialLight
               ? "bg-[#B45309]"
-              : "bg-[#F59E0B]"
+              : "bg-[var(--term-amber)]"
             : hub.kind === "digital_ai"
               ? isEditorialLight
                 ? "bg-[#0D7680]"
-                : "bg-[#2DD4BF]"
+                : "bg-[var(--term-teal-bright)]"
               : hub.kind === "chokepoint"
                 ? isEditorialLight
                   ? "bg-[#0F5499]"
                   : "bg-[#38BDF8]"
                 : isEditorialLight
                   ? "bg-[#0D6343]"
-                  : "bg-[#22C55E]";
+                  : "bg-[var(--term-bull)]";
 
       return {
         id: `hub:${hub.id}`,
@@ -292,10 +292,10 @@ export const WorldGlobe3D: React.FC<WorldGlobe3DProps> = ({
           severity === "critical"
             ? isEditorialLight
               ? "bg-[#990F3D]"
-              : "bg-[#EF4444]"
+              : "bg-[var(--term-bear)]"
             : isEditorialLight
               ? "bg-[#B45309]"
-              : "bg-[#F59E0B]",
+              : "bg-[var(--term-amber)]",
         secondaryClass:
           severity === "critical"
             ? isEditorialLight

@@ -1012,7 +1012,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
   return (
     <div className="p-3 sm:p-4 space-y-3 text-xs font-sans">
       {/* FULL-STAGE 3D IMMERSION VIEWPORT (OPTION B) */}
-      <div className="relative rounded-xl overflow-hidden border border-white/[0.09] bg-[#080A0F] shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+      <div className="relative rounded-xl overflow-hidden border border-white/[0.09] bg-[var(--term-bg)] shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
         {/* Specular Glass Top Hairline */}
         <div
           aria-hidden="true"
@@ -1045,7 +1045,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
               style={{ left: hoverReadout.left, top: hoverReadout.top }}
               className="pointer-events-none absolute z-30 rounded-lg bg-[#0B1018]/92 backdrop-blur-md border border-[#2DD4BF]/50 shadow-xl px-2.5 py-2 text-[10.5px] font-mono tnum min-w-[178px]"
             >
-              <div className="flex items-center justify-between gap-2 text-[#2DD4BF] font-bold">
+              <div className="flex items-center justify-between gap-2 text-[var(--term-teal-bright)] font-bold">
                 <span>Hari ke-{hoverReadout.day}</span>
                 <span>{ticker}</span>
               </div>
@@ -1054,14 +1054,14 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                 <strong>{formatRupiah(hoverReadout.price)}</strong>{" "}
                 <span
                   className={
-                    hoverReadout.pctFromEntry >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
+                    hoverReadout.pctFromEntry >= 0 ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]"
                   }
                 >
                   ({formatPersen(hoverReadout.pctFromEntry, 1, true)})
                 </span>
               </div>
               <div className="text-slate-400 text-[10px] mt-0.5">
-                Kepadatan Peluang: <span className="text-[#2DD4BF] font-semibold">{hoverReadout.densityScore}/100</span>
+                Kepadatan Peluang: <span className="text-[var(--term-teal-bright)] font-semibold">{hoverReadout.densityScore}/100</span>
               </div>
             </div>
           )}
@@ -1078,7 +1078,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                     onClick={() => selectCameraPreset(id)}
                     className={`px-2 py-1 rounded-md transition ${
                       cameraPreset === id
-                        ? "bg-[#1E7B85] text-white font-semibold shadow-sm"
+                        ? "bg-[var(--term-teal)] text-white font-semibold shadow-sm"
                         : "text-slate-400 hover:text-slate-100"
                     }`}
                   >
@@ -1092,7 +1092,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                   type="button"
                   onClick={handleTogglePlay}
                   aria-label={isPlaying ? "Jeda simulasi Time-Play" : "Putar simulasi Time-Play"}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#2DD4BF] hover:text-white transition"
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--term-teal-bright)] hover:text-white transition"
                 >
                   {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                   <span>{isPlaying ? "Jeda" : "Putar"}</span>
@@ -1121,9 +1121,9 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                 type="button"
                 onClick={() => setSeed((s) => s + 37)}
                 title="Acak ulang 2.500 jalur Monte Carlo"
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#080A0F]/82 hover:bg-[#161C29] backdrop-blur-xl border border-white/[0.09] text-[10px] text-slate-300 hover:text-white transition"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#080A0F]/82 hover:bg-[var(--term-hover)] backdrop-blur-xl border border-white/[0.09] text-[10px] text-slate-300 hover:text-white transition"
               >
-                <Shuffle className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+                <Shuffle className="w-3 h-3 text-[var(--term-teal-bright)]" aria-hidden="true" />
                 <span className="hidden sm:inline">Acak</span>
               </button>
             </div>
@@ -1133,7 +1133,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
               <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#080A0F]/82 backdrop-blur-xl border border-white/[0.09] font-mono text-[9.5px] text-slate-400 tnum">
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    webglStatus === "webgl" && !isContextLost ? "bg-[#22C55E]" : "bg-amber-400"
+                    webglStatus === "webgl" && !isContextLost ? "bg-[var(--term-bull)]" : "bg-amber-400"
                   }`}
                 />
                 {webglStatus === "webgl" && !isContextLost
@@ -1147,7 +1147,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                 type="button"
                 onClick={() => setIsHudVisible((v) => !v)}
                 title={isHudVisible ? "Sembunyikan panel HUD mengambang" : "Tampilkan panel HUD"}
-                className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#080A0F]/82 hover:bg-[#161C29] backdrop-blur-xl border border-white/[0.09] text-[10px] text-slate-300 hover:text-white transition"
+                className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#080A0F]/82 hover:bg-[var(--term-hover)] backdrop-blur-xl border border-white/[0.09] text-[10px] text-slate-300 hover:text-white transition"
               >
                 {isHudVisible ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                 <span>{isHudVisible ? "Fokus 3D" : "Buka HUD"}</span>
@@ -1160,8 +1160,8 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                 aria-label="Panduan cara membaca Time Machine 3D"
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg backdrop-blur-xl border text-[10.5px] font-semibold transition ${
                   isHelpOpen
-                    ? "bg-[#1E7B85] border-[#2DD4BF] text-white"
-                    : "bg-[#080A0F]/88 hover:bg-[#161C29] border-[#2DD4BF]/40 text-[#2DD4BF]"
+                    ? "bg-[var(--term-teal)] border-[var(--term-teal-bright)] text-white"
+                    : "bg-[#080A0F]/88 hover:bg-[var(--term-hover)] border-[#2DD4BF]/40 text-[var(--term-teal-bright)]"
                 }`}
               >
                 <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1177,7 +1177,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                 <span className="font-semibold text-slate-200 uppercase tracking-wider">
                   Skenario {ticker}
                 </span>
-                <span className="font-mono text-[#2DD4BF] tnum">
+                <span className="font-mono text-[var(--term-teal-bright)] tnum">
                   R:R 1 : {formatDesimal(simulation.rrRatio, 2)}
                 </span>
               </div>
@@ -1192,7 +1192,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                       setTpOverride({ scopeKey: activeScopeKey, pct: p.tpPct });
                       setSlOverride({ scopeKey: activeScopeKey, pct: p.slPct });
                     }}
-                    className="py-1 px-1 rounded bg-[#0F1521]/90 hover:bg-[#1E7B85]/30 border border-white/[0.07] hover:border-[#2DD4BF]/40 text-[9.5px] text-slate-300 hover:text-white transition truncate"
+                    className="py-1 px-1 rounded bg-[#0F1521]/90 hover:bg-[#1E7B85]/30 border border-[var(--term-border)] hover:border-[#2DD4BF]/40 text-[9.5px] text-slate-300 hover:text-white transition truncate"
                   >
                     {p.label}
                   </button>
@@ -1203,8 +1203,8 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
               <div className="space-y-1.5">
                 <div>
                   <div className="flex items-center justify-between text-[10px] font-mono tnum">
-                    <span className="font-sans text-[#22C55E] font-medium">Take Profit</span>
-                    <span className="text-[#22C55E] font-bold">
+                    <span className="font-sans text-[var(--term-bull)] font-medium">Take Profit</span>
+                    <span className="text-[var(--term-bull)] font-bold">
                       {formatRupiah(simulation.takeProfitPrice)} ({formatPersen(tpPctActual, 1, true)})
                     </span>
                   </div>
@@ -1224,8 +1224,8 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
 
                 <div>
                   <div className="flex items-center justify-between text-[10px] font-mono tnum">
-                    <span className="font-sans text-[#EF4444] font-medium">Stop Loss</span>
-                    <span className="text-[#EF4444] font-bold">
+                    <span className="font-sans text-[var(--term-bear)] font-medium">Stop Loss</span>
+                    <span className="text-[var(--term-bear)] font-bold">
                       {formatRupiah(simulation.stopLossPrice)} ({formatPersen(slPctActual, 1, true)})
                     </span>
                   </div>
@@ -1255,7 +1255,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                     onChange={(e) => setHorizonDays(parseInt(e.target.value, 10))}
                     className="flex-1 accent-[#2DD4BF] cursor-pointer h-1.5"
                   />
-                  <span className="font-mono text-[10px] text-[#2DD4BF] font-semibold tnum w-11 text-right">
+                  <span className="font-mono text-[10px] text-[var(--term-teal-bright)] font-semibold tnum w-11 text-right">
                     {horizonDays}H
                   </span>
                 </div>
@@ -1271,8 +1271,8 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                     onClick={() => setRegime(r.id)}
                     className={`py-1 px-1 rounded border text-[9.5px] transition ${
                       regime === r.id
-                        ? "bg-[#1E7B85]/25 border-[#2DD4BF]/50 text-[#2DD4BF] font-semibold"
-                        : "bg-[#0B0E15]/80 border-white/[0.06] text-slate-400 hover:text-slate-200"
+                        ? "bg-[#1E7B85]/25 border-[#2DD4BF]/50 text-[var(--term-teal-bright)] font-semibold"
+                        : "bg-[#0B0E15]/80 border-[var(--term-border)] text-slate-400 hover:text-slate-200"
                     }`}
                   >
                     {r.label}
@@ -1287,16 +1287,16 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
             <div className="hidden md:flex flex-col gap-2 absolute bottom-3 right-3 z-20 w-[262px] rounded-xl bg-[#080A0F]/82 backdrop-blur-xl border border-white/[0.09] shadow-[0_12px_36px_rgba(0,0,0,0.55)] p-3">
               <div className="flex items-center justify-between text-[10px]">
                 <span className="font-semibold text-slate-200 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+                  <Sparkles className="w-3 h-3 text-[var(--term-teal-bright)]" aria-hidden="true" />
                   <span>Peluang 2.500 Jalur</span>
                 </span>
                 <span
                   title="Rata-rata imbal hasil per 1 unit risiko (Stop Loss = -1R)"
                   className={`font-mono font-bold tnum px-1.5 py-0.2 rounded border ${
                     simulation.expectedR >= 0.2
-                      ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[#22C55E]"
+                      ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[var(--term-bull)]"
                       : simulation.expectedR >= 0
-                      ? "bg-[#1E7B85]/20 border-[#2DD4BF]/35 text-[#2DD4BF]"
+                      ? "bg-[#1E7B85]/20 border-[#2DD4BF]/35 text-[var(--term-teal-bright)]"
                       : "bg-[#EF4444]/15 border-[#EF4444]/35 text-[#F87171]"
                   }`}
                 >
@@ -1307,7 +1307,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
               <div className="grid grid-cols-2 gap-1.5 font-mono tnum">
                 <div className="p-2 rounded-lg bg-[#22C55E]/10 border border-[#22C55E]/30">
                   <span className="font-sans text-[9.5px] text-slate-300 block">Kena TP Duluan</span>
-                  <span className="text-base font-bold text-[#22C55E] block leading-tight mt-0.5">
+                  <span className="text-base font-bold text-[var(--term-bull)] block leading-tight mt-0.5">
                     {formatPersen(simulation.tpProbPct, 1)}
                   </span>
                   <span className="font-sans text-[9px] text-slate-400">
@@ -1325,21 +1325,28 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                 </div>
               </div>
 
-              {/* Balance Strip */}
-              <div className="h-1.5 w-full rounded-full overflow-hidden flex bg-slate-800">
-                <div
-                  className="bg-[#22C55E] transition-all duration-300"
-                  style={{ width: `${simulation.tpProbPct}%` }}
-                />
-                <div
-                  className="bg-slate-600 transition-all duration-300"
-                  style={{ width: `${simulation.openProbPct}%` }}
-                />
-                <div
-                  className="bg-[#EF4444] transition-all duration-300"
-                  style={{ width: `${simulation.slProbPct}%` }}
-                />
-              </div>
+              {/* Balance Strip (GPU compositor scaleX) */}
+              {(() => {
+                const tpRatio = Math.max(0, Math.min(1, simulation.tpProbPct / 100));
+                const openRatio = Math.max(0, Math.min(1 - tpRatio, simulation.openProbPct / 100));
+                const slRatio = Math.max(0, Math.min(1 - tpRatio - openRatio, simulation.slProbPct / 100));
+                return (
+                  <div className="relative h-1.5 w-full rounded-full overflow-hidden bg-slate-800">
+                    <div
+                      className="absolute inset-y-0 left-0 w-full origin-left bg-[var(--term-bull)] transition-transform duration-300"
+                      style={{ transform: `scaleX(${tpRatio})` }}
+                    />
+                    <div
+                      className="absolute inset-y-0 left-0 w-full origin-left bg-slate-600 transition-transform duration-300"
+                      style={{ transform: `translateX(${tpRatio * 100}%) scaleX(${openRatio})` }}
+                    />
+                    <div
+                      className="absolute inset-y-0 left-0 w-full origin-left bg-[var(--term-bear)] transition-transform duration-300"
+                      style={{ transform: `translateX(${(tpRatio + openRatio) * 100}%) scaleX(${slRatio})` }}
+                    />
+                  </div>
+                );
+              })()}
 
               <div className="flex items-center justify-between text-[9.5px] font-mono tnum text-slate-400">
                 <span>Median: <strong className="text-slate-100">{formatRupiah(simulation.medianFinalPrice)}</strong></span>
@@ -1352,8 +1359,8 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                   onClick={handleApplyToDesk}
                   className={`w-full py-1.5 px-2.5 rounded-lg font-semibold text-[10.5px] transition flex items-center justify-center gap-1.5 border ${
                     applyConfirmed
-                      ? "bg-[#22C55E]/20 border-[#22C55E]/50 text-[#22C55E]"
-                      : "bg-[#1E7B85] hover:bg-[#238e99] border-[#2DD4BF]/50 text-white shadow-[0_0_20px_rgba(30,123,133,0.4)]"
+                      ? "bg-[#22C55E]/20 border-[#22C55E]/50 text-[var(--term-bull)]"
+                      : "bg-[var(--term-teal)] hover:bg-[#238e99] border-[#2DD4BF]/50 text-white shadow-[0_0_20px_rgba(30,123,133,0.4)]"
                   }`}
                 >
                   {applyConfirmed ? (
@@ -1373,15 +1380,15 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
           )}
 
           {/* Bottom-Center Subtle Legend */}
-          <div className="pointer-events-none hidden lg:flex items-center gap-3 absolute bottom-3 left-1/2 -translate-x-1/2 z-10 px-2.5 py-1 rounded-full bg-[#080A0F]/75 backdrop-blur-md border border-white/[0.06] text-[9.5px] text-slate-400">
+          <div className="pointer-events-none hidden lg:flex items-center gap-3 absolute bottom-3 left-1/2 -translate-x-1/2 z-10 px-2.5 py-1 rounded-full bg-[#080A0F]/75 backdrop-blur-md border border-[var(--term-border)] text-[9.5px] text-slate-400">
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#2DD4BF]" />Puncak Peluang
+              <span className="w-2 h-2 rounded-full bg-[var(--term-teal-bright)]" />Puncak Peluang
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#22C55E]" />TP
+              <span className="w-2 h-2 rounded-full bg-[var(--term-bull)]" />TP
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#EF4444]" />SL
+              <span className="w-2 h-2 rounded-full bg-[var(--term-bear)]" />SL
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-white" />Median
@@ -1401,9 +1408,9 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                 className="absolute inset-0 z-40 bg-[#080A0F]/78 backdrop-blur-md flex items-center justify-center p-3"
               >
                 <div className="w-full max-w-lg rounded-xl bg-[#0D131D] border border-[#2DD4BF]/40 shadow-2xl overflow-hidden">
-                  <div className="px-4 py-3 border-b border-white/[0.08] bg-[#0B0F18] flex items-center justify-between gap-2">
+                  <div className="px-4 py-3 border-b border-[var(--term-border)] bg-[#0B0F18] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <HelpCircle className="w-4 h-4 text-[#2DD4BF]" aria-hidden="true" />
+                      <HelpCircle className="w-4 h-4 text-[var(--term-teal-bright)]" aria-hidden="true" />
                       <h3 className="text-xs sm:text-sm font-bold text-white">
                         Cara Membaca Time Machine 3D Probability Terrain
                       </h3>
@@ -1422,33 +1429,33 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
                     <p>
                       <strong className="text-white">Fungsi Utama:</strong> Menguji rencana
                       tradingmu (<span className="text-white">Entry</span>,{" "}
-                      <span className="text-[#22C55E]">Take Profit</span>, dan{" "}
+                      <span className="text-[var(--term-bull)]">Take Profit</span>, dan{" "}
                       <span className="text-[#F87171]">Stop Loss</span>) terhadap{" "}
-                      <strong className="text-[#2DD4BF]">2.500 simulasi jalur harga</strong>{" "}
+                      <strong className="text-[var(--term-teal-bright)]">2.500 simulasi jalur harga</strong>{" "}
                       berbasis volatilitas historis saham {ticker} sebelum kamu memasukkan order.
                     </p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="p-2.5 rounded-lg bg-[#080A0F] border border-white/[0.06]">
-                        <div className="font-semibold text-[#2DD4BF] mb-1">1. Arah Ruang 3D</div>
+                      <div className="p-2.5 rounded-lg bg-[var(--term-bg)] border border-[var(--term-border)]">
+                        <div className="font-semibold text-[var(--term-teal-bright)] mb-1">1. Arah Ruang 3D</div>
                         <ul className="space-y-1 text-[10.5px] text-slate-400">
                           <li>• <strong className="text-slate-200">Kiri → Kanan:</strong> Hari bursa ke depan (Horizon).</li>
                           <li>• <strong className="text-slate-200">Depan ↔ Belakang:</strong> Level harga Rp (otomatis fraksi tick BEI).</li>
                           <li>• <strong className="text-slate-200">Tinggi Gunung:</strong> Jalur harga yang paling sering dilewati simulasi.</li>
                         </ul>
                       </div>
-                      <div className="p-2.5 rounded-lg bg-[#080A0F] border border-white/[0.06]">
-                        <div className="font-semibold text-[#22C55E] mb-1">2. Membaca Angka Peluang</div>
+                      <div className="p-2.5 rounded-lg bg-[var(--term-bg)] border border-[var(--term-border)]">
+                        <div className="font-semibold text-[var(--term-bull)] mb-1">2. Membaca Angka Peluang</div>
                         <ul className="space-y-1 text-[10.5px] text-slate-400">
-                          <li>• <strong className="text-[#22C55E]">Kena TP Duluan:</strong> % skenario menyentuh dinding hijau lebih dulu.</li>
+                          <li>• <strong className="text-[var(--term-bull)]">Kena TP Duluan:</strong> % skenario menyentuh dinding hijau lebih dulu.</li>
                           <li>• <strong className="text-[#F87171]">Kena SL Duluan:</strong> % skenario terkena cut loss lebih dulu.</li>
-                          <li>• <strong className="text-[#2DD4BF]">Exp R:</strong> Ekspektasi rata-rata per 1 risiko (<span className="text-slate-200">&gt; +0,15R</span> unggul secara statistik).</li>
+                          <li>• <strong className="text-[var(--term-teal-bright)]">Exp R:</strong> Ekspektasi rata-rata per 1 risiko (<span className="text-slate-200">&gt; +0,15R</span> unggul secara statistik).</li>
                         </ul>
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded-lg bg-[#1E7B85]/12 border border-[#2DD4BF]/25 text-[10.5px] text-slate-300">
-                      <strong className="text-[#2DD4BF]">Sumber Kalibrasi Aktif:</strong>{" "}
+                      <strong className="text-[var(--term-teal-bright)]">Sumber Kalibrasi Aktif:</strong>{" "}
                       {simulation.dataSourceKind === "daily_bootstrap"
                         ? `Bootstrap empiris dari ${simulation.sampleReturnCount} return harian nyata Yahoo Finance ${ticker}.`
                         : simulation.dataSourceKind === "quarterly_calibrated"
@@ -1466,15 +1473,15 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
 
       {/* MOBILE / COMPACT FALLBACK CONTROLS & SUMMARY (< md viewports where floating HUD hides) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 md:hidden">
-        <div className="p-3 rounded-xl bg-[#0B0E15] border border-white/[0.07] space-y-2">
+        <div className="p-3 rounded-xl bg-[var(--term-elevated)] border border-[var(--term-border)] space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-slate-200">Atur Target TP / SL</span>
-            <span className="font-mono text-[#2DD4BF] tnum">R:R 1 : {formatDesimal(simulation.rrRatio, 2)}</span>
+            <span className="font-mono text-[var(--term-teal-bright)] tnum">R:R 1 : {formatDesimal(simulation.rrRatio, 2)}</span>
           </div>
           <div className="space-y-1.5">
             <div className="flex justify-between text-[10.5px] font-mono tnum">
-              <span className="text-[#22C55E]">TP: {formatRupiah(simulation.takeProfitPrice)}</span>
-              <span className="text-[#EF4444]">SL: {formatRupiah(simulation.stopLossPrice)}</span>
+              <span className="text-[var(--term-bull)]">TP: {formatRupiah(simulation.takeProfitPrice)}</span>
+              <span className="text-[var(--term-bear)]">SL: {formatRupiah(simulation.stopLossPrice)}</span>
             </div>
             <input
               type="range"
@@ -1503,17 +1510,17 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
           </div>
         </div>
 
-        <div className="p-3 rounded-xl bg-[#0B0E15] border border-white/[0.07] space-y-2">
+        <div className="p-3 rounded-xl bg-[var(--term-elevated)] border border-[var(--term-border)] space-y-2">
           <div className="flex items-center justify-between font-mono tnum">
-            <span className="text-[#22C55E] font-bold">TP {formatPersen(simulation.tpProbPct, 1)}</span>
-            <span className="text-[#2DD4BF] font-bold">Exp {simulation.expectedR >= 0 ? `+${simulation.expectedR.toFixed(2)}` : simulation.expectedR.toFixed(2)}R</span>
+            <span className="text-[var(--term-bull)] font-bold">TP {formatPersen(simulation.tpProbPct, 1)}</span>
+            <span className="text-[var(--term-teal-bright)] font-bold">Exp {simulation.expectedR >= 0 ? `+${simulation.expectedR.toFixed(2)}` : simulation.expectedR.toFixed(2)}R</span>
             <span className="text-[#F87171] font-bold">SL {formatPersen(simulation.slProbPct, 1)}</span>
           </div>
           {onApplySetupToRiskDesk && (
             <button
               type="button"
               onClick={handleApplyToDesk}
-              className="w-full py-2 rounded-lg bg-[#1E7B85] hover:bg-[#238e99] text-white font-semibold text-xs transition flex items-center justify-center gap-1.5"
+              className="w-full py-2 rounded-lg bg-[var(--term-teal)] hover:bg-[#238e99] text-white font-semibold text-xs transition flex items-center justify-center gap-1.5"
             >
               <span>{applyConfirmed ? "Tersinkron ✓" : "Terapkan ke Risk & Order Desk"}</span>
             </button>
@@ -1522,9 +1529,9 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
       </div>
 
       {/* COMPACT QUANT FOOTER STRIP */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0B0E15] border border-white/[0.06] text-[10.5px] text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--term-elevated)] border border-[var(--term-border)] text-[10.5px] text-slate-400">
         <div className="flex flex-wrap items-center gap-2">
-          <Compass className="w-3.5 h-3.5 text-[#2DD4BF] shrink-0" aria-hidden="true" />
+          <Compass className="w-3.5 h-3.5 text-[var(--term-teal-bright)] shrink-0" aria-hidden="true" />
           <span>
             <strong className="text-slate-200">{ticker}</strong> &middot; Entry{" "}
             <strong className="font-mono text-white tnum">{formatRupiah(simulation.entryPrice)}</strong>{" "}
@@ -1544,7 +1551,7 @@ export const TimeMachine3DPane: React.FC<TimeMachine3DPaneProps> = ({
             setSeed(19);
             selectCameraPreset("perspective");
           }}
-          className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-[#2DD4BF] transition"
+          className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-[var(--term-teal-bright)] transition"
         >
           <RotateCcw className="w-3 h-3" aria-hidden="true" />
           <span>Reset Simulasi</span>

@@ -315,7 +315,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
 
         <div
           ref={containerRef}
-          className="relative w-full rounded-md overflow-hidden border border-white/[0.06] bg-[#080A0F]"
+          className="relative w-full rounded-md overflow-hidden border border-[var(--term-border)] bg-[var(--term-bg)]"
           style={{ height: CHART_HEIGHT }}
         >
           <canvas
@@ -332,7 +332,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
 
       {/* 2. Quantitative Trading KPI Grid (2x2) */}
       <div className="grid grid-cols-2 gap-1.5 font-mono tnum">
-        <div className="p-1.5 rounded bg-[#080A0F] border border-white/[0.06]">
+        <div className="p-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)]">
           <span className="block text-[9px] font-sans text-slate-500">Win Rate</span>
           <div className="flex items-baseline justify-between gap-1 mt-0.5">
             <span
@@ -340,7 +340,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
                 analytics.winRatePct === null
                   ? "text-slate-400"
                   : analytics.winRatePct >= 50
-                  ? "text-[#22C55E]"
+                  ? "text-[var(--term-bull)]"
                   : "text-[#F87171]"
               }`}
             >
@@ -352,16 +352,16 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
           </div>
         </div>
 
-        <div className="p-1.5 rounded bg-[#080A0F] border border-white/[0.06]">
+        <div className="p-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)]">
           <span className="block text-[9px] font-sans text-slate-500">Profit Factor</span>
           <div className="flex items-baseline justify-between gap-1 mt-0.5">
             <span
               className={`font-bold text-[11px] ${
                 analytics.isInfiniteProfitFactor ||
                 (analytics.profitFactor !== null && analytics.profitFactor >= 1.5)
-                  ? "text-[#22C55E]"
+                  ? "text-[var(--term-bull)]"
                   : analytics.profitFactor !== null && analytics.profitFactor >= 1
-                  ? "text-[#2DD4BF]"
+                  ? "text-[var(--term-teal-bright)]"
                   : analytics.profitFactor !== null
                   ? "text-[#F87171]"
                   : "text-slate-400"
@@ -381,12 +381,12 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
           </div>
         </div>
 
-        <div className="p-1.5 rounded bg-[#080A0F] border border-white/[0.06]">
+        <div className="p-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)]">
           <span className="block text-[9px] font-sans text-slate-500">Max Drawdown</span>
           <span
             className={`font-bold text-[11px] block mt-0.5 ${
               analytics.maxDrawdownPct <= 1
-                ? "text-[#2DD4BF]"
+                ? "text-[var(--term-teal-bright)]"
                 : analytics.maxDrawdownPct <= 8
                 ? "text-amber-300"
                 : "text-[#F87171]"
@@ -398,7 +398,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
           </span>
         </div>
 
-        <div className="p-1.5 rounded bg-[#080A0F] border border-white/[0.06]">
+        <div className="p-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)]">
           <span className="block text-[9px] font-sans text-slate-500">Total Fee BEI</span>
           <span className="font-bold text-[11px] text-slate-200 block mt-0.5 truncate">
             Rp {formatNumber(analytics.totalFeesPaidRp)}
@@ -407,7 +407,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
       </div>
 
       {/* 3. Sector Exposure Donut + Breakdown */}
-      <div className="p-2 rounded bg-[#080A0F] border border-white/[0.06] space-y-2">
+      <div className="p-2 rounded bg-[var(--term-bg)] border border-[var(--term-border)] space-y-2">
         <div className="flex items-center justify-between text-[9.5px]">
           <span className="font-semibold text-slate-300">Eksposur Sektor</span>
           <span className="font-mono text-slate-400 tnum">
@@ -466,7 +466,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
                     <button
                       type="button"
                       onClick={() => onSelectTicker(slice.tickers[0])}
-                      className="text-slate-300 hover:text-[#2DD4BF] truncate text-left transition"
+                      className="text-slate-300 hover:text-[var(--term-teal-bright)] truncate text-left transition"
                       title={`Buka ${slice.tickers.join(", ")}`}
                     >
                       {slice.label}
@@ -493,7 +493,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
 
       {/* 4. Benchmark vs IHSG (Harian) */}
       {hasIhsg && relativeAlphaPct !== null && (
-        <div className="p-2 rounded bg-[#080A0F] border border-white/[0.06] flex items-center justify-between gap-2 font-mono tnum text-[9.5px]">
+        <div className="p-2 rounded bg-[var(--term-bg)] border border-[var(--term-border)] flex items-center justify-between gap-2 font-mono tnum text-[9.5px]">
           <div>
             <span className="font-sans font-semibold text-slate-300 block">
               vs Benchmark IHSG
@@ -506,7 +506,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
           <span
             className={`px-1.5 py-0.5 rounded border font-bold ${
               relativeAlphaPct >= 0
-                ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[#22C55E]"
+                ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[var(--term-bull)]"
                 : "bg-[#EF4444]/15 border-[#EF4444]/35 text-[#F87171]"
             }`}
           >
@@ -516,10 +516,10 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
       )}
 
       {/* 5. Breakdown Performa per Strategi (Trade Journal) */}
-      <div className="p-2 rounded bg-[#080A0F] border border-white/[0.06] space-y-1.5">
+      <div className="p-2 rounded bg-[var(--term-bg)] border border-[var(--term-border)] space-y-1.5">
         <div className="flex items-center justify-between text-[9.5px]">
           <span className="font-semibold text-slate-300 flex items-center gap-1">
-            <Award className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+            <Award className="w-3 h-3 text-[var(--term-teal-bright)]" aria-hidden="true" />
             <span>Performa Strategi Jurnal</span>
           </span>
           <span className="font-mono text-slate-500">{strategyRows.length} tag</span>
@@ -534,7 +534,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
             {strategyRows.map((row) => (
               <div
                 key={row.strategy}
-                className="flex items-center justify-between gap-1.5 px-1.5 py-1 rounded bg-[#0C1017] border border-white/[0.05] text-[9.5px] font-mono tnum"
+                className="flex items-center justify-between gap-1.5 px-1.5 py-1 rounded bg-[var(--term-surface)] border border-[var(--term-border)] text-[9.5px] font-mono tnum"
               >
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span
@@ -553,7 +553,7 @@ export const PortfolioAnalyticsPanel: React.FC<PortfolioAnalyticsPanelProps> = (
                   {row.closedTrades > 0 && (
                     <span
                       className={
-                        row.totalRealizedPnlRp >= 0 ? "text-[#22C55E]" : "text-[#F87171]"
+                        row.totalRealizedPnlRp >= 0 ? "text-[var(--term-bull)]" : "text-[#F87171]"
                       }
                     >
                       {row.totalRealizedPnlRp >= 0 ? "+" : "-"}

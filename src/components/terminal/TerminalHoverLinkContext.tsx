@@ -2,6 +2,7 @@
 
 import React, {
   createContext,
+  useCallback,
   useContext,
   useState,
   useSyncExternalStore,
@@ -80,6 +81,27 @@ export function useHoveredTicker(): string | null {
     store.subscribe,
     store.getSnapshot,
     store.getServerSnapshot
+  );
+}
+
+const FALSE_SERVER_SNAPSHOT = () => false;
+
+/**
+ * Selector boolean per ticker berbasis `useSyncExternalStore`.
+ * Saat kursor berpindah dari satu ticker ke ticker lain, hanya `≤ 2` subscriber
+ * (ticker lama `true -> false` dan ticker baru `false -> true`) yang re-render (`O(2)`).
+ */
+export function useIsTickerHovered(ticker: string): boolean {
+  const store = useContext(TerminalHoverLinkContext);
+  const normalized = normalizeTicker(ticker);
+  const getSnapshot = useCallback(
+    () => normalized !== null && store.getSnapshot() === normalized,
+    [store, normalized]
+  );
+  return useSyncExternalStore(
+    store.subscribe,
+    getSnapshot,
+    FALSE_SERVER_SNAPSHOT
   );
 }
 
