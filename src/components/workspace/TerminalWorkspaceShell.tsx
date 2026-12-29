@@ -1,6 +1,6 @@
 "use client";
 
-import React, { type Dispatch, type SetStateAction } from "react";
+import React, { useState, type Dispatch, type SetStateAction } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { ArrowUp, Search, X } from "lucide-react";
@@ -8,6 +8,7 @@ import type { AiArticleContext } from "@/app/api/ai/analyze/route";
 import type { CloudSyncStatus } from "@/components/auth/UserDataProvider";
 import type { CustomStockAiMetrics, TerminalTab } from "@/components/terminal/TerminalMainPane";
 import type { TerminalWorkspacePreset } from "@/components/terminal/TerminalTopBar";
+import { TerminalHoverLinkProvider } from "@/components/terminal/TerminalHoverLinkContext";
 import {
   EASE_TERMINAL,
   TerminalAmbientBackdrop,
@@ -252,8 +253,14 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
   setAllocationAiSummary,
   onCustomAiMetrics,
 }) => {
+  const [hasOpenedCommandSearch, setHasOpenedCommandSearch] = useState(isCommandSearchOpen);
+  if (isCommandSearchOpen && !hasOpenedCommandSearch) {
+    setHasOpenedCommandSearch(true);
+  }
+
   return (
     <MotionConfig reducedMotion="user">
+      <TerminalHoverLinkProvider>
       <TerminalAmbientBackdrop
         isMarketOpen={marketStatus.isOpen}
         activeChangePercent={quickRailStockMeta.changePercent}
@@ -673,8 +680,8 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
         onOpenCommandSearch={() => setIsCommandSearchOpen(true)}
       />
 
-      {/* Global Command-Palette Stock Search (⌘K / S) */}
-      {isCommandSearchOpen && (
+      {/* Global Command-Palette Stock Search (⌘K / S) — kept mounted after first open so exit animation runs */}
+      {(hasOpenedCommandSearch || isCommandSearchOpen) && (
         <TerminalCommandSearch
           isOpen={isCommandSearchOpen}
           onClose={() => setIsCommandSearchOpen(false)}
@@ -687,6 +694,7 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
           onToggleWatchlist={onToggleWatchlist}
         />
       )}
+      </TerminalHoverLinkProvider>
     </MotionConfig>
   );
 };

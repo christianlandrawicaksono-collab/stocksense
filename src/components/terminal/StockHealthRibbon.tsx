@@ -63,7 +63,7 @@ export const StockHealthRibbon: React.FC<StockHealthRibbonProps> = ({
   return (
     <div
       aria-label={`Ringkasan 5 pilar kesehatan saham ${ticker}`}
-      className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 bg-[#090D14] border border-[#1B2230] rounded-[3px] divide-y sm:divide-y-0 sm:divide-x divide-[#1B2230] overflow-hidden"
+      className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 bg-[var(--term-bg)] border border-[var(--term-border)] rounded-[4px] divide-y sm:divide-y-0 sm:divide-x divide-[var(--term-border)] overflow-hidden"
     >
       {pillars.map((pillar, idx) => {
         const style = TONE_STYLES[pillar.tone];
@@ -75,10 +75,10 @@ export const StockHealthRibbon: React.FC<StockHealthRibbonProps> = ({
             initial={shouldReduceMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.18, delay: idx * 0.02, ease: EASE_TERMINAL }}
-            className="group text-left px-2.5 py-2 hover:bg-[#111724] transition-colors flex flex-col justify-between gap-1"
+            className="group text-left px-2.5 py-2 hover:bg-[var(--term-elevated)] transition-colors flex flex-col justify-between gap-1"
           >
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-sans uppercase tracking-wider text-slate-400 truncate">
+              <span className="text-[10px] font-sans uppercase tracking-wider text-[var(--term-ink-2)] truncate">
                 {pillar.label}
               </span>
               <ArrowUpRight
@@ -100,7 +100,7 @@ export const StockHealthRibbon: React.FC<StockHealthRibbonProps> = ({
 
             {/* Micro Health Strength Bar */}
             <div className="space-y-0.5 pt-0.5">
-              <div className="h-[2px] w-full bg-[#1B2230] overflow-hidden" aria-hidden="true">
+              <div className="h-[2px] w-full bg-[var(--term-border)] overflow-hidden" aria-hidden="true">
                 <motion.div
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: Math.max(0.08, Math.min(1, pillar.score / 100)) }}

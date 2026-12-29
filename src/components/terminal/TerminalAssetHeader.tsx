@@ -35,7 +35,7 @@ import {
 } from "@/lib/watchlist";
 import type { StockHealthPillar } from "@/lib/stock-health";
 import { StockHealthRibbon } from "./StockHealthRibbon";
-import { EASE_TERMINAL, PriceTickFlash } from "./terminalMotion";
+import { AnimatedNumber, EASE_TERMINAL, PriceTickFlash } from "./terminalMotion";
 
 export interface TerminalAssetHeaderStock {
   ticker: string;
@@ -168,8 +168,8 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
   };
   return (
     <>
-      {/* Header Bar: Identitas, Harga Live (Tick Flash), Aksi Ringkas & 5-Pillar Health Ribbon */}
-      <div className="p-2.5 sm:p-3 border-b border-[#1B2230] bg-[#0B0E15] space-y-2">
+      {/* Header Bar: Identitas, Harga Live (Tick Flash + AnimatedNumber), Aksi Ringkas & 5-Pillar Health Ribbon */}
+      <div className="p-2.5 sm:p-3 rounded-[6px] bg-[var(--term-surface)] space-y-2">
         {/* Baris 1: Identitas Emiten (Kiri) + Harga Terkini & Aksi Utama (Kanan) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="min-w-0">
@@ -177,7 +177,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
               <span className="font-mono text-xl font-bold text-white tnum tracking-tight">
                 {stock.ticker}
               </span>
-              <span className="px-1.5 py-0.5 rounded-[2px] text-[10.5px] font-sans bg-[#131924] text-slate-300 border border-[#1B2230]">
+              <span className="px-1.5 py-0.5 rounded-[2px] text-[10.5px] font-sans bg-[var(--term-elevated)] text-slate-300 border border-[var(--term-border)]">
                 {stock.sector}
               </span>
               {notationAssessment?.hasWarning && notationAssessment.primaryLabel && (
@@ -214,15 +214,19 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
                 <PriceTickFlash
                   valueKey={`${stock.ticker}-${quote?.price ?? stock.currentPrice}`}
                   isPositive={(quote?.changePercent ?? stock.change1D) >= 0}
-                  className="text-xl sm:text-2xl font-bold text-white font-mono tnum"
+                  className="text-xl sm:text-2xl font-bold text-[var(--term-ink)] font-mono tnum"
                 >
-                  {formatRupiah(quote?.price ?? stock.currentPrice)}
+                  <AnimatedNumber
+                    key={stock.ticker}
+                    value={quote?.price ?? stock.currentPrice}
+                    format={formatRupiah}
+                  />
                 </PriceTickFlash>
                 <span
-                  className={`text-xs font-semibold px-1.5 py-0.5 rounded font-mono tnum ${
+                  className={`text-xs font-semibold px-1.5 py-0.5 rounded-[3px] font-mono tnum ${
                     (quote?.changePercent ?? stock.change1D) >= 0
-                      ? "text-[#22C55E] bg-[#22C55E]/12 border border-[#22C55E]/25"
-                      : "text-[#EF4444] bg-[#EF4444]/12 border border-[#EF4444]/25"
+                      ? "text-[var(--term-bull)] bg-[#22C55E]/12 border border-[#22C55E]/25"
+                      : "text-[var(--term-bear)] bg-[#EF4444]/12 border border-[#EF4444]/25"
                   }`}
                 >
                   {formatPersen(quote?.changePercent ?? stock.change1D, 1, true)}
@@ -255,7 +259,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
         />
 
         {/* Baris 3: Tombol Aksi Saham & Toggle Statistik Ringkas */}
-        <div className="pt-2 border-t border-[#1B2230] flex flex-wrap items-center justify-between gap-1.5">
+        <div className="pt-2 border-t border-[var(--term-border)] flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {onToggleWatchlist && (
               <button
@@ -412,7 +416,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
                   <div
                     role="menu"
                     aria-label={`Papan Canvas untuk ${stock.ticker}`}
-                    className="absolute left-0 top-full mt-1 z-40 w-64 rounded-[4px] border border-[#253349] bg-[#0D131D] shadow-2xl p-1 space-y-0.5"
+                    className="absolute left-0 top-full mt-1 z-40 w-64 rounded-[6px] border border-[var(--term-border-strong)] bg-[var(--term-surface)] shadow-2xl p-1 space-y-0.5"
                   >
                     {canvasBacklinks.map((match) => (
                       <button
@@ -562,7 +566,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
 
       {/* Inline Editor & Preview Target Harga Beli / Catatan Pribadi */}
       {isTargetEditorOpen ? (
-        <div className="px-4 py-3 border-b border-[#1E2736] bg-[#0B1018] flex flex-col lg:flex-row lg:items-end gap-2.5 text-xs">
+        <div className="px-4 py-3 border-t border-[var(--term-border)] bg-[var(--term-bg)] rounded-b-[6px] flex flex-col lg:flex-row lg:items-end gap-2.5 text-xs">
           <div className="w-full lg:w-48">
             <label
               htmlFor="watchlist-target-price"
@@ -633,7 +637,7 @@ export const TerminalAssetHeader: React.FC<TerminalAssetHeaderProps> = ({
         </div>
       ) : (
         activeEntryMeta?.note && (
-          <div className="px-4 py-1.5 border-b border-[#1E2736] bg-[#0B1018] flex items-center justify-between gap-2 text-[11px] text-slate-300">
+          <div className="px-4 py-1.5 border-t border-[var(--term-border)] bg-[var(--term-bg)] rounded-b-[6px] flex items-center justify-between gap-2 text-[11px] text-slate-300">
             <div className="flex items-center space-x-2 min-w-0">
               <StickyNote className="w-3 h-3 text-[#2DD4BF] shrink-0" />
               <span className="truncate">

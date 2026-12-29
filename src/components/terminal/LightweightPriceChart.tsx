@@ -19,6 +19,7 @@ import {
   SeriesMarker,
 } from "lightweight-charts";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
+import { useHoveredTicker } from "./TerminalHoverLinkContext";
 import { SPRING_SNAP } from "./terminalMotion";
 import {
   getHistory,
@@ -27,6 +28,7 @@ import {
   HistoryRange,
   HISTORY_RANGES,
   MarketProvider,
+  MarketQuote,
 } from "@/lib/market-data";
 import { normalizeComparisonHistories } from "@/lib/compare";
 import { STOCKS_DATA } from "@/data/stocksData";
@@ -100,7 +102,64 @@ interface LightweightPriceChartProps {
   onRetry?: () => void;
   onApplyTradeSetup?: (setup: TimeMachineTradeSetup) => void;
   customWatchlist?: string[];
+  hoverPreviewQuotes?: Record<string, MarketQuote>;
+  onSelectTicker?: (ticker: string) => void;
 }
+
+interface ChartHoverLinkBannerProps {
+  activeTicker: string;
+  hoverPreviewQuotes?: Record<string, MarketQuote>;
+  onSelectTicker?: (ticker: string) => void;
+}
+
+const ChartHoverLinkBanner: React.FC<ChartHoverLinkBannerProps> = ({
+  activeTicker,
+  hoverPreviewQuotes,
+  onSelectTicker,
+}) => {
+  const hoveredTicker = useHoveredTicker();
+  if (!hoveredTicker || hoveredTicker === activeTicker.trim().toUpperCase()) {
+    return null;
+  }
+  const previewQuote = hoverPreviewQuotes?.[hoveredTicker];
+  const curated = STOCKS_DATA.find((s) => s.ticker === hoveredTicker);
+  const price =
+    previewQuote && previewQuote.price > 0
+      ? previewQuote.price
+      : curated?.currentPrice ?? 0;
+  const changePct =
+    previewQuote && previewQuote.price > 0
+      ? previewQuote.changePercent
+      : curated?.change1D ?? 0;
+  const isUp = changePct >= 0;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelectTicker?.(hoveredTicker)}
+      className="absolute top-2 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 px-2.5 py-1 rounded-[4px] border border-[var(--term-border-focus)] bg-[var(--term-surface)]/95 hover:bg-[var(--term-hover)] text-[11px] font-mono tnum shadow-lg transition-colors backdrop-blur-[4px] whitespace-nowrap"
+    >
+      <span
+        className="w-1.5 h-1.5 rounded-full bg-[var(--term-teal-bright)]"
+        aria-hidden="true"
+      />
+      <span className="font-bold text-[var(--term-ink)]">{hoveredTicker}</span>
+      {price > 0 && (
+        <>
+          <span className="text-slate-300">{formatRupiah(price)}</span>
+          <span className={isUp ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]"}>
+            {formatPersen(changePct, 1, true)}
+          </span>
+        </>
+      )}
+      {onSelectTicker && (
+        <span className="font-sans text-[10px] text-[var(--term-teal-bright)]">
+          Lihat →
+        </span>
+      )}
+    </button>
+  );
+};
 
 function computeSMA(points: MarketHistoryPoint[], period: number): { time: Time; value: number }[] {
   if (points.length < period) return [];
@@ -144,6 +203,8 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   onRetry,
   onApplyTradeSetup,
   customWatchlist = [],
+  hoverPreviewQuotes,
+  onSelectTicker,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const vpCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -152,6 +213,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
   const mainSeriesRef = useRef<ISeriesApi<"Line"> | ISeriesApi<"Candlestick"> | null>(null);
   const overlaySeriesRefs = useRef<ISeriesApi<"Line">[]>([]);
   const customPriceLinesRef = useRef<IPriceLine[]>([]);
+  const referencePriceLinesRef = useRef<IPriceLine[]>([]);
   const pocPriceLineRef = useRef<{ line: IPriceLine; price: number } | null>(null);
   const vpRafRef = useRef<number | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
@@ -521,6 +583,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       resizeObserverRef.current?.disconnect();
       resizeObserverRef.current = null;
       customPriceLinesRef.current = [];
+      referencePriceLinesRef.current = [];
       pocPriceLineRef.current = null;
       overlaySeriesRefs.current = [];
       mainSeriesRef.current = null;
@@ -704,6 +767,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       resizeObserverRef.current?.disconnect();
       resizeObserverRef.current = null;
       customPriceLinesRef.current = [];
+      referencePriceLinesRef.current = [];
       pocPriceLineRef.current = null;
       overlaySeriesRefs.current = [];
       mainSeriesRef.current = null;
@@ -753,8 +817,6 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       !isComparisonMode && showBollinger && bbPoints.length > 0 ? "bb1" : "bb0",
       !isComparisonMode && hasRsiPane ? "rsi1" : "rsi0",
       !isComparisonMode && hasMacdPane ? "macd1" : "macd0",
-      !isComparisonMode && showFairValue && fairValuePrice ? `fv:${fairValuePrice}` : "fv0",
-      !isComparisonMode && showTargetBuy && targetBuyPrice ? `tb:${targetBuyPrice}` : "tb0",
       isIntradaySeries ? "intra" : "daily",
     ].join("|");
 
@@ -1150,31 +1212,7 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       bbLowerSeriesRef.current = bbLower;
     }
 
-    // Garis horizontal Target Harga Wajar (P/E Mean)
-    if (!isComparisonMode && showFairValue && fairValuePrice && fairValuePrice > 0) {
-      series.createPriceLine({
-        price: fairValuePrice,
-        color: "#2DD4BF",
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: "Wajar Mean",
-      });
-    }
-
-    // Garis horizontal Target Harga Beli Pribadi (Watchlist)
-    if (!isComparisonMode && showTargetBuy && targetBuyPrice && targetBuyPrice > 0) {
-      series.createPriceLine({
-        price: targetBuyPrice,
-        color: "#2EB886",
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: "Target Beli",
-      });
-    }
-
-    // Pasang penanda event (Dividen/Katalis/Berita) diatur oleh useEffect imperatif terpisah
+    // Pasang penanda event (Dividen/Katalis/Berita) & garis Wajar Mean / Target Beli secara imperatif
     if (!isComparisonMode) {
       markersApiRef.current = createSeriesMarkers(series, []);
     }
@@ -1595,6 +1633,68 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
     isComparisonMode,
   ]);
 
+  // Terapkan garis Wajar Mean & Target Beli secara imperatif tanpa recreate instance chart (reset zoom/pan)
+  useEffect(() => {
+    const series = mainSeriesRef.current;
+    if (!series) return;
+
+    for (const prevLine of referencePriceLinesRef.current) {
+      try {
+        series.removePriceLine(prevLine);
+      } catch {
+        // Abaikan jika series baru dibangun ulang
+      }
+    }
+    if (isComparisonMode) {
+      referencePriceLinesRef.current = [];
+      return;
+    }
+
+    const nextHandles: IPriceLine[] = [];
+    if (showFairValue && fairValuePrice && fairValuePrice > 0) {
+      nextHandles.push(
+        series.createPriceLine({
+          price: fairValuePrice,
+          color: "#2DD4BF",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "Wajar Mean",
+        })
+      );
+    }
+    if (showTargetBuy && targetBuyPrice && targetBuyPrice > 0) {
+      nextHandles.push(
+        series.createPriceLine({
+          price: targetBuyPrice,
+          color: "#22C55E",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "Target Beli",
+        })
+      );
+    }
+    referencePriceLinesRef.current = nextHandles;
+  }, [
+    fairValuePrice,
+    targetBuyPrice,
+    showFairValue,
+    showTargetBuy,
+    isComparisonMode,
+    ticker,
+    timeframe,
+    chartType,
+    points.length,
+    showVolume,
+    showMa20,
+    showMa50,
+    showEma20,
+    showBollinger,
+    showRsi,
+    showMacd,
+  ]);
+
   // Format tanggal Indonesia untuk tooltip
   const formatTooltipDate = (rawTime: string | number) => {
     try {
@@ -1964,10 +2064,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
       </div>
 
       {/* Tooltip Bar di atas kanvas: Nilai saat crosshair aktif atau bar terakhir */}
-      <div className="px-3.5 py-1.5 bg-[#0B0E15] border-b border-white/[0.06] min-h-[32px] flex items-center justify-between gap-2 text-xs text-slate-300 font-mono tnum">
+      <div className="px-3.5 py-1.5 bg-[var(--term-surface)] border-b border-[var(--term-border)] min-h-[32px] flex items-center justify-between gap-2 text-xs text-slate-300 font-mono tnum">
         {isComparisonMode && activeBar ? (
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
-            <span className="text-slate-400 font-sans text-[11px]">
+            <span className="text-[var(--term-ink-2)] font-sans text-[11px]">
               {hoverData ? formatTooltipDate(activeBar.time) : `Akhir · ${formatTooltipDate(activeBar.time)}`}
             </span>
             {normalizedOverlaySeries.map((seriesItem, idx) => {
@@ -1984,8 +2084,8 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                     style={{ backgroundColor: dotColor }}
                     aria-hidden="true"
                   />
-                  <span className="font-semibold text-slate-100">{seriesItem.ticker}:</span>
-                  <span className={val >= 0 ? "text-[#2EB886] font-semibold" : "text-[#DC525F] font-semibold"}>
+                  <span className="font-semibold text-[var(--term-ink)]">{seriesItem.ticker}:</span>
+                  <span className={val >= 0 ? "text-[var(--term-bull)] font-semibold" : "text-[var(--term-bear)] font-semibold"}>
                     {formatPersen(val, 1, true)}
                   </span>
                 </span>
@@ -1994,14 +2094,14 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
           </div>
         ) : activeBar ? (
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
-            <span className="text-slate-400 font-sans text-[11px]">
+            <span className="text-[var(--term-ink-2)] font-sans text-[11px]">
               {hoverData ? formatTooltipDate(activeBar.time) : `Bar terakhir · ${formatTooltipDate(activeBar.time)}`}
             </span>
             <div className="flex items-center space-x-1.5">
-              <span className="text-slate-400 font-sans text-[11px]">Tutup:</span>
+              <span className="text-[var(--term-ink-2)] font-sans text-[11px]">Tutup:</span>
               <span
                 className={`font-semibold ${
-                  isUpBar ? "text-[#2EB886]" : isDownBar ? "text-[#DC525F]" : "text-white"
+                  isUpBar ? "text-[var(--term-bull)]" : isDownBar ? "text-[var(--term-bear)]" : "text-[var(--term-ink)]"
                 }`}
               >
                 {formatRupiah(activeBar.close)}
@@ -2013,10 +2113,10 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
                   <span className="text-slate-500">B:</span> {formatNumber(activeBar.open)}
                 </span>
                 <span className="text-[11px] text-slate-300">
-                  <span className="text-[#2EB886]/80">T:</span> {formatNumber(activeBar.high || activeBar.close)}
+                  <span className="text-[var(--term-bull)]/80">T:</span> {formatNumber(activeBar.high || activeBar.close)}
                 </span>
                 <span className="text-[11px] text-slate-300">
-                  <span className="text-[#DC525F]/80">R:</span> {formatNumber(activeBar.low || activeBar.close)}
+                  <span className="text-[var(--term-bear)]/80">R:</span> {formatNumber(activeBar.low || activeBar.close)}
                 </span>
               </>
             )}
@@ -2369,6 +2469,11 @@ export const LightweightPriceChart: React.FC<LightweightPriceChartProps> = ({
               ref={vpCanvasRef}
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 w-full h-full z-10"
+            />
+            <ChartHoverLinkBanner
+              activeTicker={ticker}
+              hoverPreviewQuotes={hoverPreviewQuotes}
+              onSelectTicker={onSelectTicker}
             />
             {showVolumeProfile && vpSummary && !isComparisonMode && (
               <div className="pointer-events-none absolute top-2 left-2.5 z-20 inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[#080A0F]/85 border border-white/[0.08] text-[10px] font-mono tnum text-slate-300 backdrop-blur-xs">
