@@ -2,6 +2,7 @@
 
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { motion, useReducedMotion } from "framer-motion";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
 import { updateChartPreferencesStorage } from "@/lib/chart-prefs";
 import { formatNumber } from "@/lib/format";
@@ -35,7 +36,7 @@ import { StockNewsTab } from "./StockNewsTab";
 import { StockValuationTab } from "./StockValuationTab";
 import { StrategyReplayPanel } from "./StrategyReplayPanel";
 import { TerminalAssetHeader } from "./TerminalAssetHeader";
-import { TerminalSpotlightCard } from "./terminalMotion";
+import { EASE_TERMINAL, TerminalSpotlightCard } from "./terminalMotion";
 import { TerminalOriginNewsBanner } from "./TerminalOriginNewsBanner";
 import { TerminalTabsBar } from "./TerminalTabsBar";
 import { useStockAnalysisData } from "./useStockAnalysisData";
@@ -169,6 +170,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
   const [isMarketStatsOpen, setIsMarketStatsOpen] = useState<boolean>(false);
   const [simulatorSubMode, setSimulatorSubMode] = useState<"dca" | "replay">("dca");
   const tabsDeckRef = useRef<HTMLDivElement | null>(null);
+  const shouldReduceMotion = useReducedMotion() ?? false;
 
   const activeEntryMeta = watchlistNotes[selectedTicker];
 
@@ -474,8 +476,8 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
         />
       )}
 
-      {/* 1. TOP SECTION: ASSET CONTEXT RIBBON + 5-PILLAR HEALTH PODS + LIGHTWEIGHT CHART */}
-      <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
+      {/* 1. TOP SECTION: FOCAL SPOTLIGHT SURFACES — ASSET HEADER & LIGHTWEIGHT CHART (NO overflow-hidden!) */}
+      <TerminalSpotlightCard interactive className="rounded-[6px] relative z-30">
         <div className="relative z-10">
           <TerminalAssetHeader
             selectedTicker={selectedTicker}
@@ -525,7 +527,11 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
             onToggleQuickRail={onToggleQuickRail}
             notationAssessment={notationAssessment}
           />
+        </div>
+      </TerminalSpotlightCard>
 
+      <TerminalSpotlightCard interactive className="rounded-[6px] relative z-10">
+        <div className="relative z-10 rounded-[6px] overflow-hidden">
           <WorkspaceErrorBoundary
             label="Grafik Harga"
             theme="dark"
@@ -555,14 +561,16 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
               onRetry={handleRetry}
               onApplyTradeSetup={onApplySetupToRiskDesk}
               customWatchlist={customWatchlist}
+              hoverPreviewQuotes={allQuotes}
+              onSelectTicker={onSelectTicker}
             />
           </WorkspaceErrorBoundary>
         </div>
       </TerminalSpotlightCard>
 
-      {/* 2. BOTTOM SECTION: TABBED MULTI-PANEL (VALUATION, SIMULATOR, FUNDAMENTAL) */}
+      {/* 2. BOTTOM SECTION: TABBED MULTI-PANEL (MATTE FLAT — NON-SPOTLIGHT) */}
       <div id="terminal-tabs-deck" ref={tabsDeckRef} className="scroll-mt-16 flex-1 flex flex-col">
-        <TerminalSpotlightCard className="rounded-[4px] overflow-hidden flex-1 flex flex-col">
+        <TerminalSpotlightCard className="rounded-[6px] overflow-hidden flex-1 flex flex-col">
           <div className="relative z-10 flex-1 flex flex-col">
             <TerminalTabsBar
               activeTab={activeTab}
@@ -570,6 +578,14 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
               quantGrade={quantScorecard.compositeScore !== null ? quantScorecard.grade : null}
               relatedNewsBadgeCount={relatedNewsBadgeCount}
             />
+
+            <motion.div
+              key={activeTab}
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: EASE_TERMINAL }}
+              className="flex-1 flex flex-col"
+            >
 
             {/* TAB 1: VALUASI & P/E BAND */}
             {activeTab === "valuation" && (
@@ -763,6 +779,7 @@ export const TerminalMainPane: React.FC<TerminalMainPaneProps> = ({
                 onAskAiAllocation={onAskAiAllocation}
               />
             )}
+            </motion.div>
           </div>
         </TerminalSpotlightCard>
       </div>

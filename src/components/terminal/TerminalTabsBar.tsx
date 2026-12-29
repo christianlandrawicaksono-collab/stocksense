@@ -100,7 +100,7 @@ export const TerminalTabsBar: React.FC<TerminalTabsBarProps> = ({
   ];
 
   return (
-    <div className="relative border-b border-[#1B2230] bg-[#0B0E15]">
+    <div className="relative border-b border-[var(--term-border)] bg-[var(--term-surface)]">
       <div
         role="tablist"
         aria-label="Panel analisis emiten"
@@ -117,19 +117,21 @@ export const TerminalTabsBar: React.FC<TerminalTabsBarProps> = ({
               onClick={() => onSelectTab(tab.id)}
               title={tab.title}
               className={`relative flex items-center space-x-1.5 min-h-[44px] sm:min-h-0 px-3 sm:px-3.5 py-2.5 text-xs font-sans font-medium transition-colors whitespace-nowrap ${
-                isSelected ? "text-white font-semibold" : "text-slate-400 hover:text-slate-200"
+                isSelected
+                  ? "text-[var(--term-ink)] font-semibold"
+                  : "text-[var(--term-ink-2)] hover:text-slate-200"
               }`}
             >
               {tab.icon}
               <span className="sm:hidden">{tab.shortLabel}</span>
               <span className="hidden sm:inline">{tab.fullLabel}</span>
               {tab.badge && tab.badge > 0 ? (
-                <span className="px-1.5 py-0.2 rounded-full bg-[#1E7B85]/25 text-[#2DD4BF] font-mono text-[10px] tnum">
+                <span className="px-1.5 py-0.2 rounded-full bg-[#1E7B85]/25 text-[var(--term-teal-bright)] font-mono text-[10px] tnum">
                   {tab.badge}
                 </span>
               ) : null}
               {tab.pillText ? (
-                <span className="px-1.5 py-0.2 rounded bg-[#22C55E]/15 border border-[#22C55E]/30 text-[#22C55E] font-mono text-[9.5px] font-bold">
+                <span className="px-1.5 py-0.2 rounded-[3px] bg-[#22C55E]/15 border border-[#22C55E]/30 text-[var(--term-bull)] font-mono text-[9.5px] font-bold">
                   {tab.pillText}
                 </span>
               ) : null}
@@ -138,7 +140,7 @@ export const TerminalTabsBar: React.FC<TerminalTabsBarProps> = ({
                   layoutId="terminal-main-tab-underline"
                   transition={SPRING_SNAP}
                   aria-hidden="true"
-                  className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#2DD4BF]"
+                  className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--term-teal-bright)]"
                 />
               )}
             </button>
@@ -147,7 +149,7 @@ export const TerminalTabsBar: React.FC<TerminalTabsBarProps> = ({
       </div>
       <div
         aria-hidden="true"
-        className="pointer-events-none sm:hidden absolute right-0 top-0 bottom-0 w-7 bg-gradient-to-l from-[#0B0E15] to-transparent"
+        className="pointer-events-none sm:hidden absolute right-0 top-0 bottom-0 w-7 bg-gradient-to-l from-[var(--term-surface)] to-transparent"
       />
     </div>
   );

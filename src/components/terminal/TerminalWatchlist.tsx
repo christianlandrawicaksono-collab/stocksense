@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { STOCKS_DATA } from "@/data/stocksData";
+import { useSetHoveredTicker } from "./TerminalHoverLinkContext";
 import { SPRING_SNAP } from "./terminalMotion";
 import { formatNumber, formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
 import {
@@ -131,6 +132,7 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
   onAddToWatchlist,
   maxWatchlistSize = MAX_CUSTOM_WATCHLIST,
 }) => {
+  const setHoveredTicker = useSetHoveredTicker();
   const [listTabPref, setListTabPref] = useState<WatchlistTab | null>(null);
   const [search, setSearch] = useState<string>("");
   const [filterPreset, setFilterPreset] = useState<WatchlistFilterPreset>("ALL");
@@ -624,7 +626,10 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
       </div>
 
       {/* Table Rows (Dense 2-Line Institutional Rows) */}
-      <div className="flex-1 overflow-y-auto terminal-scroll divide-y divide-[#161C28]">
+      <div
+        onMouseLeave={() => setHoveredTicker(null)}
+        className="flex-1 overflow-y-auto terminal-scroll divide-y divide-[#161C28]"
+      >
         {filteredAndSortedStocks.map((stock) => {
           const isSelected = selectedTicker === stock.ticker;
           const inWatchlist = watchlistSet.has(stock.ticker);
@@ -636,6 +641,8 @@ export const TerminalWatchlist: React.FC<TerminalWatchlistProps> = ({
             <div
               key={stock.ticker}
               onClick={() => onSelectTicker(stock.ticker)}
+              onMouseEnter={() => setHoveredTicker(stock.ticker)}
+              onMouseLeave={() => setHoveredTicker(null)}
               className={`grid grid-cols-[minmax(0,1.55fr)_minmax(0,0.85fr)_minmax(0,0.72fr)_minmax(0,0.88fr)] gap-1 px-2.5 py-1.5 min-h-[44px] sm:min-h-[38px] items-center cursor-pointer transition-colors select-none text-xs ${
                 isSelected
                   ? "bg-[#141B27] border-l-2 border-[#2DD4BF]"

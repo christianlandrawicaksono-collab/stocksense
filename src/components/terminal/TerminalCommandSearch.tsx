@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Loader2, Search, Star, X } from "lucide-react";
 import { HISTORICAL_SERIES, STOCKS_DATA } from "@/data/stocksData";
+import { useDialogFocusTrap } from "@/hooks/useDialogFocusTrap";
 import { formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
 import {
   MarketProvider,
@@ -111,8 +112,10 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
   isWatchlistFull,
   onToggleWatchlist,
 }) => {
-  const shouldReduceMotion = useReducedMotion();
+  const shouldReduceMotion = useReducedMotion() ?? false;
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [query, setQuery] = useState("");
   const [scopeTab, setScopeTab] = useState<SearchScopeTab>("all");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -124,11 +127,26 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
 
   const watchlistSet = useMemo(() => new Set(customWatchlist), [customWatchlist]);
 
-  // Fokus otomatis input saat modal terbuka
+  const handleCloseModal = useCallback(() => {
+    setQuery("");
+    setActiveIndex(0);
+    onClose();
+  }, [onClose]);
+
+  useDialogFocusTrap({
+    isOpen,
+    containerRef: panelRef,
+    initialFocusRef: inputRef,
+    onEscape: (event) => {
+      event.preventDefault();
+      handleCloseModal();
+    },
+  });
+
+  // Pilih teks yang sudah ada saat modal terbuka kembali
   useEffect(() => {
     if (!isOpen) return;
     const timer = window.setTimeout(() => {
-      inputRef.current?.focus();
       inputRef.current?.select();
     }, 40);
     return () => window.clearTimeout(timer);
@@ -256,17 +274,20 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
 
   const safeActiveIndex = results.length > 0 ? Math.min(activeIndex, results.length - 1) : -1;
 
+  useEffect(() => {
+    if (!isOpen || safeActiveIndex < 0) return;
+    rowRefs.current[safeActiveIndex]?.scrollIntoView?.({ block: "nearest" });
+  }, [isOpen, safeActiveIndex]);
+
   const handleSelectRow = (ticker: string) => {
     onSelectTicker(ticker);
     setQuery("");
+    setActiveIndex(0);
     onClose();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onClose();
-    } else if (e.key === "ArrowDown" && results.length > 0) {
+    if (e.key === "ArrowDown" && results.length > 0) {
       e.preventDefault();
       setActiveIndex((prev) => (prev + 1) % results.length);
     } else if (e.key === "ArrowUp" && results.length > 0) {
@@ -300,26 +321,27 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-[#05070C]/75 backdrop-blur-sm"
+            transition={{ duration: 0.16, ease: EASE_TERMINAL }}
+            onClick={handleCloseModal}
+            className="fixed inset-0 bg-[#05070C]/75 backdrop-blur-[6px]"
           />
 
           {/* Modal Panel */}
           <motion.div
+            ref={panelRef}
             key="cmd-panel"
-            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -12 }}
+            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985, y: -8 }}
             animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -8 }}
-            transition={{ duration: 0.2, ease: EASE_TERMINAL }}
-            className="relative z-10 w-full max-w-2xl bg-[#0F131C] border border-white/[0.12] rounded-xl shadow-2xl overflow-hidden text-xs font-sans"
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985, y: -6 }}
+            transition={{ duration: 0.18, ease: EASE_TERMINAL }}
+            className="relative z-10 w-full max-w-2xl bg-[var(--term-surface)] border border-[var(--term-border-strong)] rounded-lg shadow-2xl overflow-hidden text-xs font-sans"
           >
             {/* Input Bar */}
-            <div className="px-4 py-3 border-b border-white/[0.08] bg-[#0B0E15] flex items-center gap-3">
+            <div className="px-4 py-3 border-b border-[var(--term-border)] bg-[var(--term-bg)] flex items-center gap-3">
               {isSearchingRemote ? (
-                <Loader2 className="w-4 h-4 text-[#2DD4BF] animate-spin shrink-0" aria-hidden="true" />
+                <Loader2 className="w-4 h-4 text-[var(--term-teal-bright)] animate-spin shrink-0" aria-hidden="true" />
               ) : (
-                <Search className="w-4 h-4 text-[#2DD4BF] shrink-0" aria-hidden="true" />
+                <Search className="w-4 h-4 text-[var(--term-teal-bright)] shrink-0" aria-hidden="true" />
               )}
               <input
                 ref={inputRef}
@@ -330,12 +352,16 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
                   setActiveIndex(0);
                 }}
                 placeholder="Ketik kode saham (BBCA, BREN, ANTM) atau nama emiten BEI..."
-                className="flex-1 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none"
+                className="flex-1 bg-transparent text-sm text-[var(--term-ink)] placeholder-slate-500 focus:outline-none"
               />
               {query.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setQuery("")}
+                  onClick={() => {
+                    setQuery("");
+                    setActiveIndex(0);
+                    inputRef.current?.focus();
+                  }}
                   aria-label="Bersihkan pencarian"
                   className="p-1 text-slate-400 hover:text-white rounded"
                 >
@@ -344,15 +370,15 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
               )}
               <button
                 type="button"
-                onClick={onClose}
-                className="px-1.5 py-0.5 rounded bg-[#161C29] border border-white/[0.08] font-mono text-[10px] text-slate-400 hover:text-white"
+                onClick={handleCloseModal}
+                className="px-1.5 py-0.5 rounded-[3px] bg-[var(--term-elevated)] border border-[var(--term-border)] font-mono text-[10px] text-slate-400 hover:text-white transition-colors"
               >
                 ESC
               </button>
             </div>
 
             {/* Scope Tabs */}
-            <div className="px-4 py-2 border-b border-white/[0.07] bg-[#0D1119] flex items-center justify-between gap-2">
+            <div className="px-4 py-2 border-b border-[var(--term-border)] bg-[var(--term-elevated)]/60 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1">
                 {[
                   { id: "all" as const, label: "Semua Emiten" },
@@ -368,8 +394,8 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
                         setScopeTab(tab.id);
                         setActiveIndex(0);
                       }}
-                      className={`relative z-10 px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
-                        isActive ? "text-white font-semibold" : "text-slate-400 hover:text-slate-200"
+                      className={`relative z-10 px-2.5 py-1 rounded-[4px] text-[11px] font-medium transition-colors ${
+                        isActive ? "text-white font-semibold" : "text-[var(--term-ink-2)] hover:text-slate-200"
                       }`}
                     >
                       {isActive && (
@@ -377,7 +403,7 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
                           layoutId="cmd-search-tab"
                           transition={SPRING_SNAP}
                           aria-hidden="true"
-                          className="absolute inset-0 rounded bg-[#1E7B85]/80 -z-10"
+                          className="absolute inset-0 rounded-[4px] bg-[var(--term-teal)]/85 -z-10"
                         />
                       )}
                       <span>{tab.label}</span>
@@ -385,16 +411,35 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
                   );
                 })}
               </div>
-              <span className="text-[10px] font-mono text-slate-500 hidden sm:inline">
-                ↑↓ Pilih &bull; Enter Buka
+              <span className="text-[10px] font-mono text-[var(--term-ink-3)] hidden sm:inline tnum">
+                {results.length} hasil
               </span>
             </div>
 
             {/* Results Table */}
-            <div className="max-h-[52vh] overflow-y-auto terminal-scroll divide-y divide-white/[0.05]">
+            <motion.div
+              layoutScroll
+              className="max-h-[52vh] overflow-y-auto terminal-scroll divide-y divide-[var(--term-border)]/70"
+            >
               {results.length === 0 ? (
-                <div className="py-10 px-4 text-center text-slate-400">
-                  Tidak ada emiten cocok untuk &ldquo;{query}&rdquo;.
+                <div className="py-10 px-4 text-center space-y-2.5">
+                  <p className="text-[var(--term-ink-2)]">
+                    Tidak ada emiten cocok untuk &ldquo;{query || scopeTab}&rdquo;.
+                  </p>
+                  {(query.length > 0 || scopeTab !== "all") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery("");
+                        setScopeTab("all");
+                        setActiveIndex(0);
+                        inputRef.current?.focus();
+                      }}
+                      className="px-3 py-1 rounded-[4px] bg-[var(--term-elevated)] hover:bg-[var(--term-hover)] border border-[var(--term-border-strong)] text-[11px] text-[var(--term-teal-bright)] transition-colors"
+                    >
+                      Reset pencarian
+                    </button>
+                  )}
                 </div>
               ) : (
                 results.map((row, idx) => {
@@ -405,15 +450,28 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
                   return (
                     <div
                       key={row.ticker}
+                      ref={(el) => {
+                        rowRefs.current[idx] = el;
+                      }}
                       onMouseEnter={() => setActiveIndex(idx)}
-                      className={`px-4 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                        isHighlighted
-                          ? "bg-[#161C29] border-l-2 border-l-[#2DD4BF]"
-                          : "hover:bg-[#131823]"
-                      }`}
+                      className="relative px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer"
                       onClick={() => handleSelectRow(row.ticker)}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      {isHighlighted &&
+                        (shouldReduceMotion ? (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-[var(--term-hover)] border-l-2 border-l-[var(--term-teal-bright)]"
+                          />
+                        ) : (
+                          <motion.span
+                            layoutId="cmd-search-active-row"
+                            transition={SPRING_SNAP}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-[var(--term-hover)] border-l-2 border-l-[var(--term-teal-bright)]"
+                          />
+                        ))}
+                      <div className="relative z-10 flex items-center gap-3 min-w-0">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -440,11 +498,11 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
 
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-sm text-white">
+                            <span className="font-mono font-bold text-sm text-[var(--term-ink)]">
                               {row.ticker}
                             </span>
                             {isCurrent && (
-                              <span className="px-1.5 py-0.2 rounded bg-[#1E7B85]/25 border border-[#2DD4BF]/40 text-[#2DD4BF] font-mono text-[9.5px]">
+                              <span className="px-1.5 py-0.2 rounded-[3px] bg-[var(--term-teal)]/25 border border-[var(--term-border-focus)] text-[var(--term-teal-bright)] font-mono text-[9.5px]">
                                 AKTIF
                               </span>
                             )}
@@ -452,23 +510,27 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
                               {row.sector}
                             </span>
                           </div>
-                          <span className="text-[11px] text-slate-400 truncate block">
+                          <span className="text-[11px] text-[var(--term-ink-2)] truncate block">
                             {row.name}
                           </span>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-4 shrink-0 font-mono tnum">
+                      <div className="relative z-10 flex items-center gap-4 shrink-0 font-mono tnum">
                         <div className="hidden sm:block">
                           <MiniSvgSparkline points={row.sparklinePoints} isPositive={isUp} />
                         </div>
 
                         <div className="text-right w-24">
-                          <span className="block text-slate-100 font-semibold">
+                          <span className="block text-[var(--term-ink)] font-semibold">
                             {row.price > 0 ? formatRupiah(row.price) : "Live BEI"}
                           </span>
                           {row.price > 0 ? (
-                            <span className={`text-[10.5px] ${isUp ? "text-[#22C55E]" : "text-[#EF4444]"}`}>
+                            <span
+                              className={`text-[10.5px] ${
+                                isUp ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]"
+                              }`}
+                            >
                               {formatPersen(row.changePercent, 1, true)}
                             </span>
                           ) : (
@@ -487,6 +549,36 @@ export const TerminalCommandSearch: React.FC<TerminalCommandSearchProps> = ({
                   );
                 })
               )}
+            </motion.div>
+
+            {/* Footer Shortcut Hints */}
+            <div className="px-4 py-2 border-t border-[var(--term-border)] bg-[var(--term-bg)] flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[var(--term-ink-2)] font-sans">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="px-1 py-0.2 rounded-[2px] bg-[var(--term-elevated)] border border-[var(--term-border)] font-mono text-[9.5px] text-slate-300">
+                    ↑↓
+                  </kbd>
+                  <span>Navigasi</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="px-1 py-0.2 rounded-[2px] bg-[var(--term-elevated)] border border-[var(--term-border)] font-mono text-[9.5px] text-slate-300">
+                    Enter
+                  </kbd>
+                  <span>Buka emiten</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="px-1 py-0.2 rounded-[2px] bg-[var(--term-elevated)] border border-[var(--term-border)] font-mono text-[9.5px] text-slate-300">
+                    Tab
+                  </kbd>
+                  <span>Aksi</span>
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1">
+                <kbd className="px-1 py-0.2 rounded-[2px] bg-[var(--term-elevated)] border border-[var(--term-border)] font-mono text-[9.5px] text-slate-300">
+                  Esc
+                </kbd>
+                <span>Tutup</span>
+              </span>
             </div>
           </motion.div>
         </div>

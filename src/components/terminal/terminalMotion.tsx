@@ -153,23 +153,60 @@ export const TerminalCursorField: React.FC = () => {
 };
 
 /**
- * Permukaan panel Matte Obsidian pro institusional dengan hairline border presisi (#1B2230).
+ * Permukaan panel Matte Obsidian pro institusional dengan hairline border presisi (--term-border).
+ * Efek border-trace spotlight bersifat opt-in (`interactive={true}`) khusus 1–2 panel fokus Zona 1
+ * agar dock sekunder tetap tenang. Pointer tracking menulis CSS custom props langsung ke DOM
+ * tanpa React re-render per frame dan tanpa overflow-hidden agar popover/dropdown tidak terpotong.
  */
 interface TerminalSpotlightCardProps {
   children: React.ReactNode;
   className?: string;
   spotlightSize?: number;
+  interactive?: boolean;
 }
 
 export const TerminalSpotlightCard: React.FC<TerminalSpotlightCardProps> = ({
   children,
   className = "",
   spotlightSize,
+  interactive = false,
 }) => {
   void spotlightSize;
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const shouldReduceMotion = useReducedMotion() ?? false;
+  const enableSpotlight = interactive && !shouldReduceMotion;
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!enableSpotlight || !isFinePointer() || !cardRef.current) return;
+    const rect = cardRef.current.getBoundingClientRect();
+    cardRef.current.style.setProperty("--mx", `${(e.clientX - rect.left).toFixed(1)}px`);
+    cardRef.current.style.setProperty("--my", `${(e.clientY - rect.top).toFixed(1)}px`);
+    cardRef.current.style.setProperty("--sp-opacity", "1");
+  };
+
+  const handlePointerLeave = () => {
+    if (!cardRef.current) return;
+    cardRef.current.style.setProperty("--sp-opacity", "0");
+  };
+
+  if (!enableSpotlight) {
+    return (
+      <div
+        data-spotlight={interactive ? "reduced" : "matte"}
+        className={`relative bg-[var(--term-surface)] border border-[var(--term-border)] transition-colors duration-150 ${className}`}
+      >
+        {children}
+      </div>
+    );
+  }
+
   return (
     <div
-      className={`relative bg-[#0D1118] border border-[#1B2230] transition-colors duration-150 ${className}`}
+      ref={cardRef}
+      data-spotlight="interactive"
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className={`term-spotlight-card transition-colors duration-150 ${className}`}
     >
       {children}
     </div>
@@ -307,18 +344,18 @@ export const PriceTickFlash: React.FC<PriceTickFlashProps> = ({
       <motion.span
         key={String(valueKey)}
         initial={{
-          opacity: 0.65,
-          y: isPositive ? 4 : -4,
+          opacity: 0.72,
+          y: isPositive ? 2 : -2,
           textShadow: isPositive
-            ? "0 0 14px rgba(34, 197, 94, 0.55)"
-            : "0 0 14px rgba(239, 68, 68, 0.55)",
+            ? "0 0 10px rgba(34, 197, 94, 0.42)"
+            : "0 0 10px rgba(239, 68, 68, 0.42)",
         }}
         animate={{
           opacity: 1,
           y: 0,
           textShadow: "0 0 0px rgba(0, 0, 0, 0)",
         }}
-        transition={{ duration: 0.35, ease: EASE_TERMINAL }}
+        transition={{ duration: 0.28, ease: EASE_TERMINAL }}
         className={`inline-block ${className}`}
       >
         {children}
