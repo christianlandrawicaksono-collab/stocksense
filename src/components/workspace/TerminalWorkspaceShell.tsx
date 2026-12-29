@@ -96,6 +96,36 @@ const MOBILE_DESK_SPRING = {
   mass: 0.8,
 };
 
+const DOCK_EXIT_EASE = [0.4, 0, 1, 1] as const;
+
+const LEFT_DOCK_VARIANTS = {
+  hidden: { opacity: 0, x: -16 },
+  visible: {
+    opacity: 1,
+    x: 0,
+    transition: { duration: 0.24, ease: EASE_TERMINAL },
+  },
+  exit: {
+    opacity: 0,
+    x: -16,
+    transition: { duration: 0.22, ease: DOCK_EXIT_EASE },
+  },
+};
+
+const RIGHT_DOCK_VARIANTS = {
+  hidden: { opacity: 0, x: 16 },
+  visible: {
+    opacity: 1,
+    x: 0,
+    transition: { duration: 0.24, ease: EASE_TERMINAL },
+  },
+  exit: {
+    opacity: 0,
+    x: 16,
+    transition: { duration: 0.22, ease: DOCK_EXIT_EASE },
+  },
+};
+
 const MOBILE_DESK_DRAWER_VARIANTS = {
   hidden: { x: "100%", opacity: 0.92 },
   visible: { x: 0, opacity: 1 },
@@ -344,7 +374,7 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
               <button
                 type="button"
                 onClick={scrollToGlobalDeck}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#0F131C] hover:bg-[#161E2B] border border-[#1B2230] text-slate-400 hover:text-[#2DD4BF] transition text-[10.5px]"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[var(--term-surface)] hover:bg-[var(--term-hover)] border border-[var(--term-border)] text-slate-400 hover:text-[var(--term-teal-bright)] transition text-[10.5px]"
               >
                 <ArrowUp className="w-3 h-3" aria-hidden="true" />
                 <span>Kembali ke Globe 3D</span>
@@ -354,43 +384,50 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
 
           <div className="flex-1 min-w-0 w-full flex flex-col lg:flex-row gap-1 items-start">
             {/* Kolom Kiri: Watchlist + LeftIntelligenceDock */}
-            <div
-              id="terminal-watchlist-section"
-              className={`order-2 lg:order-1 w-full shrink-0 flex flex-col gap-1 ${
-                isWatchlistCollapsed ? "hidden" : "lg:w-[276px]"
-              }`}
-            >
-              <div className="w-full h-[480px] lg:h-[510px]">
-                <TerminalWatchlist
-                  selectedTicker={selectedTicker}
-                  onSelectTicker={onSelectTicker}
-                  quotes={quotes}
-                  provider={provider}
-                  customWatchlist={customWatchlist}
-                  watchlistNotes={watchlistNotes}
-                  onToggleWatchlist={onToggleWatchlist}
-                  onAddToWatchlist={onAddToWatchlist}
-                  maxWatchlistSize={MAX_CUSTOM_WATCHLIST}
-                />
-              </div>
-              <LeftIntelligenceDock
-                ticker={selectedTicker}
-                quote={quotes[selectedTicker]}
-                historyPoints={
-                  activeHistoryState.ticker === selectedTicker
-                    ? activeHistoryState.points
-                    : []
-                }
-                targetBuyPrice={watchlistNotes[selectedTicker]?.targetBuyPrice}
-                onSetTargetBuyPrice={(t, price) => {
-                  const existing = watchlistNotes[t];
-                  onSaveWatchlistMeta(t, {
-                    ...(existing || {}),
-                    targetBuyPrice: price,
-                  });
-                }}
-              />
-            </div>
+            <AnimatePresence initial={false}>
+              {!isWatchlistCollapsed && (
+                <motion.div
+                  key="terminal-watchlist-col"
+                  id="terminal-watchlist-section"
+                  variants={LEFT_DOCK_VARIANTS}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                  className="order-2 lg:order-1 w-full lg:w-[276px] shrink-0 flex flex-col gap-1"
+                >
+                  <div className="w-full h-[480px] lg:h-[510px]">
+                    <TerminalWatchlist
+                      selectedTicker={selectedTicker}
+                      onSelectTicker={onSelectTicker}
+                      quotes={quotes}
+                      provider={provider}
+                      customWatchlist={customWatchlist}
+                      watchlistNotes={watchlistNotes}
+                      onToggleWatchlist={onToggleWatchlist}
+                      onAddToWatchlist={onAddToWatchlist}
+                      maxWatchlistSize={MAX_CUSTOM_WATCHLIST}
+                    />
+                  </div>
+                  <LeftIntelligenceDock
+                    ticker={selectedTicker}
+                    quote={quotes[selectedTicker]}
+                    historyPoints={
+                      activeHistoryState.ticker === selectedTicker
+                        ? activeHistoryState.points
+                        : []
+                    }
+                    targetBuyPrice={watchlistNotes[selectedTicker]?.targetBuyPrice}
+                    onSetTargetBuyPrice={(t, price) => {
+                      const existing = watchlistNotes[t];
+                      onSaveWatchlistMeta(t, {
+                        ...(existing || {}),
+                        targetBuyPrice: price,
+                      });
+                    }}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* Kolom Utama: Grafik + Health Ribbon + Panel Tab Analisis */}
             <div
@@ -401,14 +438,14 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsCommandSearchOpen(true)}
-                  className="w-full min-h-[42px] px-3 py-2 bg-[#0F131C] hover:bg-[#161C29] border border-white/[0.07] rounded-lg text-xs font-sans text-slate-300 hover:text-white flex items-center justify-between transition"
+                  className="w-full min-h-[42px] px-3 py-2 bg-[var(--term-surface)] hover:bg-[var(--term-hover)] border border-[var(--term-border)] rounded-lg text-xs font-sans text-slate-300 hover:text-white flex items-center justify-between transition"
                 >
                   <div className="flex items-center space-x-2">
-                    <Search className="w-3.5 h-3.5 text-[#2DD4BF]" />
+                    <Search className="w-3.5 h-3.5 text-[var(--term-teal-bright)]" />
                     <span className="text-slate-400">Saham aktif:</span>
                     <span className="font-mono text-white font-bold text-sm">{selectedTicker}</span>
                   </div>
-                  <span className="text-[#2DD4BF] font-medium text-[11px]">
+                  <span className="text-[var(--term-teal-bright)] font-medium text-[11px]">
                     Cari &amp; ganti saham →
                   </span>
                 </button>
@@ -483,42 +520,51 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
             </div>
 
             {/* Kolom Kanan: Quick Research Rail + RightTradingDeskDock */}
-            {isXlDesktop && isQuickRailOpen && !isAiModalOpen && (
-              <div className="hidden xl:flex lg:order-3 flex-col gap-1 w-[264px] shrink-0">
-                <QuickResearchRail
-                  ticker={selectedTicker}
-                  companyName={quickRailStockMeta.companyName}
-                  currentPrice={quickRailStockMeta.price}
-                  dividendYield={quickRailStockMeta.dividendYield}
-                  fairValuePrice={quickRailStockMeta.targetMeanPrice}
-                  targetBuyPrice={watchlistNotes[selectedTicker]?.targetBuyPrice}
-                  note={watchlistNotes[selectedTicker]?.note}
-                  watchlistBuySummary={watchlistBuySummary}
-                  liveNewsItems={liveNewsItems}
-                  onSaveWatchlistMeta={onSaveWatchlistMeta}
-                  onQuickAddAlert={onAddPriceAlertRule}
-                  onSelectTicker={onSelectTicker}
-                  onClose={() => setIsQuickRailOpen(false)}
-                />
-                <RightTradingDeskDock
-                  ticker={selectedTicker}
-                  currentPrice={quickRailStockMeta.price}
-                  fairValuePrice={quickRailStockMeta.targetMeanPrice}
-                  quotes={quotes}
-                  liveNewsItems={liveNewsItems}
-                  onSelectTicker={onSelectTicker}
-                  syncedTradeSetup={timeMachineToDeskSetup}
-                  ihsgChangePercent={ihsgChangePercent}
-                  onOpenTimeMachine={(setup) => {
-                    setDeskToTimeMachineSetup(setup);
-                    setTerminalTabJump({ tab: "timemachine", seq: Date.now() });
-                    document
-                      .getElementById("terminal-tabs-deck")
-                      ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-                  }}
-                />
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {isXlDesktop && isQuickRailOpen && !isAiModalOpen && (
+                <motion.div
+                  key="terminal-right-dock-col"
+                  variants={RIGHT_DOCK_VARIANTS}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                  className="hidden xl:flex lg:order-3 flex-col gap-1 w-[264px] shrink-0"
+                >
+                  <QuickResearchRail
+                    ticker={selectedTicker}
+                    companyName={quickRailStockMeta.companyName}
+                    currentPrice={quickRailStockMeta.price}
+                    dividendYield={quickRailStockMeta.dividendYield}
+                    fairValuePrice={quickRailStockMeta.targetMeanPrice}
+                    targetBuyPrice={watchlistNotes[selectedTicker]?.targetBuyPrice}
+                    note={watchlistNotes[selectedTicker]?.note}
+                    watchlistBuySummary={watchlistBuySummary}
+                    liveNewsItems={liveNewsItems}
+                    onSaveWatchlistMeta={onSaveWatchlistMeta}
+                    onQuickAddAlert={onAddPriceAlertRule}
+                    onSelectTicker={onSelectTicker}
+                    onClose={() => setIsQuickRailOpen(false)}
+                  />
+                  <RightTradingDeskDock
+                    ticker={selectedTicker}
+                    currentPrice={quickRailStockMeta.price}
+                    fairValuePrice={quickRailStockMeta.targetMeanPrice}
+                    quotes={quotes}
+                    liveNewsItems={liveNewsItems}
+                    onSelectTicker={onSelectTicker}
+                    syncedTradeSetup={timeMachineToDeskSetup}
+                    ihsgChangePercent={ihsgChangePercent}
+                    onOpenTimeMachine={(setup) => {
+                      setDeskToTimeMachineSetup(setup);
+                      setTerminalTabJump({ tab: "timemachine", seq: Date.now() });
+                      document
+                        .getElementById("terminal-tabs-deck")
+                        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                    }}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </section>
       </div>
@@ -594,7 +640,7 @@ export const TerminalWorkspaceShell: React.FC<TerminalWorkspaceShellProps> = ({
                   type="button"
                   onClick={() => setIsMobileDeskDrawerOpen(false)}
                   aria-label="Tutup drawer Desk Trading"
-                  className="h-8 w-8 rounded-[4px] border border-[#1E2736] bg-[#111622] hover:bg-[#1A2232] text-slate-300 hover:text-white flex items-center justify-center transition"
+                  className="h-8 w-8 rounded-[4px] border border-[var(--term-border)] bg-[var(--term-surface)] hover:bg-[var(--term-hover)] text-slate-300 hover:text-white flex items-center justify-center transition"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>

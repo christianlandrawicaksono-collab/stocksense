@@ -55,7 +55,7 @@ function getWeightSymbol(weight: MacroSensitivityWeight): string {
 }
 
 function getCellClassName(cell: MacroSectorCell, isSelected: boolean): string {
-  const ring = isSelected ? "ring-1 ring-[#2DD4BF] border-[#2DD4BF]" : "border-white/[0.07]";
+  const ring = isSelected ? "ring-1 ring-[#2DD4BF] border-[var(--term-teal-bright)]" : "border-[var(--term-border)]";
   if (cell.liveSignal === "TAILWIND") {
     return `${ring} bg-[#22C55E]/20 text-emerald-200 hover:bg-[#22C55E]/30`;
   }
@@ -74,7 +74,7 @@ function getCellClassName(cell: MacroSectorCell, isSelected: boolean): string {
 function renderSignalPill(signal: MacroSignalKind, netImpulse: number, compact?: boolean) {
   if (signal === "TAILWIND") {
     return (
-      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#22C55E]/15 border border-[#22C55E]/35 text-[#22C55E] font-mono text-[9.5px] font-semibold tnum">
+      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#22C55E]/15 border border-[#22C55E]/35 text-[var(--term-bull)] font-mono text-[9.5px] font-semibold tnum">
         <ArrowUpRight className="w-2.5 h-2.5" aria-hidden="true" />
         <span>{compact ? "Pos" : "Tailwind"}</span>
         <span className="opacity-80">({netImpulse > 0 ? `+${netImpulse.toFixed(1)}` : netImpulse.toFixed(1)})</span>
@@ -91,7 +91,7 @@ function renderSignalPill(signal: MacroSignalKind, netImpulse: number, compact?:
     );
   }
   return (
-    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-slate-400 font-mono text-[9.5px] font-medium tnum">
+    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/[0.05] border border-[var(--term-border)] text-slate-400 font-mono text-[9.5px] font-medium tnum">
       <Minus className="w-2.5 h-2.5" aria-hidden="true" />
       <span>Netral</span>
     </span>
@@ -100,12 +100,12 @@ function renderSignalPill(signal: MacroSignalKind, netImpulse: number, compact?:
 
 function getCausalTickerRoleClass(role: CausalTickerRole): string {
   if (role === "TAILWIND") {
-    return "bg-[#22C55E]/12 border-[#22C55E]/35 text-[#22C55E] hover:bg-[#22C55E]/22";
+    return "bg-[#22C55E]/12 border-[#22C55E]/35 text-[var(--term-bull)] hover:bg-[#22C55E]/22";
   }
   if (role === "HEADWIND") {
     return "bg-[#EF4444]/12 border-[#EF4444]/35 text-[#F87171] hover:bg-[#EF4444]/22";
   }
-  return "bg-[#141B27] border-white/[0.12] text-[#5EEAD4] hover:bg-[#1E7B85] hover:text-white";
+  return "bg-[var(--term-elevated)] border-white/[0.12] text-[#5EEAD4] hover:bg-[var(--term-teal)] hover:text-white";
 }
 
 export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
@@ -219,7 +219,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
           <div
-            className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]"
+            className="inline-flex bg-[var(--term-bg)] p-0.5 rounded border border-[var(--term-border)] text-[10px]"
             role="group"
             aria-label="Pilih tampilan matriks makro atau tema kausal"
           >
@@ -228,7 +228,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
               onClick={() => setMatrixView("sector")}
               className={`px-2 py-0.5 rounded transition ${
                 matrixView === "sector"
-                  ? "bg-[#161C29] text-white font-semibold"
+                  ? "bg-[var(--term-hover)] text-white font-semibold"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -239,7 +239,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
               onClick={() => setMatrixView("themes")}
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition ${
                 matrixView === "themes"
-                  ? "bg-[#1E7B85] text-white font-semibold"
+                  ? "bg-[var(--term-teal)] text-white font-semibold"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -251,7 +251,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
           {matrixView === "sector" && (
             <>
               <div
-                className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10px]"
+                className="inline-flex bg-[var(--term-bg)] p-0.5 rounded border border-[var(--term-border)] text-[10px]"
                 role="group"
                 aria-label="Mode matriks sensitivitas makro"
               >
@@ -260,7 +260,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                   onClick={() => setMatrixMode("live")}
                   className={`px-2 py-0.5 rounded transition ${
                     matrixMode === "live"
-                      ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                      ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -271,7 +271,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                   onClick={() => setMatrixMode("whatif")}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition ${
                     matrixMode === "whatif"
-                      ? "bg-[#1E7B85] text-white font-semibold"
+                      ? "bg-[var(--term-teal)] text-white font-semibold"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -280,14 +280,14 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                 </button>
               </div>
 
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0E15] border border-white/[0.07] text-slate-300">
-                <Compass className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--term-elevated)] border border-[var(--term-border)] text-slate-300">
+                <Compass className="w-3 h-3 text-[var(--term-teal-bright)]" aria-hidden="true" />
                 <span>Tailwind:</span>
-                <strong className="text-[#22C55E]">
+                <strong className="text-[var(--term-bull)]">
                   {matrix.strongestTailwindSector?.sectorLabel ?? "Seimbang"}
                 </strong>
               </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0E15] border border-white/[0.07] text-slate-300">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--term-elevated)] border border-[var(--term-border)] text-slate-300">
                 <span>Headwind:</span>
                 <strong className="text-[#F87171]">
                   {matrix.strongestHeadwindSector?.sectorLabel ?? "Seimbang"}
@@ -300,12 +300,12 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
         <span
           className={`px-2 py-0.5 rounded border text-[9.5px] font-mono ${
             matrixView === "themes"
-              ? "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]"
+              ? "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[var(--term-teal-bright)]"
               : matrixMode === "whatif"
               ? "bg-amber-500/15 border-amber-500/35 text-amber-300"
               : provider === "yahoo" && matrix.activeDriverCount > 0
-              ? "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]"
-              : "bg-white/[0.04] border-white/[0.08] text-slate-400"
+              ? "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[var(--term-teal-bright)]"
+              : "bg-white/[0.04] border-[var(--term-border)] text-slate-400"
           }`}
         >
           {matrixView === "themes"
@@ -322,9 +322,9 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
         <div className="space-y-2">
           {/* Strip Status Sumber Open-Data Fisik */}
           {corridorSnapshot && (
-            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-[#080A0F] border border-white/[0.06] px-2.5 py-1.5 text-[10px]">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-[var(--term-bg)] border border-[var(--term-border)] px-2.5 py-1.5 text-[10px]">
               <div className="flex items-center gap-1.5 text-slate-300">
-                <Activity className="w-3 h-3 text-[#2DD4BF]" aria-hidden="true" />
+                <Activity className="w-3 h-3 text-[var(--term-teal-bright)]" aria-hidden="true" />
                 <span className="font-medium">Feed Koridor Fisik:</span>
                 <span className="font-mono text-slate-400">
                   {corridorSnapshot.events.length} sinyal aktif
@@ -355,8 +355,8 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                 theme.tone === "amber"
                   ? "bg-amber-500/15 border-amber-500/35 text-amber-300"
                   : theme.tone === "emerald"
-                  ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[#22C55E]"
-                  : "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[#2DD4BF]";
+                  ? "bg-[#22C55E]/15 border-[#22C55E]/35 text-[var(--term-bull)]"
+                  : "bg-[#1E7B85]/15 border-[#2DD4BF]/30 text-[var(--term-teal-bright)]";
 
               return (
                 <div
@@ -365,7 +365,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                   className={`rounded-lg border p-2.5 space-y-2 transition cursor-pointer ${
                     isSelected
                       ? "bg-[#0E1420] border-[#2DD4BF]/55 ring-1 ring-[#2DD4BF]/25"
-                      : "bg-[#080A0F] border-white/[0.07] hover:border-white/[0.16]"
+                      : "bg-[var(--term-bg)] border-[var(--term-border)] hover:border-white/[0.16]"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -386,8 +386,8 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
 
                   {/* 2-Link Causal Chain */}
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-stretch gap-1.5 text-[10px]">
-                    <div className="rounded bg-[#0B0E15] border border-white/[0.06] p-1.5 space-y-0.5">
-                      <div className="font-mono text-[9px] uppercase tracking-wider text-[#2DD4BF] font-semibold">
+                    <div className="rounded bg-[var(--term-elevated)] border border-[var(--term-border)] p-1.5 space-y-0.5">
+                      <div className="font-mono text-[9px] uppercase tracking-wider text-[var(--term-teal-bright)] font-semibold">
                         {theme.link1Label}
                       </div>
                       <p className="text-slate-300 leading-relaxed line-clamp-2">
@@ -402,7 +402,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </div>
 
-                    <div className="rounded bg-[#0B0E15] border border-white/[0.06] p-1.5 space-y-0.5">
+                    <div className="rounded bg-[var(--term-elevated)] border border-[var(--term-border)] p-1.5 space-y-0.5">
                       <div className="font-mono text-[9px] uppercase tracking-wider text-emerald-300 font-semibold">
                         {theme.link2Label}
                       </div>
@@ -453,7 +453,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
           </div>
 
           {activeTheme && (
-            <div className="rounded-lg bg-[#0B0E15] border border-white/[0.07] p-2 text-[10px] text-slate-400 space-y-1">
+            <div className="rounded-lg bg-[var(--term-elevated)] border border-[var(--term-border)] p-2 text-[10px] text-slate-400 space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="font-semibold text-slate-200">
                   Detail Kanal Transmisi: {activeTheme.title}
@@ -465,7 +465,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
               <div className="flex flex-wrap gap-x-3 gap-y-0.5">
                 {activeTheme.tickers.map((t) => (
                   <span key={`detail-${activeTheme.id}-${t.ticker}`}>
-                    <strong className="font-mono text-[#2DD4BF]">{t.ticker}:</strong> {t.channel}
+                    <strong className="font-mono text-[var(--term-teal-bright)]">{t.ticker}:</strong> {t.channel}
                   </span>
                 ))}
               </div>
@@ -477,7 +477,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
 
       {/* What-If Scenario Controls (Presets + Driver Sliders) */}
       {matrixMode === "whatif" && (
-        <div className="rounded-lg bg-[#0B0E15] border border-[#1E7B85]/35 p-2.5 space-y-2">
+        <div className="rounded-lg bg-[var(--term-elevated)] border border-[#1E7B85]/35 p-2.5 space-y-2">
           <div className="flex flex-wrap items-center gap-1">
             {MACRO_SHOCK_PRESETS.map((preset) => (
               <button
@@ -490,8 +490,8 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                 }}
                 className={`px-2 py-0.5 rounded border text-[10px] transition ${
                   activePresetId === preset.id
-                    ? "bg-[#1E7B85]/25 border-[#2DD4BF]/50 text-[#2DD4BF] font-semibold"
-                    : "bg-[#080A0F] border-white/[0.08] text-slate-300 hover:border-white/25"
+                    ? "bg-[#1E7B85]/25 border-[#2DD4BF]/50 text-[var(--term-teal-bright)] font-semibold"
+                    : "bg-[var(--term-bg)] border-[var(--term-border)] text-slate-300 hover:border-white/25"
                 }`}
               >
                 {preset.label}
@@ -505,16 +505,16 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
               return (
                 <div
                   key={driver.id}
-                  className="px-2 py-1.5 rounded bg-[#080A0F] border border-white/[0.06] space-y-1"
+                  className="px-2 py-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)] space-y-1"
                 >
                   <div className="flex items-center justify-between gap-1 text-[10px] font-mono tnum">
                     <span className="text-slate-300 font-semibold">{driver.shortLabel}</span>
                     <span
                       className={`font-bold ${
                         val > 0
-                          ? "text-[#22C55E]"
+                          ? "text-[var(--term-bull)]"
                           : val < 0
-                          ? "text-[#EF4444]"
+                          ? "text-[var(--term-bear)]"
                           : "text-slate-400"
                       }`}
                     >
@@ -548,10 +548,10 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
       )}
 
       {/* Interactive Matrix Grid */}
-      <div className="overflow-x-auto terminal-scroll rounded-lg border border-white/[0.07] bg-[#080A0F]">
+      <div className="overflow-x-auto terminal-scroll rounded-lg border border-[var(--term-border)] bg-[var(--term-bg)]">
         <table className="w-full border-collapse text-left">
           <thead>
-            <tr className="border-b border-white/[0.07] bg-[#0D121B] text-[10px]">
+            <tr className="border-b border-[var(--term-border)] bg-[#0D121B] text-[10px]">
               <th className="py-2 px-2.5 font-semibold text-slate-300 min-w-[96px]">
                 Sektor BEI
               </th>
@@ -569,8 +569,8 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                       !driver.available
                         ? "text-slate-600"
                         : driver.changePercent >= 0
-                        ? "text-[#22C55E]"
-                        : "text-[#EF4444]"
+                        ? "text-[var(--term-bull)]"
+                        : "text-[var(--term-bear)]"
                     }`}
                   >
                     {driver.available ? formatPersen(driver.changePercent, 1, true) : "—"}
@@ -583,7 +583,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-white/[0.05]">
+          <tbody className="divide-y divide-[var(--term-border)]">
             {matrix.rows.map((row) => (
               <tr key={row.sectorKey} className="hover:bg-white/[0.02] transition">
                 <td className="py-1.5 px-2.5">
@@ -597,7 +597,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                           key={t}
                           type="button"
                           onClick={() => onSelectStock(t)}
-                          className="font-mono text-[9px] text-[#2DD4BF] hover:underline"
+                          className="font-mono text-[9px] text-[var(--term-teal-bright)] hover:underline"
                         >
                           {t}
                         </button>
@@ -651,14 +651,14 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
 
       {/* Stress-Test Portofolio / Watchlist Impact Card */}
       {portfolioShock.holdings.length > 0 && (
-        <div className="rounded-lg bg-[#0B0E15] border border-white/[0.07] p-2.5 space-y-2">
+        <div className="rounded-lg bg-[var(--term-elevated)] border border-[var(--term-border)] p-2.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
             <div className="flex items-center gap-1.5">
-              <Briefcase className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
+              <Briefcase className="w-3.5 h-3.5 text-[var(--term-teal-bright)]" aria-hidden="true" />
               <span className="font-semibold text-slate-100">
                 Stress-Test {portfolioShock.sourceMode === "paper" ? "Portofolio Virtual" : "Portofolio Pantauan"}
               </span>
-              <span className="px-1.5 py-0.2 rounded bg-white/[0.05] border border-white/[0.08] font-mono text-[9.5px] text-slate-400">
+              <span className="px-1.5 py-0.2 rounded bg-white/[0.05] border border-[var(--term-border)] font-mono text-[9.5px] text-slate-400">
                 {portfolioShock.sourceMode === "paper" ? "Paper Trading" : "Proxy Watchlist"}
               </span>
             </div>
@@ -667,9 +667,9 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
               <span
                 className={`font-bold text-xs ${
                   portfolioShock.estimatedPortfolioImpactPct > 0.15
-                    ? "text-[#22C55E]"
+                    ? "text-[var(--term-bull)]"
                     : portfolioShock.estimatedPortfolioImpactPct < -0.15
-                    ? "text-[#EF4444]"
+                    ? "text-[var(--term-bear)]"
                     : "text-slate-300"
                 }`}
               >
@@ -694,10 +694,10 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                   title={`${h.sectorLabel} (${formatDesimal(h.weightPct, 0)}% bobot)`}
                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono tnum transition ${
                     h.signal === "TAILWIND"
-                      ? "bg-[#22C55E]/12 border-[#22C55E]/35 text-[#22C55E] hover:bg-[#22C55E]/20"
+                      ? "bg-[#22C55E]/12 border-[#22C55E]/35 text-[var(--term-bull)] hover:bg-[#22C55E]/20"
                       : h.signal === "HEADWIND"
                       ? "bg-[#EF4444]/12 border-[#EF4444]/35 text-[#F87171] hover:bg-[#EF4444]/20"
-                      : "bg-[#080A0F] border-white/[0.08] text-slate-300 hover:text-white"
+                      : "bg-[var(--term-bg)] border-[var(--term-border)] text-slate-300 hover:text-white"
                   }`}
                 >
                   <span className="font-bold">{h.ticker}</span>
@@ -713,7 +713,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                   </span>
                 )}
                 {portfolioShock.bestHedgeTicker && (
-                  <span className="text-[#22C55E]">Lindung Nilai: {portfolioShock.bestHedgeTicker}</span>
+                  <span className="text-[var(--term-bull)]">Lindung Nilai: {portfolioShock.bestHedgeTicker}</span>
                 )}
               </span>
             )}
@@ -722,17 +722,17 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
       )}
 
       {/* Live Transmission Inspector Strip */}
-      <div className="rounded-lg bg-[#0B0E15] border border-white/[0.07] p-2.5 space-y-1.5">
+      <div className="rounded-lg bg-[var(--term-elevated)] border border-[var(--term-border)] p-2.5 space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono font-bold text-[#2DD4BF]">
+            <span className="font-mono font-bold text-[var(--term-teal-bright)]">
               {activeInspection.driver.shortLabel}
             </span>
             <span className="text-slate-500">→</span>
             <span className="font-semibold text-slate-100">
               {activeInspection.row.sectorLabel}
             </span>
-            <span className="px-1.5 py-0.2 rounded bg-white/[0.05] border border-white/[0.08] font-mono text-[9.5px] text-slate-300">
+            <span className="px-1.5 py-0.2 rounded bg-white/[0.05] border border-[var(--term-border)] font-mono text-[9.5px] text-slate-300">
               Beta {getWeightSymbol(activeInspection.cell.sensitivity)}
             </span>
             <span className="text-[9.5px] text-slate-400">
@@ -746,7 +746,7 @@ export const MacroSensitivityMatrix: React.FC<MacroSensitivityMatrixProps> = ({
                 key={ticker}
                 type="button"
                 onClick={() => onSelectStock(ticker)}
-                className="px-1.5 py-0.5 rounded bg-[#141B27] hover:bg-[#1E7B85] border border-white/[0.08] font-mono text-[9.5px] font-semibold text-slate-200 hover:text-white transition"
+                className="px-1.5 py-0.5 rounded bg-[var(--term-elevated)] hover:bg-[var(--term-teal)] border border-[var(--term-border)] font-mono text-[9.5px] font-semibold text-slate-200 hover:text-white transition"
               >
                 {ticker}
               </button>

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   TerminalHoverLinkProvider,
   useHoveredTicker,
+  useIsTickerHovered,
   useSetHoveredTicker,
 } from "../TerminalHoverLinkContext";
 import { PriceTickFlash, TerminalSpotlightCard } from "../terminalMotion";
@@ -152,6 +153,76 @@ describe("Terminal Direction B primitives", () => {
     });
     expect(screen.getByTestId("counted").textContent).toBe("EMPTY");
     expect(renderSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("notifies only affected subscribers via useIsTickerHovered (O(2) updates)", () => {
+    const spies = { BBCA: vi.fn(), BBRI: vi.fn(), TLKM: vi.fn() };
+
+    function Row({ ticker }: { ticker: keyof typeof spies }) {
+      const isHovered = useIsTickerHovered(ticker);
+      spies[ticker](isHovered);
+      return (
+        <span data-testid={`row-${ticker}`}>
+          {isHovered ? "ON" : "OFF"}
+        </span>
+      );
+    }
+
+    function Controller() {
+      const setHovered = useSetHoveredTicker();
+      return (
+        <>
+          <button type="button" onClick={() => setHovered("bbca")}>
+            Set BBCA
+          </button>
+          <button type="button" onClick={() => setHovered("BBRI")}>
+            Set BBRI
+          </button>
+          <button type="button" onClick={() => setHovered(null)}>
+            Clear All
+          </button>
+        </>
+      );
+    }
+
+    render(
+      <TerminalHoverLinkProvider>
+        <Row ticker="BBCA" />
+        <Row ticker="BBRI" />
+        <Row ticker="TLKM" />
+        <Controller />
+      </TerminalHoverLinkProvider>
+    );
+
+    expect(spies.BBCA).toHaveBeenCalledTimes(1);
+    expect(spies.BBRI).toHaveBeenCalledTimes(1);
+    expect(spies.TLKM).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Set BBCA" }));
+    });
+    expect(screen.getByTestId("row-BBCA").textContent).toBe("ON");
+    expect(screen.getByTestId("row-BBRI").textContent).toBe("OFF");
+    expect(screen.getByTestId("row-TLKM").textContent).toBe("OFF");
+    expect(spies.BBCA).toHaveBeenCalledTimes(2);
+    expect(spies.BBRI).toHaveBeenCalledTimes(1);
+    expect(spies.TLKM).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Set BBRI" }));
+    });
+    expect(screen.getByTestId("row-BBCA").textContent).toBe("OFF");
+    expect(screen.getByTestId("row-BBRI").textContent).toBe("ON");
+    expect(spies.BBCA).toHaveBeenCalledTimes(3);
+    expect(spies.BBRI).toHaveBeenCalledTimes(2);
+    expect(spies.TLKM).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Clear All" }));
+    });
+    expect(spies.BBCA).toHaveBeenCalledTimes(3);
+    expect(spies.BBRI).toHaveBeenCalledTimes(3);
+    expect(spies.TLKM).toHaveBeenCalledTimes(1);
   });
 
   it("safely returns null outside TerminalHoverLinkProvider and renders PriceTickFlash under reduced motion", () => {

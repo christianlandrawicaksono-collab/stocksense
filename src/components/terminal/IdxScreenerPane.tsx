@@ -18,6 +18,11 @@ import {
   X,
 } from "lucide-react";
 import { useUserCloudData } from "@/components/auth/UserDataProvider";
+import {
+  useHoveredTicker,
+  useIsTickerHovered,
+  useSetHoveredTicker,
+} from "./TerminalHoverLinkContext";
 import { formatDesimal, formatMultiple, formatPersen, formatRupiah } from "@/lib/format";
 import {
   IDX_THEMATIC_BASKETS,
@@ -66,13 +71,13 @@ const QUADRANT_DOT_STYLE: Record<
   undervalued_quality: {
     fill: "#22C55E",
     stroke: "#86EFAC",
-    badge: "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/35",
+    badge: "bg-[#22C55E]/15 text-[var(--term-bull)] border-[#22C55E]/35",
     label: "Sweet Spot",
   },
   premium_quality: {
     fill: "#2DD4BF",
     stroke: "#99F6E4",
-    badge: "bg-[#1E7B85]/20 text-[#2DD4BF] border-[#2DD4BF]/35",
+    badge: "bg-[#1E7B85]/20 text-[var(--term-teal-bright)] border-[#2DD4BF]/35",
     label: "Premium Quality",
   },
   value_trap: {
@@ -91,10 +96,10 @@ const QUADRANT_DOT_STYLE: Record<
 
 function getGradeBadgeClass(grade: ScreenerStockRow["quantGrade"]): string {
   if (grade === "A+" || grade === "A") {
-    return "bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/35";
+    return "bg-[#22C55E]/15 text-[var(--term-bull)] border-[#22C55E]/35";
   }
   if (grade === "B+" || grade === "B") {
-    return "bg-[#1E7B85]/20 text-[#2DD4BF] border-[#2DD4BF]/35";
+    return "bg-[#1E7B85]/20 text-[var(--term-teal-bright)] border-[#2DD4BF]/35";
   }
   if (grade === "C") {
     return "bg-[#F59E0B]/15 text-[#FBBF24] border-[#F59E0B]/35";
@@ -102,8 +107,69 @@ function getGradeBadgeClass(grade: ScreenerStockRow["quantGrade"]): string {
   if (grade === "D") {
     return "bg-[#EF4444]/15 text-[#F87171] border-[#EF4444]/35";
   }
-  return "bg-white/[0.05] text-slate-400 border-white/[0.08]";
+  return "bg-white/[0.05] text-slate-400 border-[var(--term-border)]";
 }
+
+interface ScreenerQuadrantSyncProps {
+  points: ScreenerQuadrantPoint[];
+  selectedTicker: string;
+  children: (inspectedPoint: ScreenerQuadrantPoint | null) => React.ReactNode;
+}
+
+/**
+ * Mengisolasi langganan `useHoveredTicker()` khusus untuk scatter plot & kartu inspektor,
+ * sehingga hover baris tidak memicu re-render tabel Screener.
+ */
+const ScreenerQuadrantSync: React.FC<ScreenerQuadrantSyncProps> = ({
+  points,
+  selectedTicker,
+  children,
+}) => {
+  const hoveredTicker = useHoveredTicker();
+  const inspectedPoint: ScreenerQuadrantPoint | null = useMemo(() => {
+    if (points.length === 0) return null;
+    if (hoveredTicker) {
+      const hovered = points.find((p) => p.ticker === hoveredTicker);
+      if (hovered) return hovered;
+    }
+    const activeStockPt = points.find((p) => p.ticker === selectedTicker);
+    return activeStockPt ?? points[0];
+  }, [points, hoveredTicker, selectedTicker]);
+
+  return <>{children(inspectedPoint)}</>;
+};
+
+interface ScreenerTableRowShellProps {
+  ticker: string;
+  isCurrent: boolean;
+  onHover: (ticker: string | null) => void;
+  children: React.ReactNode;
+}
+
+const ScreenerTableRowShell: React.FC<ScreenerTableRowShellProps> = ({
+  ticker,
+  isCurrent,
+  onHover,
+  children,
+}) => {
+  const isLinkedHovered = useIsTickerHovered(ticker);
+  const rowClasses = isCurrent
+    ? "bg-[#1E7B85]/14 border-l-2 border-[var(--term-teal-bright)]"
+    : isLinkedHovered
+    ? "bg-[#2DD4BF]/[0.08] border-l-2 border-[#2DD4BF]/75"
+    : "hover:bg-[var(--term-hover)] border-l-2 border-transparent";
+
+  return (
+    <tr
+      data-linked-hover={isLinkedHovered ? "true" : undefined}
+      onMouseEnter={() => onHover(ticker)}
+      onMouseLeave={() => onHover(null)}
+      className={`transition-colors ${rowClasses}`}
+    >
+      {children}
+    </tr>
+  );
+};
 
 export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
   provider,
@@ -118,7 +184,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
   const [universe, setUniverse] = useState<IdxUniverseId>("idx30");
   const [filters, setFilters] = useState<ScreenerFilters>(DEFAULT_SCREENER_FILTERS);
   const [axisMode, setAxisMode] = useState<ScreenerQuadrantAxisMode>("pe_vs_roe");
-  const [hoveredTicker, setHoveredTicker] = useState<string | null>(null);
+  const setHoveredTicker = useSetHoveredTicker();
   const [refreshSeq, setRefreshSeq] = useState<number>(0);
   const [canvasToast, setCanvasToast] = useState<{ ticker: string; name: string } | null>(null);
 
@@ -181,16 +247,6 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
     return new Set(top);
   }, [filteredRows]);
 
-  const inspectedPoint: ScreenerQuadrantPoint | null = useMemo(() => {
-    if (quadrantData.points.length === 0) return null;
-    if (hoveredTicker) {
-      const hovered = quadrantData.points.find((p) => p.ticker === hoveredTicker);
-      if (hovered) return hovered;
-    }
-    const activeStockPt = quadrantData.points.find((p) => p.ticker === selectedTicker);
-    return activeStockPt ?? quadrantData.points[0];
-  }, [quadrantData.points, hoveredTicker, selectedTicker]);
-
   const handleToggleSort = useCallback((key: ScreenerSortKey) => {
     setFilters((prev) => {
       if (prev.sortKey === key) {
@@ -239,27 +295,27 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
       return <ArrowUpDown className="w-2.5 h-2.5 opacity-35 inline ml-0.5" aria-hidden="true" />;
     }
     return filters.sortDir === "asc" ? (
-      <ArrowUp className="w-2.5 h-2.5 text-[#2DD4BF] inline ml-0.5" aria-hidden="true" />
+      <ArrowUp className="w-2.5 h-2.5 text-[var(--term-teal-bright)] inline ml-0.5" aria-hidden="true" />
     ) : (
-      <ArrowDown className="w-2.5 h-2.5 text-[#2DD4BF] inline ml-0.5" aria-hidden="true" />
+      <ArrowDown className="w-2.5 h-2.5 text-[var(--term-teal-bright)] inline ml-0.5" aria-hidden="true" />
     );
   };
 
   return (
     <div className="p-4 md:p-5 space-y-4 text-xs font-sans">
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-white/[0.06]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-[var(--term-border)]">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
-              <SlidersHorizontal className="w-4 h-4 text-[#2DD4BF]" aria-hidden="true" />
+              <SlidersHorizontal className="w-4 h-4 text-[var(--term-teal-bright)]" aria-hidden="true" />
               <span>Screener Kuantitatif &amp; Peta Kuadran BEI</span>
             </h3>
             <span
               className={`px-2 py-0.5 rounded border font-mono text-[10px] ${
                 activeEntry && !activeEntry.isFallback && provider === "yahoo"
-                  ? "bg-[#1E7B85]/15 border-[#2DD4BF]/35 text-[#2DD4BF]"
-                  : "bg-white/[0.04] border-white/[0.08] text-slate-400"
+                  ? "bg-[#1E7B85]/15 border-[#2DD4BF]/35 text-[var(--term-teal-bright)]"
+                  : "bg-white/[0.04] border-[var(--term-border)] text-slate-400"
               }`}
             >
               {activeEntry && !activeEntry.isFallback && provider === "yahoo"
@@ -275,7 +331,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
         <div className="flex items-center gap-2">
           {/* Universe Toggle: IDX30 vs LQ45 */}
           <div
-            className="inline-flex bg-[#080A0F] p-0.5 rounded-md border border-white/[0.08]"
+            className="inline-flex bg-[var(--term-bg)] p-0.5 rounded-md border border-[var(--term-border)]"
             role="group"
             aria-label="Pilih indeks semesta screener"
           >
@@ -291,7 +347,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                 onClick={() => setUniverse(opt.id)}
                 className={`px-2.5 py-1 rounded text-[11px] font-mono transition ${
                   universe === opt.id
-                    ? "bg-[#1E7B85] text-white font-semibold"
+                    ? "bg-[var(--term-teal)] text-white font-semibold"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -306,10 +362,10 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
             disabled={isLoading}
             title="Segarkan data screener"
             aria-label="Segarkan data screener"
-            className="p-1.5 rounded-md bg-[#0C1017] hover:bg-[#161C29] border border-white/[0.08] text-slate-300 hover:text-[#2DD4BF] transition disabled:opacity-50"
+            className="p-1.5 rounded-md bg-[var(--term-surface)] hover:bg-[var(--term-hover)] border border-[var(--term-border)] text-slate-300 hover:text-[var(--term-teal-bright)] transition disabled:opacity-50"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${isLoading ? "animate-spin text-[#2DD4BF]" : ""}`}
+              className={`w-3.5 h-3.5 ${isLoading ? "animate-spin text-[var(--term-teal-bright)]" : ""}`}
               aria-hidden="true"
             />
           </button>
@@ -328,8 +384,8 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
               title={preset.description}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] transition ${
                 isActive
-                  ? "bg-[#1E7B85]/25 border-[#2DD4BF]/50 text-[#2DD4BF] font-semibold"
-                  : "bg-[#0C1017] border-white/[0.07] text-slate-300 hover:border-white/20 hover:text-white"
+                  ? "bg-[#1E7B85]/25 border-[#2DD4BF]/50 text-[var(--term-teal-bright)] font-semibold"
+                  : "bg-[var(--term-surface)] border-[var(--term-border)] text-slate-300 hover:border-white/20 hover:text-white"
               }`}
             >
               {preset.id !== "all" && (
@@ -349,8 +405,8 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
           onClick={() => setFilters((prev) => ({ ...prev, thematicBasket: "ALL" }))}
           className={`px-2 py-0.5 rounded border text-[10.5px] transition ${
             filters.thematicBasket === "ALL"
-              ? "bg-[#161C29] border-[#2DD4BF]/40 text-[#2DD4BF] font-semibold"
-              : "bg-[#0C1017] border-white/[0.07] text-slate-400 hover:text-slate-200"
+              ? "bg-[var(--term-hover)] border-[#2DD4BF]/40 text-[var(--term-teal-bright)] font-semibold"
+              : "bg-[var(--term-surface)] border-[var(--term-border)] text-slate-400 hover:text-slate-200"
           }`}
         >
           Semua
@@ -370,8 +426,8 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
               title={basket.description}
               className={`px-2 py-0.5 rounded border text-[10.5px] transition ${
                 isSelected
-                  ? "bg-[#1E7B85] border-[#2DD4BF] text-white font-semibold"
-                  : "bg-[#0C1017] border-white/[0.07] text-slate-300 hover:border-white/20 hover:text-white"
+                  ? "bg-[var(--term-teal)] border-[var(--term-teal-bright)] text-white font-semibold"
+                  : "bg-[var(--term-surface)] border-[var(--term-border)] text-slate-300 hover:border-white/20 hover:text-white"
               }`}
             >
               {basket.label}
@@ -386,7 +442,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
       </div>
 
       {/* Compact Filter Controls */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 bg-[#0B0E15] border border-white/[0.06] rounded-lg p-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 bg-[var(--term-elevated)] border border-[var(--term-border)] rounded-lg p-2.5">
         <div className="col-span-2 sm:col-span-1 relative">
           <Search
             className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -402,7 +458,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
             }
             placeholder="Cari kode / nama..."
             aria-label="Cari kode atau nama emiten di screener"
-            className="w-full pl-7 pr-2 py-1.5 rounded bg-[#080A0F] border border-white/[0.08] text-slate-200 placeholder:text-slate-500 text-[11px] focus:outline-none focus:border-[#2DD4BF]"
+            className="w-full pl-7 pr-2 py-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)] text-slate-200 placeholder:text-slate-500 text-[11px] focus:outline-none focus:border-[var(--term-teal-bright)]"
           />
         </div>
 
@@ -414,7 +470,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
           onChange={(e) =>
             setFilters((prev) => ({ ...prev, sector: e.target.value, preset: "all" }))
           }
-          className="px-2 py-1.5 rounded bg-[#080A0F] border border-white/[0.08] text-slate-200 text-[11px] focus:outline-none focus:border-[#2DD4BF]"
+          className="px-2 py-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)] text-slate-200 text-[11px] focus:outline-none focus:border-[var(--term-teal-bright)]"
         >
           <option value="ALL">Semua Sektor</option>
           {sectors.map((sec) => (
@@ -436,7 +492,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
               preset: "all",
             }))
           }
-          className="px-2 py-1.5 rounded bg-[#080A0F] border border-white/[0.08] text-slate-200 text-[11px] focus:outline-none focus:border-[#2DD4BF]"
+          className="px-2 py-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)] text-slate-200 text-[11px] focus:outline-none focus:border-[var(--term-teal-bright)]"
         >
           <option value="">P/E: Semua</option>
           <option value="10">P/E ≤ 10x</option>
@@ -457,7 +513,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
               preset: "all",
             }))
           }
-          className="px-2 py-1.5 rounded bg-[#080A0F] border border-white/[0.08] text-slate-200 text-[11px] focus:outline-none focus:border-[#2DD4BF]"
+          className="px-2 py-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)] text-slate-200 text-[11px] focus:outline-none focus:border-[var(--term-teal-bright)]"
         >
           <option value="">ROE: Semua</option>
           <option value="10">ROE ≥ 10%</option>
@@ -478,7 +534,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
               preset: "all",
             }))
           }
-          className="px-2 py-1.5 rounded bg-[#080A0F] border border-white/[0.08] text-slate-200 text-[11px] focus:outline-none focus:border-[#2DD4BF]"
+          className="px-2 py-1.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)] text-slate-200 text-[11px] focus:outline-none focus:border-[var(--term-teal-bright)]"
         >
           <option value="">Dividen: Semua</option>
           <option value="2">Div ≥ 2%</option>
@@ -495,7 +551,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
             <button
               type="button"
               onClick={() => setFilters(DEFAULT_SCREENER_FILTERS)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 text-[10.5px] transition"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/[0.04] hover:bg-white/[0.08] border border-[var(--term-border)] text-slate-300 text-[10.5px] transition"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Reset</span>
@@ -517,9 +573,9 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
             className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0D201F] border border-[#2DD4BF]/40 text-xs"
           >
             <div className="flex items-center gap-2 text-slate-100">
-              <Check className="w-3.5 h-3.5 text-[#2DD4BF] shrink-0" aria-hidden="true" />
+              <Check className="w-3.5 h-3.5 text-[var(--term-teal-bright)] shrink-0" aria-hidden="true" />
               <span>
-                <strong className="font-mono text-[#2DD4BF]">{canvasToast.ticker}</strong> (
+                <strong className="font-mono text-[var(--term-teal-bright)]">{canvasToast.ticker}</strong> (
                 {canvasToast.name}) ditambahkan ke Papan Investigasi Canvas aktif.
               </span>
             </div>
@@ -528,7 +584,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                 <button
                   type="button"
                   onClick={onOpenCanvas}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1E7B85] hover:bg-[#1E7B85]/85 text-white font-semibold text-[11px] transition"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--term-teal)] hover:bg-[#1E7B85]/85 text-white font-semibold text-[11px] transition"
                 >
                   <Network className="w-3 h-3" aria-hidden="true" />
                   <span>Buka Canvas</span>
@@ -548,10 +604,10 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
       </AnimatePresence>
 
       {/* Interactive 4-Quadrant Scatter Plot */}
-      <div className="rounded-xl bg-[#0B0E15] border border-[#1E2736] overflow-hidden">
-        <div className="px-3.5 py-2.5 border-b border-white/[0.06] bg-[#0E131C] flex flex-wrap items-center justify-between gap-2">
+      <div className="rounded-xl bg-[var(--term-elevated)] border border-[var(--term-border)] overflow-hidden">
+        <div className="px-3.5 py-2.5 border-b border-[var(--term-border)] bg-[var(--term-elevated)] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <Crosshair className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
+            <Crosshair className="w-3.5 h-3.5 text-[var(--term-teal-bright)]" aria-hidden="true" />
             <span className="font-semibold text-slate-100 text-xs">
               Peta 4 Kuadran Valuasi vs Kualitas
             </span>
@@ -561,7 +617,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
           </div>
 
           <div
-            className="inline-flex bg-[#080A0F] p-0.5 rounded border border-white/[0.08] text-[10.5px]"
+            className="inline-flex bg-[var(--term-bg)] p-0.5 rounded border border-[var(--term-border)] text-[10.5px]"
             role="group"
             aria-label="Mode sumbu peta kuadran"
           >
@@ -570,7 +626,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
               onClick={() => setAxisMode("pe_vs_roe")}
               className={`px-2 py-0.5 rounded transition ${
                 axisMode === "pe_vs_roe"
-                  ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                  ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -581,7 +637,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
               onClick={() => setAxisMode("mos_vs_quant")}
               className={`px-2 py-0.5 rounded transition ${
                 axisMode === "mos_vs_quant"
-                  ? "bg-[#161C29] text-[#2DD4BF] font-semibold"
+                  ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -590,9 +646,11 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
           </div>
         </div>
 
-        <div className="p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+        <ScreenerQuadrantSync points={quadrantData.points} selectedTicker={selectedTicker}>
+          {(inspectedPoint) => (
+            <div className="p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
           {/* SVG Plot Area */}
-          <div className="lg:col-span-8 relative rounded-lg bg-[#080A0F] border border-white/[0.06] p-2">
+          <div className="lg:col-span-8 relative rounded-lg bg-[var(--term-bg)] border border-[var(--term-border)] p-2">
             {isLoading ? (
               <div className="h-[245px] flex items-center justify-center text-slate-400 text-xs">
                 Memuat semesta {universe.toUpperCase()}...
@@ -835,7 +893,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
           </div>
 
           {/* Right Inspector Card for Hovered / Selected Quadrant Bubble */}
-          <div className="lg:col-span-4 rounded-lg bg-[#080A0F] border border-white/[0.06] p-3 flex flex-col justify-between gap-2.5">
+          <div className="lg:col-span-4 rounded-lg bg-[var(--term-bg)] border border-[var(--term-border)] p-3 flex flex-col justify-between gap-2.5">
             {inspectedPoint ? (
               <>
                 <div className="space-y-2">
@@ -865,7 +923,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                       </div>
                       <div
                         className={`text-[10.5px] font-semibold ${
-                          inspectedPoint.changePercent >= 0 ? "text-[#22C55E]" : "text-[#EF4444]"
+                          inspectedPoint.changePercent >= 0 ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]"
                         }`}
                       >
                         {formatPersen(inspectedPoint.changePercent, 2, true)}
@@ -874,7 +932,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5 font-mono tnum text-[11px]">
-                    <div className="p-2 rounded bg-[#0C1017] border border-white/[0.06]">
+                    <div className="p-2 rounded bg-[var(--term-surface)] border border-[var(--term-border)]">
                       <span className="text-[9.5px] text-slate-500 block font-sans">
                         {axisMode === "pe_vs_roe" ? "Valuasi P/E" : "Graham MoS"}
                       </span>
@@ -884,7 +942,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                           : formatPersen(inspectedPoint.xRaw, 1, true)}
                       </span>
                     </div>
-                    <div className="p-2 rounded bg-[#0C1017] border border-white/[0.06]">
+                    <div className="p-2 rounded bg-[var(--term-surface)] border border-[var(--term-border)]">
                       <span className="text-[9.5px] text-slate-500 block font-sans">
                         {axisMode === "pe_vs_roe" ? "ROE" : "Skor Quant"}
                       </span>
@@ -897,12 +955,12 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                   </div>
                 </div>
 
-                <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                <div className="space-y-1.5 pt-2 border-t border-[var(--term-border)]">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => onSelectTicker?.(inspectedPoint.ticker)}
-                      className="flex-1 py-1.5 px-2.5 rounded bg-[#1E7B85] hover:bg-[#1E7B85]/85 text-white font-semibold text-[11px] transition"
+                      className="flex-1 py-1.5 px-2.5 rounded bg-[var(--term-teal)] hover:bg-[#1E7B85]/85 text-white font-semibold text-[11px] transition"
                     >
                       Analisis {inspectedPoint.ticker}
                     </button>
@@ -912,7 +970,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                         const row = filteredRows.find((r) => r.ticker === inspectedPoint.ticker);
                         if (row) handlePinToCanvas(row);
                       }}
-                      className="py-1.5 px-2.5 rounded bg-[#0E131C] hover:bg-[#161C29] border border-[#2DD4BF]/35 text-[#2DD4BF] font-medium text-[11px] transition inline-flex items-center gap-1"
+                      className="py-1.5 px-2.5 rounded bg-[var(--term-elevated)] hover:bg-[var(--term-hover)] border border-[#2DD4BF]/35 text-[var(--term-teal-bright)] font-medium text-[11px] transition inline-flex items-center gap-1"
                     >
                       <Network className="w-3 h-3" aria-hidden="true" />
                       <span>Pin Canvas</span>
@@ -932,13 +990,15 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
             )}
           </div>
         </div>
+          )}
+        </ScreenerQuadrantSync>
       </div>
 
       {/* High-Density Sortable Screener Table */}
-      <div className="rounded-xl bg-[#0B0E15] border border-[#1E2736] overflow-hidden">
+      <div className="rounded-xl bg-[var(--term-elevated)] border border-[var(--term-border)] overflow-hidden">
         <div className="overflow-x-auto terminal-scroll max-h-[420px]">
           <table className="w-full border-collapse text-left">
-            <thead className="sticky top-0 z-10 bg-[#0E131C] border-b border-white/[0.08] text-[10.5px] text-slate-400 font-medium">
+            <thead className="sticky top-0 z-10 bg-[var(--term-elevated)] border-b border-[var(--term-border)] text-[10.5px] text-slate-400 font-medium">
               <tr>
                 <th className="py-2 px-3 min-w-[145px]">Emiten</th>
                 <th className="py-2 px-2 text-right whitespace-nowrap">
@@ -1025,7 +1085,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                 <th className="py-2 px-3 text-right whitespace-nowrap">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05] text-[11.5px]">
+            <tbody className="divide-y divide-[var(--term-border)] text-[11.5px]">
               {isLoading ? (
                 <tr>
                   <td colSpan={11} className="py-10 text-center text-slate-400">
@@ -1045,13 +1105,11 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                   const isUp = row.changePercent >= 0;
 
                   return (
-                    <tr
+                    <ScreenerTableRowShell
                       key={row.ticker}
-                      onMouseEnter={() => setHoveredTicker(row.ticker)}
-                      onMouseLeave={() => setHoveredTicker(null)}
-                      className={`transition ${
-                        isCurrent ? "bg-[#1E7B85]/12" : "hover:bg-[#121825]"
-                      }`}
+                      ticker={row.ticker}
+                      isCurrent={isCurrent}
+                      onHover={setHoveredTicker}
                     >
                       <td className="py-2 px-3">
                         <button
@@ -1060,7 +1118,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                           className="text-left group block max-w-[175px]"
                         >
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-bold text-slate-100 group-hover:text-[#2DD4BF] transition">
+                            <span className="font-mono font-bold text-slate-100 group-hover:text-[var(--term-teal-bright)] transition">
                               {row.ticker}
                             </span>
                             {row.inIdx30 && (
@@ -1079,7 +1137,7 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                       </td>
                       <td
                         className={`py-2 px-2 text-right font-mono tnum font-semibold whitespace-nowrap ${
-                          isUp ? "text-[#22C55E]" : "text-[#EF4444]"
+                          isUp ? "text-[var(--term-bull)]" : "text-[var(--term-bear)]"
                         }`}
                       >
                         {formatPersen(row.changePercent, 2, true)}
@@ -1108,9 +1166,9 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                           row.grahamMosPct === undefined
                             ? "text-slate-500"
                             : row.grahamMosPct >= 15
-                            ? "text-[#22C55E]"
+                            ? "text-[var(--term-bull)]"
                             : row.grahamMosPct >= 0
-                            ? "text-[#2DD4BF]"
+                            ? "text-[var(--term-teal-bright)]"
                             : "text-slate-400"
                         }`}
                       >
@@ -1144,8 +1202,8 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                               }
                               className={`p-1 rounded border transition ${
                                 isWatched
-                                  ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[#22C55E]"
-                                  : "bg-[#0C1017] border-white/[0.08] text-slate-400 hover:text-white hover:border-white/25 disabled:opacity-40"
+                                  ? "bg-[#22C55E]/15 border-[#22C55E]/40 text-[var(--term-bull)]"
+                                  : "bg-[var(--term-surface)] border-[var(--term-border)] text-slate-400 hover:text-white hover:border-white/25 disabled:opacity-40"
                               }`}
                             >
                               {isWatched ? (
@@ -1159,14 +1217,14 @@ export const IdxScreenerPane: React.FC<IdxScreenerPaneProps> = ({
                             type="button"
                             onClick={() => handlePinToCanvas(row)}
                             title={`Pin ${row.ticker} ke Papan Investigasi Canvas`}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0C1017] hover:bg-[#1E7B85]/25 border border-white/[0.08] hover:border-[#2DD4BF]/45 text-slate-300 hover:text-[#2DD4BF] text-[10.5px] font-medium transition"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--term-surface)] hover:bg-[#1E7B85]/25 border border-[var(--term-border)] hover:border-[#2DD4BF]/45 text-slate-300 hover:text-[var(--term-teal-bright)] text-[10.5px] font-medium transition"
                           >
                             <Network className="w-3 h-3" aria-hidden="true" />
                             <span>Pin</span>
                           </button>
                         </div>
                       </td>
-                    </tr>
+                    </ScreenerTableRowShell>
                   );
                 })
               )}

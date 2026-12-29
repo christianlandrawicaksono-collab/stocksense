@@ -242,11 +242,11 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
 
   const techVerdictColor =
     technicalSignals.tone === "emerald"
-      ? "text-[#22C55E]"
+      ? "text-[var(--term-bull)]"
       : technicalSignals.tone === "teal"
-      ? "text-[#2DD4BF]"
+      ? "text-[var(--term-teal-bright)]"
       : technicalSignals.tone === "coral"
-      ? "text-[#EF4444]"
+      ? "text-[var(--term-bear)]"
       : "text-amber-300";
 
   return (
@@ -255,7 +255,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
       <TerminalSpotlightCard className="rounded-[4px] overflow-hidden">
         <div className="relative z-10 p-3 space-y-2.5">
           {/* Tab Switcher */}
-          <div className="grid grid-cols-3 gap-0.5 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[10.5px]">
+          <div className="grid grid-cols-3 gap-0.5 bg-[var(--term-bg)] p-0.5 rounded-md border border-[var(--term-border)] text-[10.5px]">
             {(
               [
                 {
@@ -290,7 +290,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                       layoutId="left-analytics-tab"
                       transition={SPRING_SNAP}
                       aria-hidden="true"
-                      className="absolute inset-0 rounded bg-[#1E7B85] border border-[#2DD4BF]/35 -z-10"
+                      className="absolute inset-0 rounded bg-[var(--term-teal)] border border-[#2DD4BF]/35 -z-10"
                     />
                   )}
                   {tab.icon}
@@ -324,7 +324,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                     <AnimatedNumber
                       value={snowflakeData.compositeScore}
                       format={(n) => `${Math.round(n)}`}
-                      className="text-base font-bold text-[#2DD4BF]"
+                      className="text-base font-bold text-[var(--term-teal-bright)]"
                     />
                     <span className="text-[10px] text-slate-500">/100</span>
                   </div>
@@ -427,11 +427,11 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                 </div>
 
                 {/* Live Axis Hover Readout */}
-                <div className="px-2.5 py-2 rounded-md bg-[#0B0E15] border border-white/[0.06] flex items-center justify-between gap-2 min-h-[46px]">
+                <div className="px-2.5 py-2 rounded-md bg-[var(--term-elevated)] border border-[var(--term-border)] flex items-center justify-between gap-2 min-h-[46px]">
                   {focusedAxis ? (
                     <>
                       <div className="min-w-0">
-                        <span className="text-[10.5px] font-semibold text-[#2DD4BF] block">
+                        <span className="text-[10.5px] font-semibold text-[var(--term-teal-bright)] block">
                           {focusedAxis.shortLabel} ({focusedAxis.score}/100)
                         </span>
                         <span className="text-[10px] text-slate-400 truncate block">
@@ -544,17 +544,17 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                       {technicalSignals.verdict}
                     </span>
                     <div className="flex items-center justify-center gap-2 mt-1 text-[10px] font-mono tnum">
-                      <span className="text-[#EF4444]">Jual {technicalSignals.sellCount}</span>
+                      <span className="text-[var(--term-bear)]">Jual {technicalSignals.sellCount}</span>
                       <span className="text-slate-600">&bull;</span>
                       <span className="text-amber-300">Netral {technicalSignals.neutralCount}</span>
                       <span className="text-slate-600">&bull;</span>
-                      <span className="text-[#22C55E]">Beli {technicalSignals.buyCount}</span>
+                      <span className="text-[var(--term-bull)]">Beli {technicalSignals.buyCount}</span>
                     </div>
                   </div>
                 </div>
 
                 {/* Breakdown Baris Indikator */}
-                <div className="divide-y divide-white/[0.05] rounded-md bg-[#0B0E15] border border-white/[0.06]">
+                <div className="divide-y divide-[var(--term-border)] rounded-md bg-[var(--term-elevated)] border border-[var(--term-border)]">
                   {technicalSignals.indicators.map((ind) => (
                     <div
                       key={ind.id}
@@ -567,9 +567,9 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                         <span
                           className={`px-1.5 py-0.2 rounded text-[9px] font-semibold uppercase ${
                             ind.vote === "buy"
-                              ? "bg-[#22C55E]/15 text-[#22C55E]"
+                              ? "bg-[#22C55E]/15 text-[var(--term-bull)]"
                               : ind.vote === "sell"
-                              ? "bg-[#EF4444]/15 text-[#EF4444]"
+                              ? "bg-[#EF4444]/15 text-[var(--term-bear)]"
                               : "bg-amber-500/15 text-amber-300"
                           }`}
                         >
@@ -593,10 +593,10 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                 className="space-y-2.5"
               >
                 {/* 52-Week Range Thermometer */}
-                <div className="p-2.5 rounded-md bg-[#0B0E15] border border-white/[0.06] space-y-1.5">
+                <div className="p-2.5 rounded-md bg-[var(--term-elevated)] border border-[var(--term-border)] space-y-1.5">
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="text-slate-400">Rentang 52 Minggu</span>
-                    <span className="font-mono text-[#2DD4BF] font-semibold tnum">
+                    <span className="font-mono text-[var(--term-teal-bright)] font-semibold tnum">
                       Posisi {snowflakeData.pos52Pct}%
                     </span>
                   </div>
@@ -621,10 +621,10 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
                       <span>Classic Pivot (Tick BEI)</span>
-                      <span className="text-[#2DD4BF]">Klik S1/S2 = Target Beli</span>
+                      <span className="text-[var(--term-teal-bright)]">Klik S1/S2 = Target Beli</span>
                     </div>
 
-                    <div className="divide-y divide-white/[0.05] rounded-md bg-[#0B0E15] border border-white/[0.06] font-mono tnum">
+                    <div className="divide-y divide-[var(--term-border)] rounded-md bg-[var(--term-elevated)] border border-[var(--term-border)] font-mono tnum">
                       {(
                         [
                           { key: "R2", label: "Resistance 2", val: pivotLevels.r2, kind: "res" },
@@ -648,7 +648,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                               className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 hover:bg-[#1E7B85]/18 text-left transition group"
                             >
                               <span className="inline-flex items-center gap-1.5">
-                                <span className="px-1 rounded bg-[#22C55E]/15 text-[#22C55E] text-[9.5px] font-bold">
+                                <span className="px-1 rounded bg-[#22C55E]/15 text-[var(--term-bull)] text-[9.5px] font-bold">
                                   {row.key}
                                 </span>
                                 <span className="font-sans text-[10.5px] text-slate-300 group-hover:text-white">
@@ -659,7 +659,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                                 <span className="text-[11px] font-semibold text-white">
                                   {formatRupiah(row.val)}
                                 </span>
-                                <Target className="w-3 h-3 text-[#2DD4BF] opacity-70 group-hover:opacity-100" />
+                                <Target className="w-3 h-3 text-[var(--term-teal-bright)] opacity-70 group-hover:opacity-100" />
                               </span>
                             </button>
                           );
@@ -674,8 +674,8 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                               <span
                                 className={`px-1 rounded text-[9.5px] font-bold ${
                                   row.kind === "res"
-                                    ? "bg-[#EF4444]/15 text-[#EF4444]"
-                                    : "bg-[#1E7B85]/25 text-[#2DD4BF]"
+                                    ? "bg-[#EF4444]/15 text-[var(--term-bear)]"
+                                    : "bg-[#1E7B85]/25 text-[var(--term-teal-bright)]"
                                 }`}
                               >
                                 {row.key}
@@ -696,7 +696,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                     </div>
 
                     {appliedTargetHint && (
-                      <div className="px-2 py-1 rounded bg-[#22C55E]/15 border border-[#22C55E]/35 text-[#22C55E] text-[10px] flex items-center gap-1">
+                      <div className="px-2 py-1 rounded bg-[#22C55E]/15 border border-[#22C55E]/35 text-[var(--term-bull)] text-[10px] flex items-center gap-1">
                         <Check className="w-3 h-3 shrink-0" />
                         <span className="truncate">{appliedTargetHint}</span>
                       </div>
@@ -715,16 +715,16 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
           <div className="relative z-10 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-slate-100 flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5 text-[#2DD4BF]" aria-hidden="true" />
+                <Activity className="w-3.5 h-3.5 text-[var(--term-teal-bright)]" aria-hidden="true" />
                 <span>Radar ARA / ARB &amp; Tick</span>
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-[#080A0F] border border-white/[0.07] font-mono text-[10px] text-[#2DD4BF] tnum">
+              <span className="px-1.5 py-0.5 rounded bg-[var(--term-bg)] border border-[var(--term-border)] font-mono text-[10px] text-[var(--term-teal-bright)] tnum">
                 Fraksi Rp {araArb.tickSize}
               </span>
             </div>
 
             <div
-              className="grid grid-cols-3 gap-0.5 bg-[#080A0F] p-0.5 rounded-md border border-white/[0.06] text-[9.5px] font-mono"
+              className="grid grid-cols-3 gap-0.5 bg-[var(--term-bg)] p-0.5 rounded-md border border-[var(--term-border)] text-[9.5px] font-mono"
               role="group"
               aria-label="Pilih rezim batas ARA dan ARB BEI"
             >
@@ -739,7 +739,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                     onClick={() => setBoardRegime(opt.id)}
                     className={`py-1 rounded text-center transition ${
                       isActive
-                        ? "bg-[#161C29] text-[#2DD4BF] font-semibold border border-[#2DD4BF]/30"
+                        ? "bg-[var(--term-hover)] text-[var(--term-teal-bright)] font-semibold border border-[#2DD4BF]/30"
                         : "text-slate-400 hover:text-slate-200 border border-transparent"
                     }`}
                   >
@@ -750,12 +750,12 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
             </div>
 
             {/* Thermometer ARB <-> ARA */}
-            <div className="p-2 rounded-md bg-[#0B0E15] border border-white/[0.06] space-y-1.5 font-mono tnum">
+            <div className="p-2 rounded-md bg-[var(--term-elevated)] border border-[var(--term-border)] space-y-1.5 font-mono tnum">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="text-[#EF4444] font-semibold">
+                <span className="text-[var(--term-bear)] font-semibold">
                   ARB ({araArb.isFlatArb ? "-Rp1" : `-${araArb.arbPercent}%`}) {formatRupiah(araArb.arbPrice)}
                 </span>
-                <span className="text-[#22C55E] font-semibold">
+                <span className="text-[var(--term-bull)] font-semibold">
                   ARA ({araArb.isFlatAra ? "+Rp1" : `+${araArb.araPercent}%`}) {formatRupiah(araArb.araPrice)}
                 </span>
               </div>
@@ -768,7 +768,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                   transition={SPRING_GAUGE}
                   className="absolute inset-0 pointer-events-none"
                 >
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white border-2 border-[#2DD4BF] shadow block" />
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white border-2 border-[var(--term-teal-bright)] shadow block" />
                 </motion.div>
               </div>
 
@@ -780,7 +780,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
 
             {/* Papan Fraksi ±3 Tick Cepat */}
             <div className="grid grid-cols-2 gap-1.5 font-mono tnum text-[10px]">
-              <div className="p-1.5 rounded bg-[#0B0E15] border border-white/[0.06] space-y-0.5">
+              <div className="p-1.5 rounded bg-[var(--term-elevated)] border border-[var(--term-border)] space-y-0.5">
                 <span className="text-[9px] font-sans uppercase text-slate-500 block">
                   Bid (-1..-3 Tick)
                 </span>
@@ -797,7 +797,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="p-1.5 rounded bg-[#0B0E15] border border-white/[0.06] space-y-0.5">
+              <div className="p-1.5 rounded bg-[var(--term-elevated)] border border-[var(--term-border)] space-y-0.5">
                 <span className="text-[9px] font-sans uppercase text-slate-500 block">
                   Offer (+1..+3 Tick)
                 </span>
@@ -807,7 +807,7 @@ export const LeftIntelligenceDock: React.FC<LeftIntelligenceDockProps> = ({
                     className="flex items-center justify-between px-1 py-0.5"
                   >
                     <span className="text-slate-500">+{idx + 1}t</span>
-                    <span className="text-[#22C55E] font-semibold">{formatNumber(p)}</span>
+                    <span className="text-[var(--term-bull)] font-semibold">{formatNumber(p)}</span>
                   </div>
                 ))}
               </div>
